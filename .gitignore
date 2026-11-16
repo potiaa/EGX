@@ -1,0 +1,16 @@
+# Security & Secrets (Never commit to GitHub)
+.env
+.env.*
+!.env.example
+halan_token.json
+server_config.json
+
+# Runtime transient caches & slices
+halan_live_slices_*.json
+node_modules/
+npm-debug.log*
+.DS_Store
+.aeo/
+
+data/younit_config.json
+data/younit_token_cache.json

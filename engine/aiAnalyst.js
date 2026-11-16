@@ -1,0 +1,711 @@
+// ============================================================================
+// EGX PRO — Phase 4+ Gemini AI Analyst, Stateful Recommendation Lifecycle & Self-Scoring
+// ============================================================================
+
+const fs = require('fs');
+const path = require('path');
+
+const DATA_DIR = path.join(__dirname, '..', 'data');
+const TRACK_RECORD_FILE = path.join(DATA_DIR, 'track_record.json');
+const ENV_PATHS = [
+  path.join(__dirname, '..', '.env'),
+  '/etc/secrets/.env'
+];
+
+// Load .env variables safely if present on disk without overriding existing process.env
+function loadLocalEnvFiles() {
+  for (const p of ENV_PATHS) {
+    try {
+      if (fs.existsSync(p)) {
+        const content = fs.readFileSync(p, 'utf8');
+        content.split(/\r?\n/).forEach(line => {
+          const trimmed = line.trim();
+          if (!trimmed || trimmed.startsWith('#')) return;
+          const eqIdx = trimmed.indexOf('=');
+          if (eqIdx > 0) {
+            const k = trimmed.slice(0, eqIdx).trim();
+            const v = trimmed.slice(eqIdx + 1).trim().replace(/^["']|["']$/g, '');
+            if (k && v && !process.env[k]) {
+              process.env[k] = v;
+            }
+          }
+        });
+      }
+    } catch (e) {}
+  }
+}
+loadLocalEnvFiles();
+
+let runtimeGeminiKeyOverride = null;
+
+function resolveGeminiApiKey() {
+  loadLocalEnvFiles();
+  const raw = runtimeGeminiKeyOverride
+    || process.env.GEMINI_API_KEY
+    || process.env.GOOGLE_API_KEY
+    || process.env.GEMINI_KEY
+    || process.env.GOOGLE_GEMINI_API_KEY
+    || '';
+  return String(raw).replace(/^["']|["']$/g, '').trim();
+}
+
+function setRuntimeGeminiKey(key) {
+  const clean = String(key || '').replace(/^["']|["']$/g, '').trim();
+  if (clean) {
+    runtimeGeminiKeyOverride = clean;
+    process.env.GEMINI_API_KEY = clean;
+  }
+}
+
+const GEMINI_FLASH_MODEL = (process.env.GEMINI_FLASH_MODEL || 'gemini-2.5-flash').trim();
+const GEMINI_PRO_MODEL = (process.env.GEMINI_PRO_MODEL || 'gemini-2.5-pro').trim();
+
+// Per-symbol cooldown cache for auto-analysis to protect free-tier quota
+const aiSummaryCache = new Map(); // symbol -> { text, model, createdAt, score }
+
+async function callGemini(prompt, { model = GEMINI_FLASH_MODEL, systemInstruction = '', timeoutMs = 18000 } = {}) {
+  const apiKey = resolveGeminiApiKey();
+  if (!apiKey) {
+    return { ok: false, keyMissing: true, skipped: true, reason: 'GEMINI_API_KEY غير مضاف في متغيرات البيئة' };
+  }
+
+  const runModel = async (targetModel) => {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(targetModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const body = {
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      generationConfig: { temperature: 0.3, maxOutputTokens: 1000 }
+    };
+    if (systemInstruction) {
+      body.systemInstruction = { parts: [{ text: systemInstruction }] };
+    }
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    if (!res.ok) {
+      const errTxt = await res.text().catch(() => '');
+      let cleanReason = `HTTP ${res.status}`;
+      try {
+        const parsedErr = JSON.parse(errTxt);
+        if (parsedErr?.error?.message) cleanReason = `${res.status}: ${parsedErr.error.message}`;
+      } catch (e) {
+        if (errTxt) cleanReason = `${res.status}: ${errTxt.slice(0, 160)}`;
+      }
+      throw new Error(`Gemini (${targetModel}) -> ${cleanReason}`);
+    }
+    const json = await res.json();
+    const text = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    if (!text.trim()) {
+      throw new Error(`Gemini (${targetModel}) returned an empty response`);
+    }
+    return { ok: true, model: targetModel, text: text.trim() };
+  };
+
+  // Ordered fallback chain so if Pro hits free-tier rate limits or model availability, Flash responds immediately
+  const candidateModels = [];
+  if (model) candidateModels.push(model);
+  if (!candidateModels.includes(GEMINI_FLASH_MODEL)) candidateModels.push(GEMINI_FLASH_MODEL);
+  if (!candidateModels.includes('gemini-2.0-flash')) candidateModels.push('gemini-2.0-flash');
+
+  const errors = [];
+  for (const m of candidateModels) {
+    try {
+      return await runModel(m);
+    } catch (err) {
+      errors.push(err.message);
+    }
+  }
+  return { ok: false, keyMissing: false, error: errors.join(' | ') };
+}
+
+function buildQuantContextPrompt(quant, dna, egx30Quote) {
+  return JSON.stringify({
+    symbol: quant?.symbol,
+    price: quant?.price,
+    confluenceScore: quant?.score,
+    grade: quant?.grade,
+    verdict: quant?.verdict,
+    reasons: quant?.reasons || [],
+    rvol: quant?.rvol,
+    rsVsEgx30: quant?.rsVsEgx30,
+    rsi14: quant?.rsi14,
+    vwap: quant?.vwap,
+    squeeze: quant?.squeeze,
+    smc: quant?.smc,
+    tape: quant?.tape ? {
+      cvd: quant.tape.cvd,
+      buyPct: quant.tape.buyPct,
+      cvdDivergence: quant.tape.cvdDivergence,
+      whaleVWAP: quant.tape.whaleVWAP,
+      sweepsCount: (quant.tape.sweeps || []).length,
+      splitClustersCount: (quant.tape.splitClusters || []).length
+    } : null,
+    book: quant?.book ? {
+      bestBid: quant.book.bestBid,
+      bestAsk: quant.book.bestAsk,
+      nearBidRatio: quant.book.nearBidRatio,
+      totalBidRatio: quant.book.totalBidRatio,
+      maxBidWall: quant.book.maxBidWall,
+      maxAskWall: quant.book.maxAskWall,
+      liquidityVacuum: quant.book.liquidityVacuum,
+      wallEvent: quant.book.wallEvent
+    } : null,
+    orderFlow: quant?.orderFlow,
+    tradeSetup: quant?.tradeSetup,
+    stockDna: dna || null,
+    egx30: egx30Quote || null
+  });
+}
+
+async function generateAutoSignalSummary(quant, dna, egx30Quote) {
+  if (!quant || !quant.symbol) return null;
+  const cached = aiSummaryCache.get(quant.symbol);
+  const now = Date.now();
+  if (cached && (now - cached.createdAt < 4 * 60 * 1000) && Math.abs(cached.score - quant.score) < 8) {
+    return cached;
+  }
+
+  const sys = 'أنت محلل كمي خبير في البورصة المصرية (EGX) متخصص في السكالبينج والمضاربة قصيرة الأجل. اكتب تشخيصاً موجزاً وحاسماً باللغة العربية (RTL) في 3 سطور فقط بناءً على الأرقام المرسلة بدون اختراع أي أرقام.';
+  const prompt = `حلل السهم التالي وأعطِ خلاصة قرار السكالبينج وقصير الأجل:\n${buildQuantContextPrompt(quant, dna, egx30Quote)}`;
+  const res = await callGemini(prompt, { model: GEMINI_FLASH_MODEL, systemInstruction: sys });
+
+  if (res.ok && res.text) {
+    const out = { text: res.text, model: res.model, createdAt: now, score: quant.score };
+    aiSummaryCache.set(quant.symbol, out);
+    return out;
+  }
+  return null;
+}
+
+// Rich analytical engine grounded in real quant/tape/book/DNA data when Gemini is unreachable
+function buildDeepAnalyticalReport(question, quant, dna, egx30Quote, diagInfo = {}) {
+  const sym = quant?.symbol || 'COMI';
+  const price = Number(quant?.price || 0);
+  const score = Number(quant?.score || 50);
+  const grade = quant?.grade || 'C';
+  const rvol = Number(quant?.rvol || 1);
+  const rsi = Number(quant?.rsi14 || 50);
+  const vwap = Number(quant?.vwap?.vwap || price);
+  const mvwap = Number(quant?.vwap?.mvwap || vwap);
+  const cvd = Number(quant?.tape?.cvd || 0);
+  const buyPct = Number(quant?.tape?.buyPct ?? 50);
+  const cvdDiv = quant?.tape?.cvdDivergence || 'none';
+  const sweeps = (quant?.tape?.sweeps || []).length;
+  const splits = (quant?.tape?.splitClusters || []).length;
+  const nearBid = Number(quant?.book?.nearBidRatio ?? 50);
+  const maxBid = quant?.book?.maxBidWall || { price: 0, qty: 0 };
+  const maxAsk = quant?.book?.maxAskWall || { price: 0, qty: 0 };
+  const fillRate = Number(quant?.orderFlow?.fillRatePct ?? 0);
+  const spoofPct = Number(quant?.orderFlow?.spoofIndexPct ?? 0);
+  const rs = Number(quant?.rsVsEgx30 || 0);
+  const setup = quant?.tradeSetup;
+
+  const qLower = String(question || '').toLowerCase();
+  const isMakerIntent = qLower.includes('ميكر') || qLower.includes('يجمع') || qLower.includes('يصرف');
+  const isShortTerm = qLower.includes('اتجاه') || qLower.includes('قصير') || qLower.includes('بصمة');
+
+  let makerDiagnosis = 'توازن ومراقبة بين القوى الشرائية والبيعية';
+  if (cvd > 0 && nearBid >= 58 && buyPct >= 55) {
+    makerDiagnosis = 'تجميع مؤسسي نشط وامتصاص للعروض (Accumulation & Bid Support)';
+  } else if (cvd < 0 && nearBid <= 42 && buyPct <= 45) {
+    makerDiagnosis = 'تصريف وضغط بيعي على الطلبات (Distribution & Ask Pressure)';
+  } else if (cvdDiv === 'bullish') {
+    makerDiagnosis = 'تجميع خفي (انحراف إيجابي في الدلتا التراكمية CVD مقابل السعر)';
+  } else if (cvdDiv === 'bearish') {
+    makerDiagnosis = 'تصريف خفي (انحراف سلبي في الدلتا التراكمية CVD عند القمم)';
+  } else if (price > vwap && rvol >= 1.2) {
+    makerDiagnosis = 'سيطرة شرائية فوق متوسط السعر المرجح بالحجم (VWAP)';
+  }
+
+  const lines = [
+    `📊 **التحليل الكمي المعمق لسهم ${sym} — السعر: ${price > 0 ? price.toFixed(2) : '--'} ج.م | التقييم: Grade ${grade} (${score}/100)**`,
+    ``
+  ];
+
+  if (isMakerIntent) {
+    lines.push(
+      `🕵️ **تشخيص سلوك ونية صانع السوق (الميكر):**`,
+      `• **الحكم اللحظي:** ${makerDiagnosis} (${quant?.verdict || 'مراقبة'}).`,
+      `• **قراءة شريط الصفقات (Tape Flow):** صافي الدلتا التراكمية **CVD = ${cvd >= 0 ? '+' : ''}${cvd.toLocaleString()}** | نسبة الشراء الهجومي **${buyPct}%** | مسح مستويات (Sweeps): **${sweeps}** | أوامر مجزأة (Iceberg/Splits): **${splits}**.`,
+      `• **قراءة دفتر الأوامر (Order Book):** سيولة الطلب القريب **${nearBid}%** | أقوى حائط دعم (طلب): **${maxBid.price > 0 ? maxBid.price.toFixed(2) + ' ج.م (' + Number(maxBid.qty || 0).toLocaleString() + ' سهم)' : 'غير مرصود'}** | أقوى حائط مقاومة (عرض): **${maxAsk.price > 0 ? maxAsk.price.toFixed(2) + ' ج.م (' + Number(maxAsk.qty || 0).toLocaleString() + ' سهم)' : 'غير مرصود'}**.`,
+      `• **مؤشر جدية الأوامر:** معدل التنفيذ الفعلي **${fillRate}%** مقابل مؤشر السحب/المناورة **${spoofPct}%**.`
+    );
+  } else if (isShortTerm) {
+    const topWins = (dna?.topTimeWindows || []).map(w => `${w.window} (صعود ${w.bullishPct}%)`).join(' ، ') || '10:30-11:30 و 13:30-14:15';
+    lines.push(
+      `📈 **تقييم الاتجاه قصير الأجل ومقارنة الأداء (RS vs EGX30):**`,
+      `• **الموقع السعري والزخم:** السعر الحالي (${price.toFixed(2)}) يتداول ${price >= vwap ? 'أعلى' : 'أدنى'} خط **VWAP (${vwap.toFixed(2)})** وخط **MVWAP (${mvwap.toFixed(2)})** | مؤشر القوة النسبية **RSI(14) = ${rsi.toFixed(1)}** | الحجم النسبي **RVOL = ${rvol.toFixed(2)}x**.`,
+      `• **القوة النسبية مقابل المؤشر الثلاثيني:** **${rs >= 0 ? '+' : ''}${rs.toFixed(2)}%** (${rs >= 0 ? 'أقوى من السوق العام' : 'أضعف من السوق العام'}).`,
+      `• **بصمة السهم التاريخية (Stock DNA):** متوسط المدى اليومي **ATR = ${dna?.dailyAtrPct || 2.5}%** | احتمالية النفضة الصباحية **${dna?.morningShakeoutRatePct || 0}%** | احتمالية اندفاع الإغلاق **${dna?.preCloseSurgeRatePct || 0}%** | أفضل نوافذ الحركة: **${topWins}**.`
+    );
+  } else {
+    lines.push(
+      `⚡ **خطة التداول والسكالبينج اللحظية:**`,
+      `• **الحالة الفنية والسيولة:** ${quant?.verdict || 'مراقبة'} | **RVOL:** ${rvol.toFixed(2)}x | **RSI(14):** ${rsi.toFixed(1)} | **VWAP:** ${vwap.toFixed(2)} ج.م | **CVD:** ${cvd >= 0 ? '+' : ''}${cvd.toLocaleString()} (${buyPct}% شراء).`,
+      `• **توازن الدفتر:** نسبة الطلب القريب **${nearBid}%** | دعم الدفتر: **${maxBid.price || '--'}** | مقاومة الدفتر: **${maxAsk.price || '--'}**.`
+    );
+  }
+
+  if (quant?.reasons && quant.reasons.length) {
+    lines.push(`• **إشارات التوافق المرصودة:** ${quant.reasons.join(' • ')}.`);
+  }
+
+  if (setup) {
+    lines.push(
+      ``,
+      `🎯 **التوصية المعتمدة (${setup.horizonBadge || setup.settlement}):**`,
+      `• **سعر الدخول:** \`${setup.entry}\` ج.م`,
+      `• **${setup.tp1Label || 'الهدف الأول (TP1)'}:** \`${setup.tp1}\` ج.م (صافي ربح **+${setup.netTp1Pct}%** بعد العمولات)`,
+      `• **${setup.tp2Label || 'الهدف الثاني (TP2)'}:** \`${setup.tp2}\` ج.م (صافي ربح **+${setup.netTp2Pct || setup.netTp1Pct}%**)`,
+      `• **وقف الخسارة (SL):** \`${setup.sl}\` ج.م (مخاطرة **-${setup.riskPct}%** | عائد للمخاطرة **R:R 1:${setup.rrRatio}**)`
+    );
+  } else {
+    const watchSupport = maxBid.price > 0 ? maxBid.price.toFixed(2) : (vwap > 0 ? (vwap * 0.99).toFixed(2) : '--');
+    const watchRes = maxAsk.price > 0 ? maxAsk.price.toFixed(2) : (vwap > 0 ? (vwap * 1.015).toFixed(2) : '--');
+    lines.push(
+      ``,
+      `🛡️ **قرار إدارة المخاطر:** درجة التوافق الحالية (**${score}/100**) أقل من حد الأمان لإصدار توصية شراء مؤكدة (المطلوب **75/100** فأعلى). يُنصح بمراقبة ارتكاز السعر فوق الدعم **${watchSupport} ج.م** أو اختراق المقاومة **${watchRes} ج.م** بحجم تداول يفوق **1.25x**.`
+    );
+  }
+
+  if (diagInfo.keyMissing) {
+    lines.push(`\nℹ️ *(تنبيه: لم يتم العثور على مفتاح \`GEMINI_API_KEY\` في بيئة السيرفر الحالية؛ تم توليد هذا التحليل مباشرة من محرك البيانات الكمية اللحظي للمنصة).*`);
+  } else if (diagInfo.error) {
+    lines.push(`\n⚠️ *(حالة اتصال Gemini API: تعذر الوصول للنموذج الخارجي حالياً [${diagInfo.error.slice(0, 140)}] — تم عرض التحليل الكمي الكامل من بيانات السهم الحية).*`);
+  }
+
+  return lines.join('\n');
+}
+
+async function answerCopilotQuestion(question, quant, dna, egx30Quote, usePro = true) {
+  const sys = [
+    'أنت المحلل الذكي المدمج في منصة EGX PRO (أقوى منصة احترافية للبورصة المصرية).',
+    'أنت خبير عالمي في التداول اللحظي (T+0 Scalping)، قراءة دفتر الأوامر (Order Book)، شريط الصفقات (Tape Reading & CVD)، وسلوك صانع السوق (الميكر).',
+    'أجب باللغة العربية الاحترافية الواضحة (RTL) في نقاط منظمة ومحددة بالأرقام مباشرة من البيانات المرفقة دون عبارات إنشائية أو روتينية.',
+    'حدد بوضوح: 1) قراءة نية الميكر والسيولة (CVD, RVOL, VWAP, الدفتر) 2) مستويات الدعم والمقاومة الفورية 3) خطة العمل الدقيقة وإدارة المخاطر.'
+  ].join(' ');
+  const contextJson = buildQuantContextPrompt(quant, dna, egx30Quote);
+  const prompt = `بيانات السهم اللحظية والتاريخية من محرك EGX PRO:\n${contextJson}\n\nسؤال المتداول:\n${question}`;
+  const res = await callGemini(prompt, { model: usePro ? GEMINI_PRO_MODEL : GEMINI_FLASH_MODEL, systemInstruction: sys });
+
+  if (res.ok && res.text) {
+    return { ok: true, model: res.model, answer: res.text, geminiConnected: true };
+  }
+
+  const deepReport = buildDeepAnalyticalReport(question, quant, dna, egx30Quote, {
+    keyMissing: Boolean(res.keyMissing),
+    error: res.error || res.reason || ''
+  });
+
+  return {
+    ok: true,
+    model: res.keyMissing ? 'quant-engine-pro (No API Key)' : 'quant-engine-pro (Gemini Fallback)',
+    answer: deepReport,
+    geminiConnected: false,
+    warning: res.error || res.reason
+  };
+}
+
+// ----------------------------------------------------------------------------
+// Stateful Recommendation Engine + Track Record Store + Disk/GitHub Persistence
+// Explicit States: 'Active' -> 'TP1' -> 'TP2' | 'SL' | 'Closed'
+// ----------------------------------------------------------------------------
+function ensureDataDir() {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+  } catch (e) {}
+}
+
+function normalizeStatus(st) {
+  if (!st) return 'Active';
+  const u = String(st).toUpperCase();
+  if (u === 'OPEN' || u === 'ACTIVE' || u === 'TRAILING_BE') return 'Active';
+  if (u === 'TP1' || u === 'TP1_HIT') return 'TP1';
+  if (u === 'TP2' || u === 'TP2_HIT') return 'TP2';
+  if (u === 'SL' || u === 'SL_HIT') return 'SL';
+  if (u === 'CLOSED' || u === 'BREAKEVEN_EXIT') return 'Closed';
+  return st;
+}
+
+function isSignalActiveState(st) {
+  const norm = normalizeStatus(st);
+  return norm === 'Active' || norm === 'TP1';
+}
+
+const TrackRecordStore = {
+  signals: [], // max 300 signals (active + historical archive)
+  loadedFromDisk: false,
+  onLifecycleChange: null, // optional callback(sig, eventType, price)
+
+  ensureLoaded() {
+    if (this.loadedFromDisk) return;
+    this.loadedFromDisk = true;
+    ensureDataDir();
+    if (fs.existsSync(TRACK_RECORD_FILE)) {
+      try {
+        const raw = JSON.parse(fs.readFileSync(TRACK_RECORD_FILE, 'utf8'));
+        if (raw && Array.isArray(raw.signals)) {
+          this.signals = raw.signals.map(s => ({
+            ...s,
+            lifecycleStatus: normalizeStatus(s.lifecycleStatus || s.status)
+          })).slice(0, 300);
+        }
+      } catch (e) {}
+    }
+  },
+
+  saveToDisk() {
+    ensureDataDir();
+    try {
+      const payload = {
+        updatedAt: new Date().toISOString(),
+        signals: this.signals.slice(0, 300)
+      };
+      fs.writeFileSync(TRACK_RECORD_FILE, JSON.stringify(payload, null, 2), 'utf8');
+    } catch (e) {}
+  },
+
+  getActiveSignalForSymbol(symbol) {
+    this.ensureLoaded();
+    const clean = String(symbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+    return this.signals.find(s => s.symbol === clean && isSignalActiveState(s.lifecycleStatus || s.status)) || null;
+  },
+
+  getAllActiveSignals() {
+    this.ensureLoaded();
+    return this.signals.filter(s => isSignalActiveState(s.lifecycleStatus || s.status));
+  },
+
+  recordSignal(quant, sessionDate) {
+    this.ensureLoaded();
+    if (!quant || !quant.tradeSetup || quant.score < 75 || (quant.signalAction && quant.signalAction !== 'BUY')) return null;
+
+    const cleanSym = String(quant.symbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+    // If there is ALREADY an active signal ('Active' or 'TP1') for this symbol, DO NOT overwrite or duplicate it!
+    const existingActive = this.getActiveSignalForSymbol(cleanSym);
+    if (existingActive) {
+      existingActive.lastConfirmedAt = Date.now();
+      existingActive._isNew = false;
+      return existingActive;
+    }
+
+    // Also prevent re-issuing identical entry within 30 minutes if recently closed
+    const recentSame = this.signals.find(
+      s => s.symbol === cleanSym && Math.abs(Number(s.entry) - Number(quant.tradeSetup.entry)) < 0.01 && (Date.now() - s.createdAt < 30 * 60 * 1000)
+    );
+    if (recentSame) {
+      recentSame._isNew = false;
+      return recentSame;
+    }
+
+    const ts = quant.tradeSetup;
+    const dateKey = sessionDate || new Date().toISOString().slice(0, 10);
+    const deterministicId = `SIG_${cleanSym}_${dateKey.replace(/-/g, '')}_${Number(ts.entry).toFixed(2).replace('.', '')}`;
+
+    const sig = {
+      id: deterministicId,
+      sessionDate: dateKey,
+      symbol: cleanSym,
+      grade: quant.grade,
+      score: quant.score,
+      verdict: quant.verdict || 'توصية شراء كمية مؤكدة',
+      reasons: Array.isArray(quant.reasons) ? quant.reasons.slice(0, 6) : [],
+      metricsSnapshot: {
+        rvol: quant.rvol || 1,
+        rsi14: quant.rsi14 || 50,
+        vwap: quant.vwap?.vwap || quant.price,
+        cvd: quant.tape?.cvd || 0,
+        buyPct: quant.tape?.buyPct || 50,
+        nearBidRatio: quant.book?.nearBidRatio || 50
+      },
+      signalTime: ts.signalTime || Math.floor(Date.now() / 1000),
+      entry: Number(ts.entry),
+      tp1: Number(ts.tp1),
+      tp2: Number(ts.tp2 || Number((ts.tp1 * 1.018).toFixed(2))),
+      sl: Number(ts.sl),
+      trailingSl: Number(ts.sl),
+      grossTp1Pct: Number(ts.grossTp1Pct || 0),
+      netTp1Pct: Number(ts.netTp1Pct || 0),
+      grossTp2Pct: Number(ts.grossTp2Pct || ts.grossTp1Pct || 0),
+      netTp2Pct: Number(ts.netTp2Pct || Number((Number(ts.netTp1Pct || 1) * 1.65).toFixed(2))),
+      riskPct: Number(ts.riskPct || 1),
+      rrRatio: Number(ts.rrRatio || 2),
+      breakevenPct: Number(ts.breakevenPct || 0.55),
+      settlement: ts.settlement || 'T0',
+      isT0: Boolean(ts.isT0),
+      horizonType: ts.horizonType || 'T0_AND_SWING',
+      horizonShort: ts.horizonShort || '⚡ T+0 لحظي',
+      horizonBadge: ts.horizonBadge || '',
+      tp1Label: ts.tp1Label || 'هدف أول (TP1)',
+      tp2Label: ts.tp2Label || 'هدف ثانٍ (TP2)',
+      t0Note: ts.t0Note || '',
+      status: 'OPEN',               // kept for backward test compatibility ('OPEN' | 'TP1_HIT' | 'TP2_HIT' | 'SL_HIT' | 'BREAKEVEN_EXIT')
+      lifecycleStatus: 'Active',    // 'Active' | 'TP1' | 'TP2' | 'SL' | 'Closed'
+      tp1Reached: false,
+      tp2Reached: false,
+      earlyExitWarning: false,
+      pnlPct: 0,
+      lastPrice: Number(quant.price || ts.entry),
+      createdAt: Date.now(),
+      tp1HitAt: null,
+      tp2HitAt: null,
+      closedAt: null,
+      closeReason: null,
+      notifiedEvents: {}
+    };
+
+    sig._isNew = true;
+    this.signals.unshift(sig);
+    if (this.signals.length > 300) this.signals.pop();
+    this.saveToDisk();
+    return sig;
+  },
+
+  // Dynamic Trade Manager: manages transitions Active -> TP1 -> TP2 / SL / Closed
+  manageActiveTrades(symbol, currentPrice, quant = null) {
+    this.ensureLoaded();
+    const numPrice = Number(currentPrice || 0);
+    if (!numPrice || numPrice <= 0) return [];
+    const cleanSym = String(symbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+    const updates = [];
+    let changed = false;
+
+    for (const sig of this.signals) {
+      if (sig.symbol !== cleanSym || !isSignalActiveState(sig.lifecycleStatus || sig.status)) continue;
+
+      sig.lastPrice = numPrice;
+      const halfWayToTp1 = sig.entry + (sig.tp1 - sig.entry) * 0.5;
+      const curState = normalizeStatus(sig.lifecycleStatus || sig.status);
+
+      // 1. Check if TP2 is reached (Full completion)
+      if (sig.tp2 > 0 && numPrice >= sig.tp2) {
+        sig.tp1Reached = true;
+        sig.tp2Reached = true;
+        sig.status = 'TP1_HIT'; // keep win compatibility
+        sig.lifecycleStatus = 'TP2';
+        sig.pnlPct = sig.netTp2Pct || sig.netTp1Pct;
+        if (!sig.tp1HitAt) sig.tp1HitAt = Date.now();
+        sig.tp2HitAt = Date.now();
+        sig.closedAt = Date.now();
+        sig.closeReason = 'تحقق الهدف الثاني الكامل (TP2)';
+        sig.lastTransition = 'TP2';
+        updates.push(sig);
+        changed = true;
+        if (typeof this.onLifecycleChange === 'function') {
+          try { this.onLifecycleChange(sig, 'TP2', numPrice); } catch (e) {}
+        }
+        continue;
+      }
+
+      // 2. Check if TP1 is reached for the first time
+      if (curState === 'Active' && numPrice >= sig.tp1) {
+        sig.tp1Reached = true;
+        sig.status = 'TP1_HIT';
+        sig.lifecycleStatus = 'TP1';
+        sig.trailingSl = sig.entry; // Move stop-loss to breakeven automatically
+        sig.pnlPct = sig.netTp1Pct;
+        sig.tp1HitAt = Date.now();
+        sig.lastTransition = 'TP1';
+        updates.push(sig);
+        changed = true;
+        if (typeof this.onLifecycleChange === 'function') {
+          try { this.onLifecycleChange(sig, 'TP1', numPrice); } catch (e) {}
+        }
+        continue;
+      }
+
+      // 3. If already in TP1 state and price pulls back to breakeven (trailingSl >= entry)
+      if (curState === 'TP1' && numPrice <= sig.trailingSl) {
+        sig.status = 'TP1_HIT'; // Still counts as a winning TP1 trade in track record
+        sig.lifecycleStatus = 'Closed';
+        sig.pnlPct = sig.netTp1Pct;
+        sig.closedAt = Date.now();
+        sig.closeReason = 'تحقق الهدف الأول ثم تأمين الربح عند نقطة الدخول';
+        sig.lastTransition = 'CLOSED';
+        updates.push(sig);
+        changed = true;
+        if (typeof this.onLifecycleChange === 'function') {
+          try { this.onLifecycleChange(sig, 'CLOSED', numPrice); } catch (e) {}
+        }
+        continue;
+      }
+
+      // 4. Check Stop-Loss / Trailing Breakeven before TP1
+      if (curState === 'Active' && numPrice <= sig.trailingSl) {
+        const rawPct = ((sig.trailingSl - sig.entry) / sig.entry) * 100;
+        const isBe = sig.trailingSl >= sig.entry;
+        sig.status = isBe ? 'BREAKEVEN_EXIT' : 'SL_HIT';
+        sig.lifecycleStatus = isBe ? 'Closed' : 'SL';
+        sig.pnlPct = Number((rawPct - 0.55).toFixed(2));
+        sig.closedAt = Date.now();
+        sig.closeReason = isBe ? 'خروج عند نقطة التعادل (Breakeven)' : 'تحقق وقف الخسارة (SL)';
+        sig.lastTransition = isBe ? 'CLOSED' : 'SL';
+        updates.push(sig);
+        changed = true;
+        if (typeof this.onLifecycleChange === 'function') {
+          try { this.onLifecycleChange(sig, isBe ? 'CLOSED' : 'SL', numPrice); } catch (e) {}
+        }
+        continue;
+      }
+
+      // 5. Auto-trail SL to breakeven at 50% progress toward TP1
+      if (curState === 'Active' && numPrice >= halfWayToTp1 && sig.trailingSl < sig.entry) {
+        sig.trailingSl = sig.entry;
+        sig.status = 'TRAILING_BE';
+        sig.lifecycleStatus = 'Active';
+        updates.push(sig);
+        changed = true;
+      }
+
+      if (quant && quant.tape?.cvdDivergence === 'bearish' && isSignalActiveState(sig.lifecycleStatus)) {
+        sig.earlyExitWarning = true;
+      }
+    }
+
+    if (changed) {
+      this.saveToDisk();
+    }
+    return updates;
+  },
+
+  // Convert a stored signal back into a chart-ready tradeSetup object so active signals stay pinned on the chart
+  toTradeSetupPayload(sig) {
+    if (!sig) return null;
+    return {
+      id: sig.id,
+      side: 'BUY',
+      signalTime: sig.signalTime || Math.floor((sig.createdAt || Date.now()) / 1000),
+      entry: sig.entry,
+      sl: sig.sl,
+      trailingSl: sig.trailingSl || sig.sl,
+      tp1: sig.tp1,
+      tp2: sig.tp2,
+      grossTp1Pct: sig.grossTp1Pct,
+      netTp1Pct: sig.netTp1Pct,
+      grossTp2Pct: sig.grossTp2Pct,
+      netTp2Pct: sig.netTp2Pct,
+      riskPct: sig.riskPct,
+      rrRatio: sig.rrRatio,
+      breakevenPct: sig.breakevenPct || 0.55,
+      settlement: sig.settlement || 'T0',
+      isT0: Boolean(sig.isT0),
+      horizonType: sig.horizonType || 'T0_AND_SWING',
+      horizonBadge: sig.horizonBadge || '',
+      horizonShort: sig.horizonShort || '⚡ T+0 لحظي',
+      tp1Label: sig.tp1Label || 'هدف أول (TP1)',
+      tp2Label: sig.tp2Label || 'هدف ثانٍ (TP2)',
+      t0Note: sig.t0Note || '',
+      lifecycleStatus: normalizeStatus(sig.lifecycleStatus || sig.status),
+      tp1Reached: Boolean(sig.tp1Reached || sig.status === 'TP1_HIT'),
+      tp2Reached: Boolean(sig.tp2Reached),
+      createdAt: sig.createdAt
+    };
+  },
+
+  // Post-Session Self-Scoring against day's candles
+  evaluateEndOfDay(candlesBySymbol = {}) {
+    this.ensureLoaded();
+    let changed = false;
+    for (const sig of this.signals) {
+      if (!isSignalActiveState(sig.lifecycleStatus || sig.status)) continue;
+      const candles = candlesBySymbol[sig.symbol] || [];
+      const after = candles.filter(c => (c.time * 1000) >= sig.createdAt);
+      for (const c of after) {
+        if (c.low <= sig.trailingSl) {
+          const isBe = sig.trailingSl >= sig.entry;
+          sig.status = isBe ? 'BREAKEVEN_EXIT' : 'SL_HIT';
+          sig.lifecycleStatus = isBe ? 'Closed' : 'SL';
+          sig.pnlPct = sig.tp1Reached ? sig.netTp1Pct : Number((((sig.trailingSl - sig.entry) / sig.entry) * 100 - 0.55).toFixed(2));
+          sig.closedAt = Date.now();
+          changed = true;
+          break;
+        }
+        if (sig.tp2 > 0 && c.high >= sig.tp2) {
+          sig.tp1Reached = true;
+          sig.tp2Reached = true;
+          sig.status = 'TP1_HIT';
+          sig.lifecycleStatus = 'TP2';
+          sig.pnlPct = sig.netTp2Pct || sig.netTp1Pct;
+          sig.closedAt = Date.now();
+          changed = true;
+          break;
+        }
+        if (c.high >= sig.tp1) {
+          sig.tp1Reached = true;
+          sig.status = 'TP1_HIT';
+          sig.lifecycleStatus = 'TP1';
+          sig.trailingSl = sig.entry;
+          sig.pnlPct = sig.netTp1Pct;
+          changed = true;
+        }
+      }
+    }
+    if (changed) this.saveToDisk();
+    return this.getStats();
+  },
+
+  getStats() {
+    this.ensureLoaded();
+    const evaluated = this.signals.filter(s => {
+      const lc = normalizeStatus(s.lifecycleStatus || s.status);
+      return lc === 'TP1' || lc === 'TP2' || lc === 'SL' || lc === 'Closed' || s.status === 'TP1_HIT' || s.status === 'SL_HIT' || s.status === 'BREAKEVEN_EXIT';
+    });
+    const wins = evaluated.filter(s => s.pnlPct > 0 || s.status === 'TP1_HIT' || normalizeStatus(s.lifecycleStatus) === 'TP1' || normalizeStatus(s.lifecycleStatus) === 'TP2');
+    const losses = evaluated.filter(s => s.pnlPct < 0 && s.status !== 'TP1_HIT');
+    const grossWin = wins.reduce((s, x) => s + Math.max(0, Number(x.pnlPct || x.netTp1Pct || 0)), 0);
+    const grossLoss = Math.abs(losses.reduce((s, x) => s + Number(x.pnlPct || 0), 0));
+    const winRatePct = evaluated.length ? Number(((wins.length / evaluated.length) * 100).toFixed(1)) : 0;
+    const profitFactor = grossLoss > 0 ? Number((grossWin / grossLoss).toFixed(2)) : (grossWin > 0 ? 9.99 : 0);
+    const activeSignals = this.getAllActiveSignals();
+    return {
+      totalSignals: this.signals.length,
+      activeCount: activeSignals.length,
+      closedCount: evaluated.length,
+      winsCount: wins.length,
+      lossesCount: losses.length,
+      winRatePct,
+      profitFactor,
+      activeSignals: activeSignals.slice(0, 30),
+      signals: this.signals.slice(0, 80)
+    };
+  },
+
+  exportAll() {
+    this.ensureLoaded();
+    return { updatedAt: new Date().toISOString(), signals: this.signals.slice(0, 300) };
+  },
+
+  importAll(payload) {
+    this.ensureLoaded();
+    if (payload && Array.isArray(payload.signals)) {
+      const byId = new Map();
+      for (const s of [...payload.signals, ...this.signals]) {
+        if (s && s.id && !byId.has(s.id)) {
+          byId.set(s.id, {
+            ...s,
+            lifecycleStatus: normalizeStatus(s.lifecycleStatus || s.status)
+          });
+        }
+      }
+      this.signals = Array.from(byId.values()).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 300);
+      this.saveToDisk();
+      return this.signals.length;
+    }
+    return 0;
+  }
+};
+
+TrackRecordStore.ensureLoaded();
+
+module.exports = {
+  callGemini,
+  resolveGeminiApiKey,
+  setRuntimeGeminiKey,
+  generateAutoSignalSummary,
+  answerCopilotQuestion,
+  TrackRecordStore
+};

@@ -1,0 +1,3626 @@
+// ========================================================
+// EGX PRO — Master Application Controller
+// ========================================================
+
+let allStocks = [];
+let allSectors = [];
+let top10Data = {};
+let highlightCards = {};
+let watchlist = JSON.parse(localStorage.getItem('egx_watchlist') || '[]');
+
+// تذكر واستعادة آخر سهم تم فتحه كما طلب المستخدم
+const savedLastSymbol = localStorage.getItem('egx_last_symbol') || 'COMI';
+let currentChartSymbol = 'EGX:' + savedLastSymbol.replace(/^EGX:/i, '');
+let currentChartInterval = 'D'; // '1', '5', '15', '60', 'D', 'W'
+let currentChartEngine = 'custom'; // الشارت المطور الخاص بنا هو الشارت الافتراضي اللحظي
+let currentLeaderTab = 'gainers';
+let currentQuickTag = localStorage.getItem('egx_screener_tag') || 'all';
+let currentSectorFilter = '';
+let currentSort = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem('egx_screener_sort') || 'null');
+    if (saved && saved.col) return saved;
+  } catch (e) {}
+  return { col: 'volume', asc: false };
+})();
+let prevLivePriceMap = new Map();
+
+// لوحة التداول اللحظي المزدوجة (Dual Columns Workstation)
+let proPanelVisible = true;
+let currentDepthMode = 'top5'; // 'top5', 'top10', 'full'
+let lastDepthData = null;
+let lastRenderedDepthSig = '';
+let lastTopIndicesSig = '';
+let lastSideWatchlistSig = '';
+let lastQuantRenderSig = '';
+let prevOrdersMap = new Map();
+let prevOrdersSymbol = '';
+let symbolSwitchSeq = 0;
+
+// نظام الإلغاء الفوري للطلبات القديمة (AbortController) + الكاش اللحظي للواجهة (Zero-Lag Symbol Switch)
+let activeSymbolAbortController = null;
+let isFetchingTrades = false;
+const CLIENT_SYMBOL_CACHE = new Map(); // sym -> { candles: Map(tf->arr), depth, trades, quant, updatedAt }
+
+function getSymbolSignal() {
+  return activeSymbolAbortController ? activeSymbolAbortController.signal : undefined;
+}
+
+function resetSymbolRequests() {
+  if (activeSymbolAbortController) {
+    try { activeSymbolAbortController.abort(); } catch (e) {}
+  }
+  activeSymbolAbortController = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  isFetchingLiveFeed = false;
+  isFetchingDepth = false;
+  isFetchingTrades = false;
+  if (typeof isFetchingQuant !== 'undefined') isFetchingQuant = false;
+}
+
+function getClientSymbolCache(sym) {
+  const clean = String(sym || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+  if (!CLIENT_SYMBOL_CACHE.has(clean)) {
+    if (CLIENT_SYMBOL_CACHE.size > 25) {
+      const oldest = CLIENT_SYMBOL_CACHE.keys().next().value;
+      if (oldest) CLIENT_SYMBOL_CACHE.delete(oldest);
+    }
+    CLIENT_SYMBOL_CACHE.set(clean, { candles: new Map(), depth: null, trades: null, quant: null, updatedAt: Date.now() });
+  }
+  return CLIENT_SYMBOL_CACHE.get(clean);
+}
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
+  const controller = new AbortController();
+  const extSignal = options.signal;
+  if (extSignal) {
+    if (extSignal.aborted) throw new Error('Aborted');
+    extSignal.addEventListener('abort', () => controller.abort(), { once: true });
+  }
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { ...options, signal: controller.signal });
+    clearTimeout(timer);
+    return res;
+  } catch (e) {
+    clearTimeout(timer);
+    throw e;
+  }
+}
+
+let isFetchingStocks = false;
+let isFetchingLiveFeed = false;
+let isFetchingDepth = false;
+let isFetchingMarketSummary = false;
+let isFetchingQuant = false;
+let stableMarketLiquidity = 0;
+let activeTargetAlerts = JSON.parse(localStorage.getItem('egx_target_alerts') || '[]');
+let alertAudioCtx = null;
+let appInitialized = false;
+
+function isIndexSymbol(sym) {
+  if (!sym) return false;
+  const clean = String(sym).replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+  return clean === 'EGX30' || clean === 'EGX70' || clean === 'EGX70EWI' || clean === 'EGX100' || clean === 'EGX100EWI' || clean === 'EGX33' || clean === 'EGX33SHR' || clean === 'EGX30CAPPED' || clean === 'TAMAYUZ' || clean === 'GOLD' || clean === 'TVC:GOLD' || clean === 'USDEGP' || clean === 'FX_IDC:USDEGP';
+}
+
+function updatePinnedBarLiquidity(val) {
+  const mLiquidity = document.getElementById('mMarketLiquidity');
+  if (!mLiquidity) return;
+  const incoming = Number(val || (highlightCards && highlightCards.marketLiquidity) || 0);
+  // منع التذبذب الوهمي للسيولة خلال نفس الجلسة (تجاهل القيم الجزئية الأقل من إجمالي السوق المرصود)
+  if (incoming > 0 && (incoming >= stableMarketLiquidity * 0.85 || stableMarketLiquidity === 0)) {
+    stableMarketLiquidity = Math.max(stableMarketLiquidity, incoming);
+    if (highlightCards) highlightCards.marketLiquidity = stableMarketLiquidity;
+  }
+  const liqVal = stableMarketLiquidity || allStocks.reduce((sum, s) => sum + (Number(s.valueTraded) || 0), 0);
+  if (liqVal > 0) {
+    const isMobile = window.innerWidth <= 480;
+    let formatted = '';
+    if (liqVal >= 1e9) {
+      formatted = isMobile ? `${(liqVal / 1e9).toFixed(2)}B ج.م` : `${(liqVal / 1e9).toFixed(2)} مليار ج.م`;
+    } else if (liqVal >= 1e6) {
+      formatted = isMobile ? `${(liqVal / 1e6).toFixed(1)}M ج.م` : `${(liqVal / 1e6).toFixed(1)} مليون ج.م`;
+    } else {
+      formatted = Number(liqVal).toLocaleString('en-US');
+    }
+    if (mLiquidity.innerText !== formatted) {
+      mLiquidity.innerText = formatted;
+    }
+  }
+}
+window.addEventListener('resize', () => updatePinnedBarLiquidity());
+
+// أسماء الفريمات بالعربية
+const TF_NAMES = {
+  '1': 'دقيقة (1m)',
+  '5': '5 دقائق (5m)',
+  '15': 'ربع ساعة (15m)',
+  '60': 'ساعة (1h)',
+  'D': 'يومي (1D)',
+  'W': 'أسبوعي (1W)'
+};
+
+// ========================================================
+// دورة حياة التطبيق وبوابة الأمان الإلزامية (Mandatory PIN Gate)
+// ========================================================
+window.addEventListener('DOMContentLoaded', () => {
+  setupCombobox();
+  setupChartBarSearch();
+  restoreSavedScreenerStateUI();
+  initSecurityGate();
+});
+
+function restoreSavedScreenerStateUI() {
+  try {
+    if (currentQuickTag && currentQuickTag !== 'all') {
+      document.querySelectorAll('.quick-tags-row .qtag-btn').forEach(b => {
+        const oc = b.getAttribute('onclick') || '';
+        b.classList.toggle('active', oc.includes(`'${currentQuickTag}'`));
+      });
+    }
+    if (currentSort && currentSort.col) {
+      document.querySelectorAll('th span[id^="sort_"]').forEach(el => { el.innerText = ''; });
+      const icon = document.getElementById('sort_' + currentSort.col);
+      if (icon) icon.innerText = currentSort.asc ? ' ▲' : ' ▼';
+    }
+  } catch (e) {}
+}
+
+function normalizeDigits(str) {
+  if (!str) return '';
+  return str.toString()
+    .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+    .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
+    .replace(/[\s\u200B-\u200D\uFEFF]/g, '')
+    .trim();
+}
+
+async function initSecurityGate() {
+  const gateEl = document.getElementById('mandatoryPinGate');
+  const token = localStorage.getItem('egx_auth_token');
+
+  if (token) {
+    try {
+      const res = await fetch('/api/verify-token', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      const data = await res.json();
+      if (data && data.valid) {
+        if (gateEl) gateEl.style.display = 'none';
+        startApplication();
+        return;
+      }
+    } catch (e) {
+      console.warn('Token verify check error:', e);
+    }
+  }
+
+  // في حال عدم وجود توكن صالح -> إظهار بوابة الحماية ومنع أي وصول
+  if (gateEl) {
+    gateEl.style.display = 'flex';
+    const pinInput = document.getElementById('gatePinInput');
+    if (pinInput) setTimeout(() => pinInput.focus(), 150);
+  }
+}
+
+async function submitGatePin() {
+  const pinInput = document.getElementById('gatePinInput');
+  const errEl = document.getElementById('gatePinError');
+  const remember = document.getElementById('gateRememberMe').checked;
+  const raw = pinInput ? pinInput.value : '';
+  const pin = normalizeDigits(raw);
+
+  if (!pin) {
+    if (errEl) errEl.innerText = 'يرجى إدخال الرقم السري';
+    return;
+  }
+
+  try {
+    const res = await fetch('/api/verify-pin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin })
+    });
+    const data = await res.json();
+
+    if (data && data.success) {
+      if (remember && data.token) {
+        localStorage.setItem('egx_auth_token', data.token);
+      }
+      const gateEl = document.getElementById('mandatoryPinGate');
+      if (gateEl) gateEl.style.display = 'none';
+      if (errEl) errEl.innerText = '';
+      startApplication();
+    } else {
+      if (errEl) errEl.innerText = (data && data.error) || 'الرقم السري غير صحيح';
+      if (pinInput) { pinInput.value = ''; pinInput.focus(); }
+    }
+  } catch (err) {
+    if (errEl) errEl.innerText = 'حدث خطأ في الاتصال بالخادم';
+  }
+}
+
+function lockPlatformNow() {
+  localStorage.removeItem('egx_auth_token');
+  const gateEl = document.getElementById('mandatoryPinGate');
+  if (gateEl) {
+    gateEl.style.display = 'flex';
+    const pinInput = document.getElementById('gatePinInput');
+    if (pinInput) { pinInput.value = ''; pinInput.focus(); }
+  }
+}
+
+function startApplication() {
+  if (appInitialized) return;
+  appInitialized = true;
+
+  try {
+    renderTradingViewWidget();
+    if (typeof CustomChartEngine !== 'undefined') {
+      CustomChartEngine.init();
+      CustomChartEngine.onAlertClick = onChartAlertClick;
+      setTimeout(() => CustomChartEngine.resize(), 100);
+    }
+  } catch (e) {
+    console.error('Chart engine init error:', e);
+  }
+
+  loadSharedWatchlist();
+  fetchMarketData();
+  if (currentChartEngine === 'custom') {
+    loadCustomChartCandles(true);
+  }
+
+  // تحديث بيانات السوق الشاملة كل 20 ثانية (مع إيقاف التحديث في الخلفية لتخفيف الحمل)
+  setInterval(() => { if (!document.hidden) fetchMarketData(); }, 20000);
+
+  // 1. التغذية اللحظية الفائقة للسعر والشمعة كل 1.5 ثانية (MDF Live Feed)
+  refreshLivePriceAndTick();
+  setInterval(() => { if (!document.hidden) refreshLivePriceAndTick(); }, 1500);
+
+  // 2. تحديث عمق السوق ودفتر الأوامر كل 2.5 ثانية
+  refreshDepthBook();
+  setInterval(() => { if (!document.hidden) refreshDepthBook(); }, 2500);
+
+  // 3. تحديث شريط الصفقات المنفذة كل 4 ثوانٍ
+  refreshTradesTape();
+  setInterval(() => { if (!document.hidden) refreshTradesTape(); }, 4000);
+
+  // 4. التحديث اللحظي الفوري لأسعار قائمة المراقبة المفضلة كل 3 ثوانٍ
+  pollWatchlistQuotes();
+  setInterval(() => { if (!document.hidden) pollWatchlistQuotes(); }, 3000);
+
+  // 5. التحديث اللحظي الفائق للمؤشرات والسيولة ثانية بثانية
+  pollMarketSummary();
+  setInterval(() => { if (!document.hidden) pollMarketSummary(); }, 2000);
+
+  // 6. التحليل الكمي اللحظي ومؤشرات VIP ورسم الصفقات كل 6 ثوانٍ
+  refreshQuantAnalysis();
+  setInterval(() => { if (!document.hidden) refreshQuantAnalysis(); }, 6000);
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      refreshLivePriceAndTick();
+      refreshDepthBook();
+      refreshTradesTape();
+    }
+  });
+
+  // تحديث عداد وحالة جلسة السوق الرسمية ثانية بثانية
+  updateMarketStatusDisplay();
+  setInterval(updateMarketStatusDisplay, 1000);
+}
+
+// ========================================================
+// ========================================================
+// مزامنة المفضلة المشتركة وإدارة القوائم المتعددة (Multi-Watchlist Pro)
+// ========================================================
+let watchlistsData = {
+  activeId: 'default',
+  lists: [
+    { id: 'default', name: 'المفضلة الرئيسية', symbols: ['FWRY', 'SNFC', 'AMER'] }
+  ]
+};
+
+// تهيئة القوائم من التخزين المحلي
+try {
+  const savedWlData = localStorage.getItem('egx_watchlists_v2');
+  if (savedWlData) {
+    watchlistsData = JSON.parse(savedWlData);
+  } else {
+    const legacyWl = localStorage.getItem('egx_watchlist');
+    if (legacyWl) {
+      const parsed = JSON.parse(legacyWl);
+      if (Array.isArray(parsed) && parsed.length) {
+        watchlistsData.lists[0].symbols = parsed;
+      }
+    }
+  }
+} catch(e) {
+  console.warn('Error reading watchlists:', e);
+}
+
+function getActiveWatchlist() {
+  let list = watchlistsData.lists.find(l => l.id === watchlistsData.activeId);
+  if (!list) {
+    list = watchlistsData.lists[0];
+    watchlistsData.activeId = list.id;
+  }
+  watchlist = Array.isArray(list.symbols) ? [...list.symbols] : [];
+  return list;
+}
+
+function saveWatchlistsState() {
+  try {
+    localStorage.setItem('egx_watchlists_v2', JSON.stringify(watchlistsData));
+    const active = getActiveWatchlist();
+    watchlist = Array.isArray(active.symbols) ? [...active.symbols] : [];
+    localStorage.setItem('egx_watchlist', JSON.stringify(active.symbols));
+    fetch('/api/watchlist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(active.symbols)
+    }).catch(() => null);
+  } catch(e) {
+    console.warn('Error saving watchlists:', e);
+  }
+}
+
+async function loadSharedWatchlist() {
+  try {
+    const res = await fetch('/api/watchlist');
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data) && data.length) {
+        const active = getActiveWatchlist();
+        if (!active.symbols || !active.symbols.length || JSON.stringify(active.symbols) !== JSON.stringify(data)) {
+          const merged = Array.from(new Set([...(active.symbols || []), ...data]));
+          if (merged.length !== (active.symbols || []).length) {
+            active.symbols = merged;
+            localStorage.setItem('egx_watchlists_v2', JSON.stringify(watchlistsData));
+            watchlist = [...merged];
+            localStorage.setItem('egx_watchlist', JSON.stringify(watchlist));
+          }
+        }
+      }
+    }
+  } catch (e) {
+    console.warn('Using local watchlist:', e);
+  }
+  renderSideWatchlist();
+}
+
+let currentQuickStripMode = 'watchlist';
+
+function switchQuickStripMode(mode) {
+  currentQuickStripMode = mode;
+  document.querySelectorAll('#quickMarketSwitcher .qms-tab').forEach(btn => {
+    btn.classList.toggle('active', btn.getAttribute('data-qms') === mode);
+  });
+  renderQuickMarketSwitcher();
+}
+
+function renderQuickMarketSwitcher() {
+  const track = document.getElementById('qmsTickersTrack');
+  const qmsCount = document.getElementById('qmsWlCount');
+  const activeList = getActiveWatchlist();
+  const wlSyms = activeList.symbols || [];
+  if (qmsCount) qmsCount.innerText = wlSyms.length;
+  if (!track) return;
+
+  const activeClean = (currentChartSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+  let items = [];
+
+  if (currentQuickStripMode === 'watchlist') {
+    items = wlSyms.map(sym => {
+      const rawSym = sym.replace(/^EGX:/i, '');
+      const st = allStocks.find(s => s.symbol === rawSym);
+      return {
+        symbol: rawSym,
+        name: st ? st.name : rawSym,
+        price: st && st.price ? st.price.toFixed(2) : '--',
+        change: st && st.change != null ? st.change : 0,
+        metricLabel: null
+      };
+    });
+  } else {
+    let src = [];
+    if (currentQuickStripMode === 'gainers') src = top10Data.gainers || [];
+    else if (currentQuickStripMode === 'losers') src = top10Data.losers || [];
+    else if (currentQuickStripMode === 'value') src = top10Data.byValue || [];
+    else if (currentQuickStripMode === 'volume') src = top10Data.byVolume || [];
+
+    items = src.slice(0, 10).map((s, idx) => ({
+      symbol: s.symbol,
+      name: s.name || s.symbol,
+      price: s.price ? s.price.toFixed(2) : '--',
+      change: s.change || 0,
+      rank: idx + 1,
+      metricLabel: currentQuickStripMode === 'value'
+        ? `${(Number(s.valueTraded || 0) / 1e6).toFixed(1)}M`
+        : (currentQuickStripMode === 'volume' ? `${(Number(s.volume || 0) / 1e6).toFixed(1)}M` : null)
+    }));
+  }
+
+  if (!items.length) {
+    track.innerHTML = `<span class="qms-empty">لا توجد أسهم حالياً — اضغط (+ إضافة سهم) في المفضلة</span>`;
+    return;
+  }
+
+  track.innerHTML = items.map(item => {
+    const chg = Number(item.change || 0);
+    const dirClass = chg > 0 ? 'up' : (chg < 0 ? 'down' : 'neutral');
+    const sign = chg > 0 ? '+' : '';
+    const isSelected = item.symbol === activeClean;
+    const badgeTxt = item.metricLabel ? item.metricLabel : `${sign}${chg.toFixed(2)}%`;
+    return `
+      <button type="button" class="qms-ticker-pill ${dirClass} ${isSelected ? 'is-selected' : ''}" onclick="selectStockForChart('${item.symbol}')" title="${item.name}">
+        ${item.rank ? `<span class="qms-rank">#${item.rank}</span>` : ''}
+        <span class="qms-sym">${item.symbol}</span>
+        <span class="qms-price">${item.price}</span>
+        <span class="qms-chg ${dirClass}">${badgeTxt}</span>
+      </button>
+    `;
+  }).join('');
+}
+
+function renderSideWatchlist() {
+  const container = document.getElementById('sideWatchlistList');
+  const countEl = document.getElementById('sideWatchlistCount');
+  const activeNameEl = document.getElementById('wlActiveListName');
+  const favCountTop = document.getElementById('favCount');
+  const delBtn = document.getElementById('btnDeleteWatchlist');
+
+  const activeList = getActiveWatchlist();
+  const symbols = activeList.symbols || [];
+  const activeClean = (currentChartSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+
+  if (countEl) countEl.innerText = symbols.length;
+  if (favCountTop) favCountTop.innerText = symbols.length;
+  if (activeNameEl) activeNameEl.innerText = activeList.name;
+  if (delBtn) delBtn.style.display = watchlistsData.lists.length > 1 ? 'inline-flex' : 'none';
+
+  renderWatchlistsDropdown();
+  renderQuickMarketSwitcher();
+
+  if (!container) return;
+
+  if (symbols.length === 0) {
+    container.innerHTML = '<div class="empty-watchlist-hint">اضغط على <b>+ إضافة سهم</b> لإضافة أسهمك المفضلة</div>';
+    return;
+  }
+
+  const itemsHtml = symbols.map(sym => {
+    const rawSym = sym.replace(/^EGX:/i, '');
+    const stock = allStocks.find(s => s.symbol === rawSym);
+    const name = stock ? stock.name : rawSym;
+    const price = stock && stock.price ? stock.price.toFixed(2) : '--';
+    const chg = stock && stock.change != null ? stock.change : 0;
+    const sign = chg > 0 ? '+' : '';
+    const colorClass = chg > 0 ? 'up' : (chg < 0 ? 'down' : 'neutral');
+    const isSelected = rawSym.toUpperCase() === activeClean;
+
+    return `
+      <div class="wl-row wl-chip-card ${colorClass} ${isSelected ? 'is-active-stock' : ''}" onclick="selectStockForChart('${rawSym}')">
+        <div class="wl-sym-box">
+          <div class="wl-sym-line">
+            <span class="wl-sym">${rawSym}</span>
+            <span class="wl-chg-pill ${colorClass}">${sign}${chg.toFixed(2)}%</span>
+          </div>
+          <span class="wl-name" title="${name}">${name}</span>
+        </div>
+        <div class="wl-price-box">
+          <span class="wl-price">${price}</span>
+          <button class="wl-remove-btn" onclick="event.stopPropagation(); removeStockFromActiveWatchlist('${rawSym}')" title="حذف من القائمة">✕</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  container.innerHTML = itemsHtml;
+}
+
+function renderWatchlistsDropdown() {
+  const container = document.getElementById('wlListsItemsContainer');
+  if (!container) return;
+  container.innerHTML = watchlistsData.lists.map(l => {
+    const isActive = l.id === watchlistsData.activeId;
+    return `
+      <button class="wl-list-item-btn ${isActive ? 'active' : ''}" onclick="selectWatchlist('${l.id}')">
+        <span>${l.name}</span>
+        <span style="font-size: 11px; opacity: 0.7;">(${(l.symbols || []).length})</span>
+      </button>
+    `;
+  }).join('');
+}
+
+function toggleWatchlistsDropdown(e) {
+  if (e) e.stopPropagation();
+  const panel = document.getElementById('wlDropdownPanel');
+  if (panel) panel.classList.toggle('hidden');
+}
+
+function selectWatchlist(id) {
+  watchlistsData.activeId = id;
+  const panel = document.getElementById('wlDropdownPanel');
+  if (panel) panel.classList.add('hidden');
+  saveWatchlistsState();
+  renderSideWatchlist();
+  pollWatchlistQuotes();
+}
+
+function promptCreateNewWatchlist() {
+  const name = prompt('أدخل اسم قائمة المراقبة الجديدة:');
+  if (name && name.trim()) {
+    const newId = 'wl_' + Date.now();
+    watchlistsData.lists.push({
+      id: newId,
+      name: name.trim(),
+      symbols: []
+    });
+    watchlistsData.activeId = newId;
+    saveWatchlistsState();
+    renderSideWatchlist();
+  }
+}
+
+function renameActiveWatchlist() {
+  const active = getActiveWatchlist();
+  if (!active) return;
+  const newName = prompt('تعديل اسم قائمة المراقبة:', active.name);
+  if (newName && newName.trim() && newName.trim() !== active.name) {
+    active.name = newName.trim();
+    saveWatchlistsState();
+    renderSideWatchlist();
+  }
+}
+
+function deleteActiveWatchlist() {
+  if (watchlistsData.lists.length <= 1) {
+    alert('لا يمكن حذف القائمة الوحيدة المتبقية في المنصة.');
+    return;
+  }
+  const active = getActiveWatchlist();
+  if (confirm(`هل أنت متأكد من رغبتك في حذف قائمة المراقبة "${active.name}" بالكامل؟`)) {
+    watchlistsData.lists = watchlistsData.lists.filter(l => l.id !== active.id);
+    watchlistsData.activeId = watchlistsData.lists[0].id;
+    saveWatchlistsState();
+    renderSideWatchlist();
+    pollWatchlistQuotes();
+  }
+}
+
+function toggleWlAddStockPopover(e) {
+  if (e) e.stopPropagation();
+  const popover = document.getElementById('wlAddStockPopover');
+  if (!popover) return;
+  popover.classList.toggle('hidden');
+  if (!popover.classList.contains('hidden')) {
+    const input = document.getElementById('wlStockSearchInput');
+    if (input) {
+      input.value = '';
+      setTimeout(() => input.focus(), 50);
+      filterWatchlistAddOptions('');
+    }
+  }
+}
+
+function filterWatchlistAddOptions(query) {
+  const container = document.getElementById('wlSearchResults');
+  if (!container) return;
+  const q = (query || '').trim().toLowerCase();
+  const active = getActiveWatchlist();
+  const currentSyms = new Set((active.symbols || []).map(s => s.replace(/^EGX:/i, '')));
+
+  const matched = allStocks.filter(s => {
+    if (currentSyms.has(s.symbol)) return false;
+    if (!q) return true;
+    return (s.symbol && s.symbol.toLowerCase().includes(q)) || (s.name && s.name.toLowerCase().includes(q));
+  }).slice(0, 15);
+
+  if (matched.length === 0) {
+    container.innerHTML = '<div style="padding: 8px; font-size: 11px; color: #94a3b8; text-align: center;">لا توجد أسهم مطابقة</div>';
+    return;
+  }
+
+  container.innerHTML = matched.map(s => `
+    <div class="wl-search-res-item" onclick="addStockToActiveWatchlist('${s.symbol}')">
+      <span style="font-weight: 700; color: #00F0FF;">${s.symbol}</span>
+      <span style="font-size: 11px; opacity: 0.8; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${s.name}</span>
+    </div>
+  `).join('');
+}
+
+function addStockToActiveWatchlist(symbol) {
+  const clean = symbol.replace(/^EGX:/i, '');
+  const active = getActiveWatchlist();
+  if (!active.symbols.includes(clean)) {
+    active.symbols.push(clean);
+    saveWatchlistsState();
+    renderSideWatchlist();
+    pollWatchlistQuotes();
+  }
+  const popover = document.getElementById('wlAddStockPopover');
+  if (popover) popover.classList.add('hidden');
+}
+
+function removeStockFromActiveWatchlist(symbol) {
+  const clean = symbol.replace(/^EGX:/i, '');
+  const active = getActiveWatchlist();
+  active.symbols = active.symbols.filter(s => s.replace(/^EGX:/i, '') !== clean);
+  saveWatchlistsState();
+  renderSideWatchlist();
+  pollWatchlistQuotes();
+}
+
+// إغلاق قوائم المفضلة عند النقر بالخارج
+window.addEventListener('click', (e) => {
+  const pop = document.getElementById('wlAddStockPopover');
+  const panel = document.getElementById('wlDropdownPanel');
+  if (pop && !pop.contains(e.target) && e.target.id !== 'btnToggleWlAddPopover') {
+    pop.classList.add('hidden');
+  }
+  if (panel && !panel.contains(e.target) && e.target.id !== 'wlCurrentListBtn') {
+    panel.classList.add('hidden');
+  }
+});
+
+// التحديث اللحظي لأسعار قائمة المراقبة المفضلة (MDF Quotes) كل 3 ثوانٍ
+async function pollWatchlistQuotes() {
+  const active = typeof getActiveWatchlist === 'function' ? getActiveWatchlist() : { symbols: [] };
+  const symbolsList = active.symbols || [];
+  if (symbolsList.length === 0) return;
+  const syms = symbolsList.map(s => s.replace(/^EGX:/i, '')).join(',');
+  try {
+    const res = await fetch(`/api/halan/watchlist-quotes?symbols=${encodeURIComponent(syms)}`).then(r => r.json()).catch(() => null);
+    if (res && res.success && res.quotes) {
+      let updatedAny = false;
+      for (const [sym, q] of Object.entries(res.quotes)) {
+        const stock = allStocks.find(s => s.symbol === sym || s.cleanSymbol === sym);
+        if (stock && q.price > 0) {
+          stock.price = q.price;
+          if (q.changePct != null) stock.change = q.changePct;
+          if (q.changeAbs != null) stock.changeAbs = q.changeAbs;
+          if (q.high) stock.high = q.high;
+          if (q.low) stock.low = q.low;
+          if (q.volume) stock.volume = q.volume;
+          updatedAny = true;
+        }
+      }
+      if (updatedAny) {
+        renderSideWatchlist();
+      }
+    }
+  } catch (e) {}
+}
+
+// ========================================================
+// 1. جلب بيانات السوق والتحكم في المؤشرات والمربعات
+// ========================================================
+async function fetchMarketData() {
+  if (isFetchingStocks) return;
+  isFetchingStocks = true;
+  try {
+    const res = await fetch('/api/stocks');
+    const data = await res.json();
+
+    allStocks = data.stocks || [];
+    allSectors = data.sectors || [];
+    top10Data = data.top10 || {};
+    highlightCards = data.highlightCards || {};
+
+    updateMarketStats();
+    renderTopIndices();
+    renderLeadersList();
+    renderSideWatchlist();
+    renderSectorsHeatmap();
+    populateSectorDropdown();
+    applyTableFilters();
+  } catch (err) {
+    console.error('Fetch market data error:', err);
+  } finally {
+    isFetchingStocks = false;
+  }
+}
+
+function updateMarketStats() {
+  const totalEl = document.getElementById('totalCountDisplay');
+  if (totalEl) totalEl.innerText = allStocks.length;
+
+  const gainers = allStocks.filter(s => s.change > 0).length;
+  const losers = allStocks.filter(s => s.change < 0).length;
+  const unchanged = allStocks.filter(s => s.change === 0).length;
+  const activeWl = getActiveWatchlist();
+
+  if (document.getElementById('gainersCount')) document.getElementById('gainersCount').innerText = gainers;
+  if (document.getElementById('losersCount')) document.getElementById('losersCount').innerText = losers;
+  if (document.getElementById('unchangedCount')) document.getElementById('unchangedCount').innerText = unchanged;
+  if (document.getElementById('favCount')) document.getElementById('favCount').innerText = (activeWl.symbols || []).length;
+}
+
+// ========================================================
+// مؤشر حالة السوق الرسمي (مفتوح / مغلق / مزاد) مع العداد التنازلي
+// ========================================================
+function updateMarketStatusDisplay() {
+  const globalBadge = document.getElementById('globalMarketStatusBadge');
+  const globalText = document.getElementById('marketStatusText');
+  const chartBadge = document.getElementById('chartMarketStatusBadge');
+  const chartText = document.getElementById('chartStatusText');
+  if (!globalBadge || !globalText) return;
+
+  // توقيت مصر الرسمي (Africa/Cairo)
+  const now = new Date();
+  const cairoStr = now.toLocaleString("en-US", { timeZone: "Africa/Cairo" });
+  const cairoTime = new Date(cairoStr);
+
+  const day = cairoTime.getDay(); // 0 = Sun, 1 = Mon, ..., 4 = Thu, 5 = Fri, 6 = Sat
+  const isWeekend = (day === 5 || day === 6);
+
+  const h = cairoTime.getHours();
+  const m = cairoTime.getMinutes();
+  const s = cairoTime.getSeconds();
+  const totalSec = h * 3600 + m * 60 + s;
+
+  const formatCountdown = (diffSec) => {
+    if (diffSec < 0) diffSec = 0;
+    const ch = Math.floor(diffSec / 3600);
+    const cm = Math.floor((diffSec % 3600) / 60);
+    const cs = diffSec % 60;
+    if (ch > 0) return `${ch}س ${cm}د ${cs}ث`;
+    return `${cm}د ${cs}ث`;
+  };
+
+  let statusClass = 'closed';
+  let gMsg = '';
+  let cMsg = '';
+
+  if (isWeekend) {
+    statusClass = 'closed';
+    gMsg = `السوق مغلق (عطلة نهاية الأسبوع - يفتح الأحد 9:00 ص)`;
+    cMsg = `عطلة أسبوعية`;
+  } else {
+    if (totalSec < 32400) { // قبل 09:00
+      statusClass = 'closed';
+      const diff = 32400 - totalSec;
+      gMsg = `السوق مغلق (يفتح بعد ${formatCountdown(diff)})`;
+      cMsg = `مغلق (يفتح بعد ${formatCountdown(diff)})`;
+    } else if (totalSec < 36000) { // 09:00 - 10:00 (Pre-Open)
+      statusClass = 'auction';
+      const diff = 36000 - totalSec;
+      gMsg = `مزاد ما قبل الافتتاح (يبدأ التداول المستمر بعد ${formatCountdown(diff)})`;
+      cMsg = `مزاد الافتتاح (${formatCountdown(diff)})`;
+    } else if (totalSec < 51300) { // 10:00 - 14:15 (Continuous)
+      statusClass = 'open';
+      const diff = 51300 - totalSec;
+      gMsg = `السوق مفتوح (متبقي للتداول ${formatCountdown(diff)})`;
+      cMsg = `السوق مفتوح (${formatCountdown(diff)})`;
+    } else if (totalSec < 52200) { // 14:15 - 14:30 (Closing Auction IEP)
+      statusClass = 'auction';
+      const diff = 52200 - totalSec;
+      const cancelDiff = 51900 - totalSec; // حتى 14:25
+      let extra = cancelDiff > 0 ? ` (تعديل الأوامر متاح لـ ${formatCountdown(cancelDiff)})` : ' (مرحلة المطابقة العشوائية)';
+      gMsg = `مزاد الإغلاق الرسمي IEP${extra}`;
+      cMsg = `مزاد الإغلاق (${formatCountdown(diff)})`;
+    } else { // بعد 14:30
+      statusClass = 'closed';
+      const nextDayIsWeekend = (day === 4);
+      gMsg = nextDayIsWeekend
+        ? `السوق مغلق (انتهت الجلسة - تفتح الجلسة الأحد 9:00 ص)`
+        : `السوق مغلق (انتهت الجلسة - تفتح الجلسة القادمة غداً 9:00 ص)`;
+      cMsg = `مغلق`;
+    }
+  }
+
+  globalBadge.className = `market-status-pill ${statusClass}`;
+  globalText.innerText = gMsg;
+
+  if (chartBadge && chartText) {
+    chartBadge.className = `chart-status-badge ${statusClass}`;
+    chartText.innerText = cMsg;
+  }
+}
+
+// عرض المربعات العلوية الـ 6 بتصميم عالمي مدمج وتفاعلي (سطر واحد للكمبيوتر، ومختصر للموبايل بدون أوصاف طويلة)
+function renderTopIndices() {
+  const container = document.getElementById('topIndicesRow');
+  if (!container || !highlightCards.egx30) return;
+
+  const h = highlightCards;
+  const isMobile = window.innerWidth <= 768;
+
+  const renderCard = (desktopTitle, mobileTitle, price, change, subText, onclickCode, unit = '', cardAccent = 'idx-theme-blue') => {
+    const chgNum = Number(change || 0);
+    const isUp = chgNum > 0;
+    const isDown = chgNum < 0;
+    const colorClass = isUp ? 'up' : (isDown ? 'down' : 'neutral');
+    const sign = isUp ? '▲ +' : (isDown ? '▼ ' : '');
+    const priceStr = typeof price === 'number' ? price.toLocaleString('en-US', { maximumFractionDigits: 2 }) : price;
+    const changeStr = typeof change === 'number' ? `${sign}${chgNum.toFixed(2)}%` : '';
+    const displayTitle = isMobile ? mobileTitle : desktopTitle;
+
+    return `
+      <div class="index-card ${colorClass} ${cardAccent}" onclick="${onclickCode}">
+        <div class="idx-single-row-top">
+          <span class="idx-title">${displayTitle}</span>
+          ${changeStr ? `<span class="idx-change-pill ${colorClass}">${changeStr}</span>` : ''}
+        </div>
+        <div class="idx-single-row-main">
+          <span class="idx-price">${priceStr}</span>
+          ${unit ? `<span class="idx-unit">${unit}</span>` : ''}
+          ${(!isMobile && subText) ? `<span class="idx-sub-inline">${subText}</span>` : ''}
+        </div>
+      </div>
+    `;
+  };
+
+  const cardsHtml = [
+    // 1. EGX 30
+    renderCard(
+      'EGX 30',
+      'EGX 30',
+      h.egx30.price,
+      h.egx30.change,
+      '',
+      "selectStockForChart('EGX:EGX30')",
+      isMobile ? '' : 'نقطة',
+      'idx-theme-cyan'
+    ),
+
+    // 2. EGX 70
+    renderCard(
+      'EGX 70 EWI',
+      'EGX 70',
+      h.egx70.price,
+      h.egx70.change,
+      '',
+      "selectStockForChart('EGX:EGX70EWI')",
+      isMobile ? '' : 'نقطة',
+      'idx-theme-emerald'
+    ),
+
+    // 3. EGX 100
+    renderCard(
+      'EGX 100 EWI',
+      'EGX 100',
+      h.egx100.price,
+      h.egx100.change,
+      '',
+      "selectStockForChart('EGX:EGX100EWI')",
+      isMobile ? '' : 'نقطة',
+      'idx-theme-purple'
+    ),
+
+    // 4. Gold Ounce ($)
+    renderCard(
+      'Gold ($)',
+      'Gold',
+      (typeof h.gold?.ounceUsd === 'number' && h.gold.ounceUsd > 0) ? `$${h.gold.ounceUsd.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}` : '--',
+      h.gold?.change || 0,
+      '',
+      "selectStockForChart('TVC:GOLD')",
+      isMobile ? '' : 'USD',
+      'idx-theme-gold'
+    ),
+
+    // 5. Local Gold 21k (جولد)
+    renderCard(
+      'جولد عيار 21',
+      'جولد',
+      (typeof h.gold.price21 === 'number' && h.gold.price21 > 0) ? h.gold.price21.toLocaleString('en-US') : '--',
+      h.gold.change,
+      (typeof h.gold.price24 === 'number' && h.gold.price24 > 0) ? `24k: ${h.gold.price24.toLocaleString('en-US')}` : '',
+      "selectStockForChart('TVC:GOLD')",
+      'ج.م',
+      'idx-theme-gold'
+    ),
+
+    // 6. USD / EGP (سعر الدولار)
+    renderCard(
+      'سعر الدولار',
+      'سعر الدولار',
+      (typeof h.usd.price === 'number' && h.usd.price > 0) ? h.usd.price.toFixed(2) : '--',
+      h.usd.change,
+      '',
+      "selectStockForChart('FX_IDC:USDEGP')",
+      'ج.م',
+      'idx-theme-cyan'
+    )
+  ];
+
+  const joinedCards = cardsHtml.join('');
+  if (joinedCards !== lastTopIndicesSig) {
+    lastTopIndicesSig = joinedCards;
+    container.innerHTML = joinedCards;
+  }
+
+  // تحديث الشريط العلوي المثبت بألوان الارتفاع والانخفاض الاحترافية والأرقام الإنجليزية الدقيقة
+  const m30 = document.getElementById('mEgx30');
+  const m30Chg = document.getElementById('mEgx30Chg');
+  const m70 = document.getElementById('mEgx70');
+  const m70Chg = document.getElementById('mEgx70Chg');
+  if (m30 && h.egx30 && h.egx30.price > 0) {
+    m30.innerText = typeof h.egx30.price === 'number' ? h.egx30.price.toLocaleString('en-US', { maximumFractionDigits: 0 }) : h.egx30.price;
+    if (m30Chg) {
+      const chg = Number(h.egx30.change || 0);
+      const dir = chg > 0 ? 'up' : (chg < 0 ? 'down' : 'neutral');
+      m30Chg.className = `gpt-stat-chg m-stat-chg ${dir}`;
+      m30Chg.innerText = `${chg > 0 ? '▲ +' : (chg < 0 ? '▼ ' : '')}${chg.toFixed(2)}%`;
+    }
+  }
+  if (m70 && h.egx70 && h.egx70.price > 0) {
+    m70.innerText = typeof h.egx70.price === 'number' ? h.egx70.price.toLocaleString('en-US', { maximumFractionDigits: 0 }) : h.egx70.price;
+    if (m70Chg) {
+      const chg = Number(h.egx70.change || 0);
+      const dir = chg > 0 ? 'up' : (chg < 0 ? 'down' : 'neutral');
+      m70Chg.className = `gpt-stat-chg m-stat-chg ${dir}`;
+      m70Chg.innerText = `${chg > 0 ? '▲ +' : (chg < 0 ? '▼ ' : '')}${chg.toFixed(2)}%`;
+    }
+  }
+
+  // تحديث السيولة في الشريط المثبت بالأرقام الإنجليزية بدون أي تذبذب
+  updatePinnedBarLiquidity(h.marketLiquidity);
+}
+
+
+function filterOutsideEgx100() {
+  selectDropdownTag('outside', '🌐 خارج المؤشرات', 'indicesDropdownMenu');
+  document.getElementById('screenerSection').scrollIntoView({ behavior: 'smooth' });
+}
+
+// ========================================================
+// 2. محدد الأسهم بالبحث والكتابة Searchable Combobox
+// ========================================================
+function setupCombobox() {
+  const input = document.getElementById('stockSearchInput');
+  const dropdown = document.getElementById('stockComboboxDropdown');
+  const wrapper = document.getElementById('stockComboboxWrapper');
+  if (!input || !dropdown || !wrapper) return;
+
+  // مسح اسم السهم تلقائياً عند النقر للكتابة الفورية دون عناء المسح اليدوي
+  input.addEventListener('focus', () => {
+    input.select();
+    input.value = '';
+    filterComboboxOptions('');
+    dropdown.classList.add('show');
+  });
+
+  input.addEventListener('blur', () => {
+    setTimeout(() => {
+      if (!input.value.trim()) {
+        const cleanSym = currentChartSymbol.replace(/^EGX:/i, '');
+        const stockObj = allStocks.find(s => s.symbol === cleanSym);
+        input.value = stockObj ? `${cleanSym} - ${stockObj.name}` : cleanSym;
+      }
+    }, 250);
+  });
+
+  input.addEventListener('input', () => {
+    filterComboboxOptions(input.value);
+    dropdown.classList.add('show');
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!wrapper.contains(e.target)) {
+      dropdown.classList.remove('show');
+    }
+  });
+
+  const initClean = currentChartSymbol.replace(/^EGX:/i, '');
+  input.value = initClean === 'COMI' ? 'البنك التجاري الدولي (COMI)' : initClean;
+}
+
+function filterComboboxOptions(query = '') {
+  const dropdown = document.getElementById('stockComboboxDropdown');
+  if (!dropdown) return;
+  const q = query.trim().toLowerCase();
+
+  const specialIndices = [
+    { symbol: 'EGX:COMI', name: 'البنك التجاري الدولي مصر', price: '' },
+    { symbol: 'EGX:EGX30', name: 'مؤشر البورصة المصرية EGX 30', price: '' },
+    { symbol: 'EGX:EGX70EWI', name: 'مؤشر الشركات الصغيرة والمتوسطة EGX 70', price: '' },
+    { symbol: 'EGX:EGX100EWI', name: 'مؤشر السوق الأوسع نطاقاً EGX 100', price: '' },
+    { symbol: 'TVC:GOLD', name: 'الذهب العالمي اللحظي (Gold)', price: '' },
+    { symbol: 'FX_IDC:USDEGP', name: 'الدولار الأمريكي مقابل الجنيه', price: '' }
+  ];
+
+  const stockList = allStocks.map(s => ({
+    symbol: `EGX:${s.symbol}`,
+    name: s.name,
+    price: `${s.price.toFixed(2)} ج.م`
+  }));
+
+  const allItems = [...specialIndices, ...stockList];
+  const filtered = q
+    ? allItems.filter(item => item.symbol.toLowerCase().includes(q) || item.name.toLowerCase().includes(q))
+    : allItems;
+
+  if (!filtered.length) {
+    dropdown.innerHTML = '<div style="padding:12px; color:var(--text-muted); text-align:center;">لا توجد أسهم تطابق البحث</div>';
+    return;
+  }
+
+  dropdown.innerHTML = filtered.slice(0, 50).map(item => `
+    <div class="combobox-item" onclick="onComboboxSelect('${item.symbol}', '${item.name}')">
+      <div>
+        <span class="cb-sym">${item.symbol.replace('EGX:', '')}</span>
+        <span class="cb-name">${item.name}</span>
+      </div>
+      <span class="cb-price">${item.price}</span>
+    </div>
+  `).join('');
+}
+
+function onComboboxSelect(symbol, name) {
+  const dd = document.getElementById('stockComboboxDropdown');
+  if (dd) dd.classList.remove('show');
+  selectStockForChart(symbol);
+}
+
+function selectStockForChart(symbol) {
+  symbolSwitchSeq++;
+  resetSymbolRequests();
+  if (typeof lastQuantAnalysis !== 'undefined') lastQuantAnalysis = null;
+  lastQuantRenderSig = '';
+  const sigEl = document.getElementById('aiSignalText');
+  if (sigEl) sigEl.innerText = 'جاري تحليل ' + symbol.replace(/^EGX:/i, '') + ' كمياً ولحظياً...';
+  const grEl = document.getElementById('aiGradeBadge');
+  if (grEl) grEl.innerText = '...';
+  const fullSymbol = symbol.includes(':') ? symbol : `EGX:${symbol}`;
+  const cleanSym = fullSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '');
+  localStorage.setItem('egx_last_symbol', cleanSym);
+  updateChartBarInputValue(fullSymbol);
+
+  const isIdx = isIndexSymbol(cleanSym);
+
+  // إيقاف تدفق التكات القديمة وعزل الرمز الجديد
+  const _preCache = getClientSymbolCache(cleanSym);
+  const _hasCachedCandles = _preCache && _preCache.candles && _preCache.candles.get(currentChartInterval);
+  if (typeof CustomChartEngine !== 'undefined') {
+    if (!_hasCachedCandles && typeof CustomChartEngine.clearForLoading === 'function') {
+      CustomChartEngine.clearForLoading(cleanSym);
+    } else {
+      CustomChartEngine.isReadyForTicks = false;
+      CustomChartEngine.currentSymbol = cleanSym;
+      CustomChartEngine.updateWatermark(cleanSym);
+    }
+  }
+  const _tbLoading = document.getElementById('tradesGridBody');
+  if (_tbLoading && (!_preCache || !_preCache.trades || !_preCache.trades.length)) {
+    _tbLoading.innerHTML = `<tr><td colspan="4" class="empty-depth" style="color:#38bdf8;">⏳ جاري سحب سجل الصفقات الحية لسهم ${cleanSym}...</td></tr>`;
+  }
+  const _tBadge = document.getElementById('tradesBadgeCount');
+  if (_tBadge) _tBadge.innerText = '...';
+
+  // تصفير بصمة الصفقات والعمق لتهيئة السهم الجديد بنظافة تامة دون تداخل أو بقاء بيانات السهم السابق
+  lastTradesList = [];
+  lastRenderedTradesSig = '';
+  lastDepthData = null;
+  lastRenderedDepthSig = '';
+  prevOrdersMap.clear();
+  prevOrdersSymbol = cleanSym;
+  if (!isIdx && (!_preCache || !_preCache.depth)) {
+    const _dbLoading = document.getElementById('depthGridBody');
+    if (_dbLoading) _dbLoading.innerHTML = `<tr><td colspan="4" class="empty-depth" style="color:#38bdf8;">⏳ جاري تحميل دفتر الأوامر لسهم ${cleanSym}...</td></tr>`;
+    const _tbBids = document.getElementById('totalBidsCount');
+    const _tbAsks = document.getElementById('totalAsksCount');
+    const _spLbl = document.getElementById('depthSpreadLabel');
+    const _bBar = document.getElementById('powerBidBar');
+    const _aBar = document.getElementById('powerAskBar');
+    if (_tbBids) _tbBids.innerText = '--';
+    if (_tbAsks) _tbAsks.innerText = '--';
+    if (_spLbl) _spLbl.innerText = 'فارق: --';
+    if (_bBar && _aBar) { _bBar.style.width = '50%'; _bBar.innerText = ''; _aBar.style.width = '50%'; _aBar.innerText = ''; }
+  }
+  const _paceEl = document.getElementById('proPaceBadge');
+  if (_paceEl) { _paceEl.className = 'pro-pace-badge pace-calm'; _paceEl.innerText = '--'; }
+
+  let name = '';
+  let idxQuote = null;
+  if (isIdx) {
+    if (cleanSym === 'EGX30') {
+      name = 'مؤشر البورصة المصرية الرئيسي EGX 30';
+      idxQuote = highlightCards ? highlightCards.egx30 : null;
+    } else if (cleanSym === 'EGX70' || cleanSym === 'EGX70EWI') {
+      name = 'مؤشر الشركات الصغيرة والمتوسطة EGX 70 EWI';
+      idxQuote = highlightCards ? highlightCards.egx70 : null;
+    } else if (cleanSym === 'EGX100' || cleanSym === 'EGX100EWI') {
+      name = 'مؤشر البورصة المصرية الأوسع نطاقاً EGX 100 EWI';
+      idxQuote = highlightCards ? highlightCards.egx100 : null;
+    } else if (cleanSym === 'GOLD' || cleanSym === 'TVC:GOLD') {
+      name = 'الذهب العالمي اللحظي (Gold Ounce)';
+      idxQuote = highlightCards ? highlightCards.gold : null;
+    } else if (cleanSym === 'USDEGP' || cleanSym === 'FX_IDC:USDEGP') {
+      name = 'الدولار الأمريكي مقابل الجنيه (USD/EGP)';
+      idxQuote = highlightCards ? highlightCards.usd : null;
+    } else {
+      name = `مؤشر ${cleanSym}`;
+    }
+  } else {
+    const stockObj = allStocks.find(s => s.symbol === cleanSym);
+    name = stockObj ? stockObj.name : fullSymbol;
+  }
+
+  currentChartSymbol = fullSymbol;
+  const input = document.getElementById('stockSearchInput');
+  if (input) input.value = `${cleanSym} - ${name}`;
+
+  const priceEl = document.getElementById('proPanelPrice');
+  const chgEl = document.getElementById('proPanelChange');
+  const symEl = document.getElementById('proPanelSymbol');
+  if (symEl) symEl.innerText = cleanSym;
+
+  if (isIdx) {
+    if (idxQuote && priceEl && chgEl) {
+      if (cleanSym === 'GOLD' || cleanSym === 'TVC:GOLD') {
+        const gp = idxQuote ? (idxQuote.ounceUsd || idxQuote.price || 0) : 0;
+        priceEl.innerText = '$' + (Number(gp) > 0 ? Number(gp).toFixed(2) : '--');
+      } else if (cleanSym === 'USDEGP' || cleanSym === 'FX_IDC:USDEGP') {
+        const up = idxQuote ? (idxQuote.price || 0) : 0;
+        priceEl.innerText = (Number(up) > 0 ? Number(up).toFixed(2) : '--') + ' ج.م';
+      } else {
+        const p = typeof idxQuote.price === 'number' ? idxQuote.price.toLocaleString('ar-EG', { maximumFractionDigits: 1 }) : idxQuote.price;
+        priceEl.innerText = `${p} نقطة`;
+      }
+      const chg = Number(idxQuote.change || 0);
+      const sign = chg >= 0 ? '+' : '';
+      chgEl.className = 'pro-sym-change ' + (chg >= 0 ? 'up' : 'down');
+      chgEl.innerText = `${sign}${chg.toFixed(2)}%`;
+    }
+    clearIndexDepthAndTrades();
+  } else {
+    const stockObj = allStocks.find(s => s.symbol === cleanSym);
+    if (stockObj && priceEl && chgEl) {
+      priceEl.innerText = (stockObj.price || 0).toFixed(2) + ' ج.م';
+      const sign = stockObj.change >= 0 ? '+' : '';
+      chgEl.className = 'pro-sym-change ' + (stockObj.change >= 0 ? 'up' : 'down');
+      chgEl.innerText = `${sign}${(stockObj.change || 0).toFixed(2)}%`;
+    } else if (priceEl && chgEl) {
+      priceEl.innerText = '--';
+      chgEl.className = 'pro-sym-change neutral';
+      chgEl.innerText = '--';
+    }
+  }
+
+  // رسم فوري لشريط OHLC في 0ms من البيانات المتاحة في الذاكرة قبل انتهاء تحميل الشموع
+  if (typeof CustomChartEngine !== 'undefined' && typeof CustomChartEngine.renderOhlc === 'function') {
+    if (isIdx && idxQuote) {
+      const pVal = Number(idxQuote.ounceUsd || idxQuote.price || 0);
+      const chgAbs = Number(idxQuote.changeAbs || 0);
+      if (pVal > 0) {
+        CustomChartEngine.renderOhlc({
+          open: pVal - chgAbs,
+          high: Math.max(pVal, pVal - chgAbs),
+          low: Math.min(pVal, pVal - chgAbs),
+          close: pVal,
+          volume: Number(idxQuote.volume || 0)
+        }, Number(idxQuote.volume || 0));
+      }
+    } else {
+      const stObj = allStocks.find(s => s.symbol === cleanSym);
+      if (stObj && stObj.price > 0) {
+        CustomChartEngine.renderOhlc({
+          open: Number(stObj.open || stObj.price),
+          high: Number(stObj.high || stObj.price),
+          low: Number(stObj.low || stObj.price),
+          close: Number(stObj.price),
+          volume: Number(stObj.volume || 0)
+        }, Number(stObj.volume || 0));
+      }
+    }
+  }
+
+  // عرض فوري من الكاش المحلي إن وجد (0ms lag) ريثما يصل التحديث اللحظي من السيرفر
+  if (!isIdx) {
+    const cCache = getClientSymbolCache(cleanSym);
+    if (cCache.depth) {
+      lastDepthData = cCache.depth;
+      renderDepthBook(cCache.depth);
+      renderAuctionIEP(cCache.depth);
+    }
+    if (cCache.trades && cCache.trades.length) {
+      renderTradesTape(cCache.trades);
+      updateLivePaceBadge(cCache.trades);
+    }
+  }
+
+  if (currentChartEngine === 'tv') {
+    renderTradingViewWidget();
+  } else {
+    loadCustomChartCandles(true);
+  }
+  refreshProTradingData();
+
+  // الانتقال مباشرة إلى الشارت نفسه بدلاً من الجزء العلوي فوق الشارت
+  const targetChart = document.getElementById('customChartWrapper') || document.getElementById('chartStudioContainer');
+  if (targetChart) {
+    targetChart.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+}
+
+// ========================================================
+// 3. إدارة فريمات الشارت (1m, 5m, 15m, 1h, D, W)
+// ========================================================
+function switchTimeframe(tf) {
+  currentChartInterval = tf;
+  document.querySelectorAll('.tf-selector-group .tf-pill').forEach(b => b.classList.remove('active'));
+  const activeBtn = document.querySelector(`.tf-selector-group .tf-pill[data-tf="${tf}"]`);
+  if (activeBtn) activeBtn.classList.add('active');
+
+  // تحديث شارة الفريم في شريط TradingView الموحد وقائمته المنسدلة
+  if (typeof CustomChartEngine !== 'undefined' && typeof CustomChartEngine.setTimeframeLabel === 'function') {
+    CustomChartEngine.setTimeframeLabel(tf);
+  }
+
+  if (currentChartEngine === 'tv') {
+    renderTradingViewWidget();
+  } else {
+    loadCustomChartCandles(true);
+  }
+}
+
+// رسم ويدجت TradingView الرسمي
+function renderTradingViewWidget() {
+  const container = document.getElementById('tvChartWrapper');
+  if (!container) return;
+
+  let tvSymbol = currentChartSymbol || 'EGX:COMI';
+  if (!tvSymbol.includes(':')) {
+    tvSymbol = 'EGX:' + tvSymbol;
+  }
+  const cleanTv = tvSymbol.replace(/^EGX:/i, '').trim().toUpperCase();
+  if (cleanTv === 'EGX70' || cleanTv === 'EGX70EWI') tvSymbol = 'EGX:EGX70EWI';
+  else if (cleanTv === 'EGX100' || cleanTv === 'EGX100EWI') tvSymbol = 'EGX:EGX100EWI';
+  else if (cleanTv === 'EGX30') tvSymbol = 'EGX:EGX30';
+  else if (cleanTv === 'EGX30CAPPED') tvSymbol = 'EGX:EGX30CAPPED';
+  else if (cleanTv === 'TAMAYUZ') tvSymbol = 'EGX:TAMAYUZ';
+
+  let intervalParam = currentChartInterval;
+  if (intervalParam === '60') intervalParam = '60';
+  else if (intervalParam === '15') intervalParam = '15';
+  else if (intervalParam === '5') intervalParam = '5';
+  else if (intervalParam === '1') intervalParam = '1';
+  else if (intervalParam === 'W') intervalParam = 'W';
+  else intervalParam = 'D';
+
+  const embedUrl = `https://s.tradingview.com/widgetembed/?frameElementId=tv_chart_iframe&symbol=${encodeURIComponent(tvSymbol)}&interval=${intervalParam}&hidesidetoolbar=0&symboledit=1&saveimage=1&toolbarbg=0a1120&theme=dark&style=1&timezone=Africa%2FCairo&locale=ar_AE&studies=%5B%5D`;
+
+  container.innerHTML = `
+    <iframe id="tv_chart_iframe"
+      src="${embedUrl}"
+      style="width: 100%; height: 100%; border: none; display: block;"
+      allowtransparency="true"
+      scrolling="no"
+      allowfullscreen>
+    </iframe>
+  `;
+}
+
+// ========================================================
+// 4. الشارت المزدوج والتبديل الحقيقي بين الشارتين
+// ========================================================
+function switchChartEngine(engine) {
+  currentChartEngine = engine;
+  const btnTv = document.getElementById('btnTvEngine');
+  const btnCustom = document.getElementById('btnCustomEngine');
+  const btnTvMain = document.getElementById('btnTvEngineMain');
+  const btnCustomMain = document.getElementById('btnCustomEngineMain');
+  const tvWrapper = document.getElementById('tvChartWrapper');
+  const customWrapper = document.getElementById('customChartWrapper');
+  const header = document.querySelector('.chart-integrated-header');
+  const overlay = document.getElementById('tvCanvasOverlay');
+
+  if (engine === 'tv') {
+    if (btnTv) btnTv.classList.add('active');
+    if (btnCustom) btnCustom.classList.remove('active');
+    if (btnTvMain) btnTvMain.classList.add('active');
+    if (btnCustomMain) btnCustomMain.classList.remove('active');
+    if (tvWrapper) tvWrapper.classList.remove('hidden');
+    if (customWrapper) customWrapper.classList.add('hidden');
+    if (header) header.classList.add('is-tv-mode');
+    if (overlay) overlay.style.display = 'none';
+    renderTradingViewWidget();
+  } else {
+    if (btnCustom) btnCustom.classList.add('active');
+    if (btnTv) btnTv.classList.remove('active');
+    if (btnCustomMain) btnCustomMain.classList.add('active');
+    if (btnTvMain) btnTvMain.classList.remove('active');
+    if (tvWrapper) tvWrapper.classList.add('hidden');
+    if (customWrapper) customWrapper.classList.remove('hidden');
+    if (header) header.classList.remove('is-tv-mode');
+    if (overlay) overlay.style.display = '';
+    setTimeout(() => {
+      CustomChartEngine.resize();
+    }, 80);
+    loadCustomChartCandles(true);
+  }
+}
+
+let lastRenderedSymbol = '';
+let lastRenderedInterval = '';
+
+async function loadCustomChartCandles(isUserAction = false) {
+  try {
+    let rawSymbol = currentChartSymbol;
+    if (rawSymbol.startsWith('EGX:')) {
+      rawSymbol = rawSymbol.replace('EGX:', '');
+    }
+    const requestedSym = rawSymbol;
+
+    const isNew = isUserAction || (lastRenderedSymbol !== currentChartSymbol) || (lastRenderedInterval !== currentChartInterval);
+    if (isNew) {
+      lastRenderedSymbol = currentChartSymbol;
+      lastRenderedInterval = currentChartInterval;
+    }
+
+    const cCache = getClientSymbolCache(requestedSym);
+    const cachedCandles = cCache.candles.get(currentChartInterval);
+    if (isNew && cachedCandles && cachedCandles.length) {
+      CustomChartEngine.setData(cachedCandles, true, currentChartInterval, requestedSym);
+    }
+
+    const reqSeq = symbolSwitchSeq;
+    let res = await fetchWithTimeout(
+      `/api/candles?symbol=${encodeURIComponent(rawSymbol)}&interval=${currentChartInterval}&count=400`,
+      { signal: getSymbolSignal() },
+      12000
+    );
+    let data = res.ok ? await res.json() : null;
+
+    const currentClean0 = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '');
+    if (requestedSym !== currentClean0 || reqSeq !== symbolSwitchSeq) return;
+
+    if (!data || !Array.isArray(data.candles) || !data.candles.length) {
+      // محاولة استرداد تلقائية مرة واحدة عند انقطاع مؤقت
+      res = await fetchWithTimeout(
+        `/api/candles?symbol=${encodeURIComponent(rawSymbol)}&interval=${currentChartInterval}&count=400`,
+        { signal: getSymbolSignal() },
+        12000
+      ).catch(() => null);
+      data = (res && res.ok) ? await res.json().catch(() => null) : null;
+    }
+
+    // فحص أمني لمنع Race Condition في حال قام المستخدم بتبديل السهم أو الفريم أثناء التحميل
+    const currentClean = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '');
+    if (requestedSym !== currentClean || reqSeq !== symbolSwitchSeq) return;
+    if (data && data.interval && data.interval !== currentChartInterval) return;
+
+    if (data && data.candles && data.candles.length) {
+      const lastNew = data.candles[data.candles.length - 1];
+      const lastOld = cachedCandles && cachedCandles.length ? cachedCandles[cachedCandles.length - 1] : null;
+      const unchanged = Boolean(lastOld && cachedCandles.length === data.candles.length && lastOld.time === lastNew.time && lastOld.close === lastNew.close && lastOld.volume === lastNew.volume);
+      cCache.candles.set(currentChartInterval, data.candles);
+      if (!unchanged || !cachedCandles) {
+        CustomChartEngine.setData(data.candles, isNew && !cachedCandles, currentChartInterval, requestedSym);
+      }
+
+      // مزامنة ورسم خطوط التنبيهات الخاصة بهذا السهم على الشارت
+      const stockAlerts = activeTargetAlerts.filter(a => a.symbol === rawSymbol && !a.triggered);
+      CustomChartEngine.syncSymbolAlerts(stockAlerts);
+    } else if (!cachedCandles && typeof CustomChartEngine.showChartError === 'function') {
+      CustomChartEngine.showChartError(requestedSym, 'لم تتوفر شموع لهذا السهم من المصدر حالياً.');
+    }
+  } catch (err) {
+    if (err && (err.name === 'AbortError' || err.message === 'Aborted')) return;
+    console.error('Error loading candles for custom chart:', err);
+    if (typeof CustomChartEngine !== 'undefined' && (!CustomChartEngine.candlesData || !CustomChartEngine.candlesData.length) && typeof CustomChartEngine.showChartError === 'function') {
+      CustomChartEngine.showChartError(currentChartSymbol, 'تعذر الاتصال بالخادم لجلب بيانات الشارت.');
+    }
+  }
+}
+
+// ============================================================================
+// القائمة المنسدلة الاحترافية للمؤشرات الفنية (Indicators Dropdown Menu)
+// ============================================================================
+let currentIndDropTab = 'all'; // 'all', 'std', 'vip'
+let currentIndDropSearch = '';
+
+function toggleIndicatorsDropdown(event) {
+  if (event) event.stopPropagation();
+  const menu = document.getElementById('tvIndDropdownMenu');
+  if (!menu) return;
+  if (!menu.classList.contains('hidden')) {
+    closeIndicatorsDropdown();
+    return;
+  }
+  if (currentChartEngine !== 'custom') {
+    switchChartEngine('custom');
+  }
+  renderIndicatorsDropdownList();
+  menu.classList.remove('hidden');
+  const searchInp = document.getElementById('indDropSearchInput');
+  if (searchInp) {
+    searchInp.value = '';
+    currentIndDropSearch = '';
+    setTimeout(() => searchInp.focus(), 60);
+  }
+}
+
+function closeIndicatorsDropdown(event) {
+  if (event) event.stopPropagation();
+  const menu = document.getElementById('tvIndDropdownMenu');
+  if (menu) menu.classList.add('hidden');
+}
+
+function switchIndDropTab(tabId) {
+  currentIndDropTab = tabId;
+  ['all', 'std', 'vip'].forEach(t => {
+    const btn = document.getElementById(`tabDrop${t.charAt(0).toUpperCase() + t.slice(1)}`);
+    if (btn) {
+      if (t === tabId) btn.classList.add('active');
+      else btn.classList.remove('active');
+    }
+  });
+  renderIndicatorsDropdownList();
+}
+
+function filterIndDropdown(val) {
+  currentIndDropSearch = String(val || '').trim().toLowerCase();
+  renderIndicatorsDropdownList();
+}
+
+function renderIndicatorsDropdownList() {
+  const container = document.getElementById('indDropList');
+  if (!container || typeof CustomChartEngine === 'undefined') return;
+
+  const catalog = CustomChartEngine.getAllIndicatorsCatalog();
+  const activeMap = CustomChartEngine.activeIndicators || {};
+
+  const filtered = catalog.filter(item => {
+    if (currentIndDropTab === 'std' && item.isVip) return false;
+    if (currentIndDropTab === 'vip' && !item.isVip) return false;
+
+    if (currentIndDropSearch) {
+      const matchKey = (item.key || '').toLowerCase().includes(currentIndDropSearch);
+      const matchLabel = (item.label || '').toLowerCase().includes(currentIndDropSearch);
+      const matchFull = (item.fullLabel || '').toLowerCase().includes(currentIndDropSearch);
+      if (!matchKey && !matchLabel && !matchFull) return false;
+    }
+    return true;
+  });
+
+  if (!filtered.length) {
+    container.innerHTML = '<div class="ind-drop-empty">لا توجد مؤشرات مطابقة للبحث</div>';
+    return;
+  }
+
+  container.innerHTML = filtered.map(item => {
+    const isChecked = Boolean(activeMap[item.key]);
+    const vipBadge = item.isVip ? '<span class="vip-mini-tag">VIP</span>' : '';
+    const hasSettings = item.key !== 'volume';
+    return `
+      <div class="ind-drop-row ${isChecked ? 'is-active' : ''}" onclick="toggleIndicatorFromDropdown('${item.key}', event)">
+        <div class="ind-drop-row-right">
+          <input type="checkbox" class="ind-drop-check" ${isChecked ? 'checked' : ''} onclick="event.stopPropagation(); toggleIndicatorFromDropdown('${item.key}', event);">
+          <span class="ind-drop-dot" style="background-color: ${item.color || '#38bdf8'};"></span>
+          <span class="ind-drop-name">${vipBadge} ${item.fullLabel || item.label}</span>
+        </div>
+        <div class="ind-drop-row-left">
+          ${hasSettings ? `<button type="button" class="ind-drop-gear-btn" onclick="event.stopPropagation(); closeIndicatorsDropdown(); CustomChartEngine.openIndicatorSettings('${item.key}')" title="إعدادات المؤشر">⚙️</button>` : ''}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function toggleIndicatorFromDropdown(key, event) {
+  if (event) event.stopPropagation();
+  if (typeof CustomChartEngine === 'undefined') return;
+  const curState = Boolean(CustomChartEngine.activeIndicators[key]);
+  CustomChartEngine.setIndicatorState(key, !curState);
+  renderIndicatorsDropdownList();
+}
+
+window.addEventListener('click', (e) => {
+  const wrap = document.getElementById('tvIndDropdownWrap');
+  if (wrap && !wrap.contains(e.target)) {
+    closeIndicatorsDropdown();
+  }
+});
+
+// نافذة المؤشرات الفنية المدمجة في الشارت
+function openIndicatorsModal() {
+  if (currentChartEngine !== 'custom') {
+    switchChartEngine('custom');
+  }
+
+  const indState = CustomChartEngine.activeIndicators || {};
+  for (const [key, val] of Object.entries(indState)) {
+    const el = document.getElementById('ind_m_' + key);
+    if (el) el.checked = Boolean(val);
+  }
+
+  document.getElementById('indicatorsModal').classList.remove('hidden');
+}
+
+function closeIndicatorsModal() {
+  document.getElementById('indicatorsModal').classList.add('hidden');
+}
+
+function switchIndicatorModalTab(tabId) {
+  const tabStd = document.getElementById('tabBtnStd');
+  const tabVip = document.getElementById('tabBtnVip');
+  const paneStd = document.getElementById('indPaneStd');
+  const paneVip = document.getElementById('indPaneVip');
+  if (tabId === 'vip') {
+    if (tabVip) tabVip.classList.add('active');
+    if (tabStd) tabStd.classList.remove('active');
+    if (paneVip) paneVip.classList.remove('hidden');
+    if (paneStd) paneStd.classList.add('hidden');
+  } else {
+    if (tabStd) tabStd.classList.add('active');
+    if (tabVip) tabVip.classList.remove('active');
+    if (paneStd) paneStd.classList.remove('hidden');
+    if (paneVip) paneVip.classList.add('hidden');
+  }
+}
+
+// استجابة النقر على الشارت لضبط التنبيه المباشر أو حذفه
+function onChartAlertClick(price) {
+  const rawSymbol = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
+  openAlertModal(rawSymbol, price);
+}
+
+function addTargetAlertDirectly(sym, price, isRecurring = false) {
+  const numTarget = parseFloat(price);
+  if (isNaN(numTarget) || numTarget <= 0) return;
+  const rawSym = sym.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
+
+  let curPrice = numTarget;
+  if (CustomChartEngine && CustomChartEngine.candlesData && CustomChartEngine.candlesData.length) {
+    curPrice = CustomChartEngine.candlesData[CustomChartEngine.candlesData.length - 1].close;
+  }
+  const cond = numTarget >= curPrice ? 'above' : 'below';
+
+  activeTargetAlerts.push({
+    id: Date.now(),
+    symbol: rawSym,
+    condition: cond,
+    target: numTarget,
+    triggered: false,
+    recurring: isRecurring
+  });
+  localStorage.setItem('egx_target_alerts', JSON.stringify(activeTargetAlerts));
+  playAlertChime();
+
+  const stockAlerts = activeTargetAlerts.filter(a => a.symbol === rawSym && !a.triggered);
+  CustomChartEngine.syncSymbolAlerts(stockAlerts);
+
+  showToast(`✓ تم إنشاء تنبيه سعر لـ ${rawSym} عند ${numTarget.toFixed(2)} ج.م`);
+}
+
+function onChartAlertDelete(sym, price) {
+  // حذف التنبيه الذي يقع عند هذا السعر
+  const initialLen = activeTargetAlerts.length;
+  activeTargetAlerts = activeTargetAlerts.filter(a => {
+    if (a.symbol === sym) {
+      return Math.abs(a.target - price) / price > 0.015;
+    }
+    return true;
+  });
+
+  if (activeTargetAlerts.length < initialLen) {
+    localStorage.setItem('egx_target_alerts', JSON.stringify(activeTargetAlerts));
+    playAlertChime();
+    showToast(`🗑️ تم حذف التنبيه عند مستوى ${Number(price).toFixed(2)} ج.م لسهم ${sym}`);
+  }
+}
+
+function showToast(msg) {
+  let toast = document.getElementById('egxToastMessage');
+  if (!toast) {
+    toast = document.createElement('div');
+    toast.id = 'egxToastMessage';
+    toast.className = 'egx-toast-message';
+    document.body.appendChild(toast);
+  }
+  toast.innerText = msg;
+  toast.classList.add('visible');
+  clearTimeout(toast._timer);
+  toast._timer = setTimeout(() => {
+    toast.classList.remove('visible');
+  }, 3000);
+}
+
+// ========================================================
+// 5. ميزة ملء الشاشة للشارت (Fullscreen)
+// ========================================================
+function toggleChartFullscreen() {
+  const chartEl = document.getElementById('chartStudioContainer');
+  if (!chartEl) return;
+
+  if (!document.fullscreenElement) {
+    if (chartEl.requestFullscreen) {
+      chartEl.requestFullscreen().catch(() => {
+        chartEl.classList.toggle('fullscreen-active');
+      });
+    } else {
+      chartEl.classList.toggle('fullscreen-active');
+    }
+  } else {
+    if (document.exitFullscreen) {
+      document.exitFullscreen();
+    }
+    chartEl.classList.remove('fullscreen-active');
+  }
+}
+
+document.addEventListener('fullscreenchange', () => {
+  const chartEl = document.getElementById('chartStudioContainer');
+  if (!chartEl) return;
+  if (!document.fullscreenElement) {
+    chartEl.classList.remove('fullscreen-active');
+  } else {
+    chartEl.classList.add('fullscreen-active');
+  }
+  if (currentChartEngine === 'custom') {
+    setTimeout(() => CustomChartEngine.resize(), 100);
+  }
+});
+
+// ========================================================
+// 6. نافذة تحميل الشموع إكسيل مع تحديد الفريم والمدة بالقوائم المنسدلة
+// ========================================================
+function openExcelModal() {
+  const rawSymbol = currentChartSymbol.replace(/^EGX:/i, '');
+  const lblStock = document.getElementById('modalStockLabel');
+  const tfSelect = document.getElementById('modalTfSelect');
+  if (lblStock) lblStock.innerText = rawSymbol;
+  if (tfSelect) tfSelect.value = currentChartInterval; // الفريم الحالي يحدد تلقائياً
+  document.getElementById('excelDurationModal').classList.remove('hidden');
+}
+
+function closeExcelModal() {
+  document.getElementById('excelDurationModal').classList.add('hidden');
+}
+
+function confirmExcelDownload() {
+  executeExcelDownload();
+}
+
+function executeExcelDownload() {
+  const rawSymbol = currentChartSymbol.replace(/^EGX:/i, '');
+  const tfSelect = document.getElementById('modalTfSelect');
+  const durSelect = document.getElementById('modalDurSelect');
+  const selectedTf = tfSelect ? tfSelect.value : currentChartInterval;
+  const selectedDuration = durSelect ? durSelect.value : 'session';
+  const url = `/api/export-candles?symbol=${encodeURIComponent(rawSymbol)}&interval=${encodeURIComponent(selectedTf)}&duration=${encodeURIComponent(selectedDuration)}`;
+  window.location.href = url;
+  closeExcelModal();
+}
+
+// ========================================================
+// 7. إدارة الرقم السري (PIN Code)
+// ========================================================
+function openPinModal() {
+  document.getElementById('oldPinInput').value = '';
+  document.getElementById('newPinInput').value = '';
+  document.getElementById('pinChangeErrorText').innerText = '';
+  document.getElementById('pinLockModal').classList.remove('hidden');
+}
+
+function closePinModal() {
+  document.getElementById('pinLockModal').classList.add('hidden');
+}
+
+async function submitChangePin() {
+  const oldPinRaw = document.getElementById('oldPinInput').value;
+  const newPinRaw = document.getElementById('newPinInput').value;
+  const oldPin = normalizeDigits(oldPinRaw);
+  const newPin = normalizeDigits(newPinRaw);
+  const errEl = document.getElementById('pinChangeErrorText');
+
+  if (!oldPin) {
+    errEl.innerText = 'يرجى إدخال الرقم السري الحالي';
+    return;
+  }
+
+  if (!newPin || newPin.length < 4) {
+    errEl.innerText = 'يجب ألا يقل الرقم الجديد عن 4 خانات';
+    return;
+  }
+
+  try {
+    const res = await fetch('/api/change-pin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ oldPin, newPin })
+    });
+    const data = await res.json();
+    if (data.success) {
+      if (data.token) {
+        localStorage.setItem('egx_auth_token', data.token);
+      }
+      alert('✓ تم تغيير الرقم السري بنجاح وتحديث الحماية على جهازك! احتفظ برقمك الجديد.');
+      closePinModal();
+    } else {
+      errEl.innerText = data.error || 'تعذر تغيير الرقم السري';
+    }
+  } catch (e) {
+    errEl.innerText = 'خطأ في الاتصال بالخادم';
+  }
+}
+
+// ========================================================
+// 8. قوائم المتصدرين Top 10 (مصغرة بـ 5 عناصر مع سكرول)
+// ========================================================
+function switchLeaderTab(type) {
+  currentLeaderTab = type;
+  document.querySelectorAll('.leaders-tabs .leader-tab').forEach(b => b.classList.remove('active'));
+  const activeBtn = document.querySelector(`.leaders-tabs .leader-tab[data-type="${type}"]`);
+  if (activeBtn) activeBtn.classList.add('active');
+  renderLeadersList();
+}
+
+function renderLeadersList() {
+  const container = document.getElementById('leadersList');
+  renderQuickMarketSwitcher();
+  if (!container) return;
+
+  let items = [];
+  let isPercent = false;
+  let isVolume = false;
+  let isValue = false;
+
+  if (currentLeaderTab === 'gainers') {
+    items = top10Data.gainers || [];
+    isPercent = true;
+  } else if (currentLeaderTab === 'losers') {
+    items = top10Data.losers || [];
+    isPercent = true;
+  } else if (currentLeaderTab === 'volume') {
+    items = top10Data.byVolume || [];
+    isVolume = true;
+  } else if (currentLeaderTab === 'value') {
+    items = top10Data.byValue || [];
+    isValue = true;
+  }
+
+  if (!items.length) {
+    container.innerHTML = '<div style="color:var(--text-muted); text-align:center; padding:15px; font-size:12px;">لا توجد بيانات</div>';
+    return;
+  }
+
+  const activeClean = (currentChartSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+
+  container.innerHTML = items.map((s, idx) => {
+    const chg = Number(s.change || 0);
+    const dirClass = chg > 0 ? 'up' : (chg < 0 ? 'down' : 'neutral');
+    const sign = chg > 0 ? '+' : '';
+    let primaryMetric = `${sign}${chg.toFixed(2)}%`;
+    let subMetric = `${Number(s.price || 0).toFixed(2)} ج.م`;
+
+    if (isVolume) {
+      primaryMetric = (Number(s.volume || 0) / 1000000).toFixed(2) + 'M سهم';
+      subMetric = `${Number(s.price || 0).toFixed(2)} (${sign}${chg.toFixed(1)}%)`;
+    } else if (isValue) {
+      primaryMetric = (Number(s.valueTraded || 0) / 1000000).toFixed(1) + 'M ج.م';
+      subMetric = `${Number(s.price || 0).toFixed(2)} (${sign}${chg.toFixed(1)}%)`;
+    }
+
+    const isSelected = String(s.symbol).toUpperCase() === activeClean;
+
+    return `
+      <div class="leader-item leader-chip-card ${dirClass} ${isSelected ? 'is-active-stock' : ''}" onclick="selectStockForChart('${s.symbol}')">
+        <div class="leader-info">
+          <div class="leader-top-line">
+            <span class="leader-rank">#${idx + 1}</span>
+            <span class="leader-sym">${s.symbol}</span>
+            <span class="leader-val-pill ${dirClass}">${primaryMetric}</span>
+          </div>
+          <span class="leader-name" title="${s.name}">${s.name}</span>
+        </div>
+        <div class="leader-price-tag">${subMetric}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+// ========================================================
+// 9. الخريطة الحرارية التفاعلية لقطاعات البورصة (EGX Heatmap)
+// تدرج لوني ذكي: كلما كان الصعود أقوى كان الأخضر أقوى، وكلما كان الهبوط أقوى كان الأحمر أقوى
+// ========================================================
+function getHeatmapColor(chg) {
+  const pct = Math.max(-6, Math.min(6, chg));
+  if (pct > 0.02) {
+    // تدرج أخضر حسب قوة الصعود
+    const intensity = Math.min(1, Math.max(0.18, pct / 4.0));
+    const borderAlpha = Math.min(1, intensity + 0.3);
+    return {
+      bg: `linear-gradient(135deg, rgba(16, 185, 129, ${intensity.toFixed(2)}), rgba(16, 185, 129, ${(intensity * 0.35).toFixed(2)}))`,
+      border: `rgba(16, 185, 129, ${borderAlpha.toFixed(2)})`,
+      color: '#34d399',
+      glow: `0 0 14px rgba(16, 185, 129, ${(intensity * 0.45).toFixed(2)})`
+    };
+  } else if (pct < -0.02) {
+    // تدرج أحمر حسب قوة الهبوط
+    const intensity = Math.min(1, Math.max(0.18, Math.abs(pct) / 4.0));
+    const borderAlpha = Math.min(1, intensity + 0.3);
+    return {
+      bg: `linear-gradient(135deg, rgba(239, 68, 68, ${intensity.toFixed(2)}), rgba(239, 68, 68, ${(intensity * 0.35).toFixed(2)}))`,
+      border: `rgba(239, 68, 68, ${borderAlpha.toFixed(2)})`,
+      color: '#f87171',
+      glow: `0 0 14px rgba(239, 68, 68, ${(intensity * 0.45).toFixed(2)})`
+    };
+  } else {
+    // حيادي مستقر
+    return {
+      bg: `linear-gradient(135deg, rgba(100, 116, 139, 0.22), rgba(100, 116, 139, 0.08))`,
+      border: `rgba(100, 116, 139, 0.35)`,
+      color: '#cbd5e1',
+      glow: 'none'
+    };
+  }
+}
+
+function renderSectorsHeatmap() {
+  const grid = document.getElementById('sectorsHeatmapGrid');
+  if (!grid || !allSectors || !allSectors.length) return;
+
+  grid.innerHTML = allSectors.map(sec => {
+    const chg = sec.avgChange || 0;
+    const sign = chg > 0 ? '+' : '';
+    const isActive = currentSectorFilter === sec.name;
+    const style = getHeatmapColor(chg);
+
+    return `
+      <div class="heat-tile ${isActive ? 'active' : ''}"
+        style="background: ${style.bg}; border: 1px solid ${style.border}; box-shadow: ${style.glow};"
+        onclick="selectSector('${sec.name}')" title="انقر لتصفية أسهم قطاع ${sec.name}">
+        <div class="heat-name">${sec.name}</div>
+        <div class="heat-stats">
+          <span class="heat-count">${sec.count} شركات</span>
+          <span class="heat-chg" style="color: ${style.color};">${sign}${chg.toFixed(2)}%</span>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function selectSector(secName) {
+  // سلوك الأكورديون الذكي: إذا كان القطاع مفتوحاً بالفعل، يتم طيه وإغلاقه
+  if (currentSectorFilter === secName) {
+    clearSectorFilter();
+    return;
+  }
+
+  currentSectorFilter = secName;
+  const select = document.getElementById('filterSectorSelect');
+  if (select) select.value = secName;
+
+  const lbl = document.getElementById('activeSectorLabel');
+  if (lbl) lbl.innerText = 'تم تصفية: ' + secName;
+
+  const drawer = document.getElementById('sectorDrawer');
+  const title = document.getElementById('drawerTitle');
+  const chips = document.getElementById('drawerChips');
+
+  const sectorStocks = allStocks.filter(s => s.sector === secName);
+  if (title) title.innerText = `أسهم قطاع ${secName} المدققة (${sectorStocks.length} شركة)`;
+
+  if (chips) {
+    chips.innerHTML = sectorStocks.map(s => {
+      const isUp = s.change >= 0;
+      return `
+        <div class="sector-stock-chip" onclick="selectStockForChart('${s.symbol}')">
+          <strong>${s.symbol}</strong> - ${s.name}
+          <span class="${isUp ? 'up' : 'down'}">(${isUp ? '+' : ''}${s.change.toFixed(2)}%)</span>
+        </div>
+      `;
+    }).join('');
+  }
+
+  if (drawer) drawer.style.display = 'block';
+  renderSectorsHeatmap();
+  applyTableFilters();
+  if (drawer) drawer.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function clearSectorFilter() {
+  currentSectorFilter = '';
+  const select = document.getElementById('filterSectorSelect');
+  if (select) select.value = '';
+
+  const lbl = document.getElementById('activeSectorLabel');
+  if (lbl) lbl.innerText = 'اضغط على أي قطاع لاستعراض أسهمه المدققة مباشرة';
+
+  const drawer = document.getElementById('sectorDrawer');
+  if (drawer) drawer.style.display = 'none';
+
+  renderSectorsHeatmap();
+  applyTableFilters();
+}
+
+function onSectorDropdownChange() {
+  const val = document.getElementById('filterSectorSelect').value;
+  if (val) selectSector(val);
+  else clearSectorFilter();
+}
+
+function populateSectorDropdown() {
+  const select = document.getElementById('filterSectorSelect');
+  if (!select) return;
+  const current = select.value;
+  select.innerHTML = '<option value="">جميع القطاعات (' + allSectors.length + ')</option>' +
+    allSectors.map(s => `<option value="${s.name}">${s.name} (${s.count})</option>`).join('');
+  select.value = current;
+}
+
+// ========================================================
+// 10. ماسح السوق والجدول الشامل Screener
+// ========================================================
+// قائمة أسهم مؤشر الشريعة EGX 33
+const EGX33_SYMBOLS = new Set([
+  'ADIB', 'SAUD', 'FAIT', 'FAITA', 'EFIH', 'TMGH', 'OCDI', 'PHDC', 'MASR', 'ORAS',
+  'ORHD', 'CIRA', 'JUFO', 'EFID', 'OLFI', 'IFAP', 'MPCO', 'SKPC', 'AMOC', 'ICFC',
+  'EGAS', 'ISPH', 'RMDA', 'CLHO', 'ETEL', 'ORWE', 'EGAL', 'ATQA', 'MCQE', 'ARCC',
+  'LCSW', 'ETRS', 'MTIE', 'RACC', 'ACGC'
+]);
+
+function toggleDropdownMenu(menuId) {
+  const menu = document.getElementById(menuId);
+  if (!menu) return;
+  const isShown = menu.classList.contains('show');
+  document.querySelectorAll('.qtag-dropdown-menu').forEach(m => m.classList.remove('show'));
+  if (!isShown) {
+    menu.classList.add('show');
+  }
+}
+
+// إغلاق القوائم المنسدلة عند النقر في أي مكان خارجها
+window.addEventListener('click', (e) => {
+  if (!e.target.closest('.qtag-dropdown-wrapper')) {
+    document.querySelectorAll('.qtag-dropdown-menu').forEach(m => m.classList.remove('show'));
+  }
+});
+
+function selectMainQuickFilter(tag, btn) {
+  // إغلاق كل القوائم المنسدلة
+  document.querySelectorAll('.qtag-dropdown-menu').forEach(m => m.classList.remove('show'));
+  
+  // إعادة ضبط نصوص أزرار القوائم المنسدلة للوضع الافتراضي
+  const indicesLbl = document.getElementById('indicesDropdownLabel');
+  if (indicesLbl) indicesLbl.innerText = '📊 المؤشرات';
+  const filtersLbl = document.getElementById('filtersDropdownLabel');
+  if (filtersLbl) filtersLbl.innerText = '⚡ فلتر';
+  
+  document.querySelectorAll('.quick-tags-row .qtag-btn').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  
+  currentQuickTag = tag;
+  try { localStorage.setItem('egx_screener_tag', tag); } catch(e) {}
+  applyTableFilters();
+}
+
+function selectDropdownTag(tag, label, menuId) {
+  const menu = document.getElementById(menuId);
+  if (menu) menu.classList.remove('show');
+
+  document.querySelectorAll('.quick-tags-row .qtag-btn').forEach(b => b.classList.remove('active'));
+
+  if (menuId === 'indicesDropdownMenu') {
+    const lbl = document.getElementById('indicesDropdownLabel');
+    if (lbl) lbl.innerText = label;
+    const trigger = document.getElementById('btnIndicesDropdown');
+    if (trigger) trigger.classList.add('active');
+    const filterLbl = document.getElementById('filtersDropdownLabel');
+    if (filterLbl) filterLbl.innerText = '⚡ فلتر';
+  } else if (menuId === 'filtersDropdownMenu') {
+    const lbl = document.getElementById('filtersDropdownLabel');
+    if (lbl) lbl.innerText = label;
+    const trigger = document.getElementById('btnFiltersDropdown');
+    if (trigger) trigger.classList.add('active');
+    const indicesLbl = document.getElementById('indicesDropdownLabel');
+    if (indicesLbl) indicesLbl.innerText = '📊 المؤشرات';
+  }
+
+  currentQuickTag = tag;
+  try { localStorage.setItem('egx_screener_tag', tag); } catch(e) {}
+  applyTableFilters();
+}
+
+// دالة متوافقة مع الاستدعاءات السابقة
+function setQuickTag(tag, btn) {
+  selectMainQuickFilter(tag, btn);
+}
+
+function applyTableFilters() {
+  const q = (document.getElementById('filterQuery').value || '').trim().toLowerCase();
+  const sector = document.getElementById('filterSectorSelect').value || currentSectorFilter;
+  const settlementFilter = document.getElementById('filterSettlementSelect') ? document.getElementById('filterSettlementSelect').value : '';
+  const minPrice = parseFloat(document.getElementById('filterMinPrice').value);
+  const maxPrice = parseFloat(document.getElementById('filterMaxPrice').value);
+  const minChange = parseFloat(document.getElementById('filterMinChange').value);
+  const maxChange = parseFloat(document.getElementById('filterMaxChange').value);
+  const rsiFilter = document.getElementById('filterRSI').value;
+  const ratingFilter = document.getElementById('filterRating').value;
+
+  let filtered = [...allStocks];
+
+  if (q) {
+    filtered = filtered.filter(s =>
+      s.symbol.toLowerCase().includes(q) || s.name.toLowerCase().includes(q)
+    );
+  }
+
+  if (sector) {
+    filtered = filtered.filter(s => s.sector === sector);
+  }
+
+  if (settlementFilter) {
+    filtered = filtered.filter(s => (s.settlement || s.category) === settlementFilter);
+  }
+
+  if (!isNaN(minPrice)) filtered = filtered.filter(s => s.price >= minPrice);
+  if (!isNaN(maxPrice)) filtered = filtered.filter(s => s.price <= maxPrice);
+  if (!isNaN(minChange)) filtered = filtered.filter(s => s.change >= minChange);
+  if (!isNaN(maxChange)) filtered = filtered.filter(s => s.change <= maxChange);
+
+  if (rsiFilter === 'oversold') filtered = filtered.filter(s => s.rsi != null && s.rsi < 30);
+  else if (rsiFilter === 'overbought') filtered = filtered.filter(s => s.rsi != null && s.rsi > 70);
+  else if (rsiFilter === 'normal') filtered = filtered.filter(s => s.rsi != null && s.rsi >= 30 && s.rsi <= 70);
+
+  if (ratingFilter) {
+    filtered = filtered.filter(s => s.rating && s.rating.class === ratingFilter);
+  }
+
+  // فلاتر التبويبات السريعة والقوائم المنسدلة
+  if (currentQuickTag === 't0') {
+    filtered = filtered.filter(s => s.settlement === 'T0' || s.t0Eligible);
+  } else if (currentQuickTag === 't1') {
+    filtered = filtered.filter(s => s.settlement === 'T1');
+  } else if (currentQuickTag === 't2') {
+    filtered = filtered.filter(s => s.settlement === 'T2');
+  } else if (currentQuickTag === 'egx30') {
+    filtered = filtered.filter(s => s.isEgx30);
+  } else if (currentQuickTag === 'egx70') {
+    filtered = filtered.filter(s => s.isEgx70);
+  } else if (currentQuickTag === 'egx33') {
+    filtered = filtered.filter(s => s.isEgx33 || EGX33_SYMBOLS.has(s.symbol));
+  } else if (currentQuickTag === 'egx100' || currentQuickTag === 'all_indices') {
+    filtered = filtered.filter(s => s.isEgx100 || s.isEgx30 || s.isEgx70);
+  } else if (currentQuickTag === 'outside') {
+    filtered = filtered.filter(s => !s.isEgx100 && !s.isEgx30 && !s.isEgx70);
+  } else if (currentQuickTag === 'circuit') {
+    filtered = filtered.filter(s => s.nearLimit);
+  } else if (currentQuickTag === 'spike') {
+    filtered = filtered.filter(s => s.volumeSpike);
+  } else if (currentQuickTag === 'insider') {
+    filtered = filtered.filter(s => s.hasInsider);
+  } else if (currentQuickTag === 'val_leaders') {
+    filtered = [...filtered].sort((a, b) => (b.valueTraded || 0) - (a.valueTraded || 0));
+  } else if (currentQuickTag === 'vol_leaders') {
+    filtered = [...filtered].sort((a, b) => (b.volume || 0) - (a.volume || 0));
+  } else if (currentQuickTag === 'gainers') {
+    filtered = filtered.filter(s => s.change > 0).sort((a, b) => b.change - a.change);
+  } else if (currentQuickTag === 'losers') {
+    filtered = filtered.filter(s => s.change < 0).sort((a, b) => a.change - b.change);
+  } else if (currentQuickTag === 'oversold') {
+    filtered = filtered.filter(s => s.rsi != null && s.rsi < 30);
+  } else if (currentQuickTag === 'overbought') {
+    filtered = filtered.filter(s => s.rsi != null && s.rsi > 70);
+  } else if (currentQuickTag === 'watchlist') {
+    filtered = filtered.filter(s => watchlist.includes(s.symbol));
+  }
+
+  if (currentSort.col) {
+    filtered.sort((a, b) => {
+      let vA = a[currentSort.col];
+      let vB = b[currentSort.col];
+      if (currentSort.col === 'fav') {
+        vA = watchlist.includes(a.symbol) ? 1 : 0;
+        vB = watchlist.includes(b.symbol) ? 1 : 0;
+      }
+      if (vA == null) return 1;
+      if (vB == null) return -1;
+      if (typeof vA === 'string') {
+        return currentSort.asc ? vA.localeCompare(vB, 'ar') : vB.localeCompare(vA, 'ar');
+      }
+      return currentSort.asc ? vA - vB : vB - vA;
+    });
+  }
+
+  renderTableBody(filtered);
+}
+
+function sortTable(col) {
+  if (currentSort.col === col) currentSort.asc = !currentSort.asc;
+  else { currentSort.col = col; currentSort.asc = false; }
+  try { localStorage.setItem('egx_screener_sort', JSON.stringify(currentSort)); } catch (e) {}
+
+  document.querySelectorAll('th span').forEach(el => el.innerText = '');
+  const icon = document.getElementById('sort_' + col);
+  if (icon) icon.innerText = currentSort.asc ? ' ▲' : ' ▼';
+
+  applyTableFilters();
+}
+
+function renderTableBody(stocks) {
+  const tbody = document.getElementById('stocksTableBody');
+  if (!tbody) return;
+
+  if (!stocks.length) {
+    tbody.innerHTML = '<tr><td colspan="20" style="text-align:center; padding:30px; color:var(--text-muted);">لا توجد أسهم تطابق الشروط</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = stocks.map(s => {
+    const isUp = s.change > 0;
+    const color = isUp ? 'up' : (s.change < 0 ? 'down' : 'neutral');
+    const sign = isUp ? '+' : '';
+    const isFav = watchlist.includes(s.symbol);
+    const setCategory = s.settlement || s.category || 'T0';
+    const setClass = setCategory === 'T0' ? 'cat-t0' : (setCategory === 'T1' ? 'cat-t1' : 'cat-t2');
+
+    return `
+      <tr onclick="selectStockForChart('${s.symbol}')">
+        <td class="sticky-td-fav" onclick="event.stopPropagation(); toggleFav('${s.symbol}')">
+          <span class="star-btn ${isFav ? 'active' : ''}">${isFav ? '★' : '☆'}</span>
+        </td>
+        <td class="sticky-td-sym"><span class="sym-badge">${s.symbol}</span></td>
+        <td><strong>${s.price.toFixed(2)}</strong></td>
+        <td class="${color}"><strong>${sign}${s.change.toFixed(2)}%</strong></td>
+        <td class="${color}">${s.changeAbs > 0 ? '+' : ''}${s.changeAbs.toFixed(2)}</td>
+        <td>${s.open ? s.open.toFixed(2) : '-'}</td>
+        <td>${s.high ? s.high.toFixed(2) : '-'}</td>
+        <td>${s.low ? s.low.toFixed(2) : '-'}</td>
+        <td>${Number(s.volume).toLocaleString()}</td>
+        <td>${(Number(s.valueTraded) / 1000000).toFixed(2)}M</td>
+        <td>${s.pe ? s.pe.toFixed(1) : '-'}</td>
+        <td>${s.eps ? Number(s.eps).toFixed(2) : '-'}</td>
+        <td>${s.divYield ? Number(s.divYield).toFixed(2) + '%' : '-'}</td>
+        <td>${s.marketCap ? (Number(s.marketCap) / 1000000000).toFixed(2) + 'B' : '-'}</td>
+        <td style="font-weight:700; color:${s.rsi < 30 ? 'var(--green)' : (s.rsi > 70 ? 'var(--red)' : 'var(--text)')};">
+          ${s.rsi ? s.rsi.toFixed(1) : '-'}
+        </td>
+        <td><span class="badge-tag ${s.rating.class}">${s.rating.text}</span></td>
+        <td>
+          <button class="btn-alert-bell" onclick="event.stopPropagation(); openAlertModal('${s.symbol}', ${s.price})" title="ضبط تنبيه سعري لحظي">🔔</button>
+        </td>
+        <td class="col-name" style="text-align:right; font-weight:700;">${s.name}</td>
+        <td class="col-sector" style="color:var(--text-muted); font-size:12px; text-align:right;">${s.sector}</td>
+        <td><span class="cat-badge ${setClass}">${setCategory}</span></td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function toggleFav(sym) {
+  const clean = String(sym || '').replace(/^EGX:/i, '').trim();
+  const active = getActiveWatchlist();
+  if (!Array.isArray(active.symbols)) active.symbols = [];
+  if (active.symbols.includes(clean)) {
+    active.symbols = active.symbols.filter(s => s.replace(/^EGX:/i, '') !== clean);
+  } else {
+    active.symbols.push(clean);
+  }
+  saveWatchlistsState();
+  updateMarketStats();
+  renderSideWatchlist();
+  applyTableFilters();
+}
+
+// ========================================================
+// 11. وحدة لوحة التداول اللحظي المتطورة المزدوجة
+// ========================================================
+function toggleProPanelContent() {
+  const panel = document.getElementById('proTradingPanel');
+  const btn = document.getElementById('btnProPanelMinimize');
+  if (!panel) return;
+  const isCollapsed = panel.classList.toggle('is-collapsed');
+  if (btn) {
+    btn.innerHTML = `<span id="panelCollapseArrow" class="panel-collapse-arrow">${isCollapsed ? '▲' : '▼'}</span> ${isCollapsed ? 'عرض' : 'طي'}`;
+  }
+  setTimeout(() => {
+    if (typeof CustomChartEngine !== 'undefined') {
+      CustomChartEngine.resize();
+    }
+  }, 200);
+}
+
+function toggleProPanel() {
+  const panel = document.getElementById('proTradingPanel');
+  const arrow = document.getElementById('dockToggleIcon');
+  const layout = document.getElementById('chartProLayout') || document.querySelector('.chart-pro-layout');
+  if (!panel || !layout) return;
+
+  proPanelVisible = !proPanelVisible;
+  if (proPanelVisible) {
+    layout.classList.remove('collapsed');
+    if (arrow) arrow.innerText = '◀';
+    refreshProTradingData();
+  } else {
+    layout.classList.add('collapsed');
+    if (arrow) arrow.innerText = '▶';
+  }
+
+  // إعادة ضبط أبعاد الشارت بعد حركة الانزلاق
+  setTimeout(() => {
+    if (currentChartEngine === 'custom') {
+      CustomChartEngine.resize();
+    }
+  }, 250);
+}
+
+function setDepthViewMode(mode) {
+  currentDepthMode = mode;
+  lastRenderedDepthSig = '';
+  document.querySelectorAll('.depth-mode-pills .dmode-btn').forEach(b => {
+    b.classList.toggle('active', b.getAttribute('data-mode') === mode);
+  });
+  if (lastDepthData) {
+    renderDepthBook(lastDepthData);
+  }
+}
+
+// 1. استدعاء فائق السرعة للسعر اللحظي وشمعة الشارت كل 1.5 ثانية (MDF Live Feed)
+async function refreshLivePriceAndTick() {
+  if (isFetchingLiveFeed) return;
+  isFetchingLiveFeed = true;
+  const reqSeq = symbolSwitchSeq;
+  const sym = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
+  try {
+    const res = await fetchWithTimeout(`/api/halan/live-feed?symbol=${encodeURIComponent(sym)}`, { signal: getSymbolSignal() }, 5000).then(r => r.json()).catch(() => null);
+    if (!res || !res.success) return;
+
+    // فحص أمني: منع الكتابة إذا كان المستخدم قد انتقل لسهم آخر أثناء وصول الاستجابة
+    const activeClean = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
+    if (sym !== activeClean || reqSeq !== symbolSwitchSeq) return;
+
+    const isIdx = isIndexSymbol(sym);
+    const livePrice = Number(res.price);
+    const quote = res.quote;
+    const stock = allStocks.find(s => s.symbol.replace(/^EGX:/i, '') === sym);
+
+    const priceEl = document.getElementById('proPanelPrice');
+    const chgEl = document.getElementById('proPanelChange');
+    const symEl = document.getElementById('proPanelSymbol');
+    if (symEl) symEl.innerText = sym;
+
+    let chgPct = 0;
+    if (isIdx) {
+      chgPct = Number((quote && quote.changePct != null) ? quote.changePct : 0);
+    } else {
+      chgPct = stock ? stock.change : 0;
+      if (quote && quote.refPrice > 0 && livePrice > 0) {
+        chgPct = Number((((livePrice - quote.refPrice) / quote.refPrice) * 100).toFixed(2));
+      } else if (quote && quote.changePct != null && !isNaN(Number(quote.changePct))) {
+        chgPct = Number(Number(quote.changePct).toFixed(2));
+      }
+    }
+
+    if (priceEl && livePrice > 0) {
+      const prevP = prevLivePriceMap.get(sym);
+      if (prevP != null && prevP > 0 && Math.abs(livePrice - prevP) >= 0.001) {
+        const flashCls = livePrice > prevP ? 'tick-flash-up' : 'tick-flash-down';
+        priceEl.classList.remove('tick-flash-up', 'tick-flash-down');
+        void priceEl.offsetWidth;
+        priceEl.classList.add(flashCls);
+        setTimeout(() => priceEl.classList.remove(flashCls), 360);
+      }
+      prevLivePriceMap.set(sym, livePrice);
+
+      if (sym === 'GOLD' || sym === 'TVC:GOLD') {
+        priceEl.innerText = '$' + livePrice.toFixed(2);
+      } else if (sym === 'USDEGP' || sym === 'FX_IDC:USDEGP') {
+        priceEl.innerText = `${livePrice.toFixed(2)} ج.م`;
+      } else {
+        priceEl.innerText = isIdx 
+          ? `${livePrice.toLocaleString('ar-EG', { maximumFractionDigits: 1 })} نقطة` 
+          : `${livePrice.toFixed(2)} ج.م`;
+      }
+    }
+    updateLivePaceBadge();
+    if (chgEl) {
+      const sign = chgPct >= 0 ? '+' : '';
+      chgEl.className = 'pro-sym-change ' + (chgPct >= 0 ? 'up' : 'down');
+      chgEl.innerText = `${sign}${chgPct.toFixed(2)}%`;
+    }
+
+    // تحديث شريط الموبايل العائم (Sticky Ticker)
+    const mstSym = document.getElementById('mstSymbol');
+    const mstPrice = document.getElementById('mstPrice');
+    const mstChg = document.getElementById('mstChange');
+    if (mstSym) mstSym.innerText = sym;
+    if (mstPrice && livePrice > 0) {
+      if (sym === 'GOLD' || sym === 'TVC:GOLD') {
+        mstPrice.innerText = '$' + livePrice.toFixed(2);
+      } else if (sym === 'USDEGP' || sym === 'FX_IDC:USDEGP') {
+        mstPrice.innerText = `${livePrice.toFixed(2)} ج.م`;
+      } else {
+        mstPrice.innerText = isIdx 
+          ? `${livePrice.toLocaleString('ar-EG', { maximumFractionDigits: 1 })} نقطة` 
+          : `${livePrice.toFixed(2)} ج.م`;
+      }
+    }
+    if (mstChg) {
+      const sign = chgPct >= 0 ? '+' : '';
+      mstChg.className = 'mst-change ' + (chgPct >= 0 ? 'up' : 'down');
+      mstChg.innerText = `${sign}${chgPct.toFixed(2)}%`;
+    }
+
+    // تحديث الشمعة الحالية والمؤشرات على الشارت المطور لحظياً
+    if (livePrice > 0 && typeof CustomChartEngine !== 'undefined') {
+      CustomChartEngine.updateLiveTick(
+        livePrice,
+        quote ? quote.cumVolume : (stock ? stock.volume : 0),
+        quote ? quote.highPrice : (stock ? stock.high : null),
+        quote ? quote.lowPrice : (stock ? stock.low : null),
+        sym
+      );
+      if (!isIdx) checkTargetAlerts(sym, livePrice);
+    }
+
+    // مزامنة السعر اللحظي مع مصفوفة الأسهم وقائمة المراقبة
+    if (stock && livePrice > 0) {
+      const priceChanged = (stock.price !== livePrice || stock.change !== chgPct);
+      stock.price = livePrice;
+      stock.change = chgPct;
+      if (quote) {
+        if (quote.highPrice) stock.high = quote.highPrice;
+        if (quote.lowPrice) stock.low = quote.lowPrice;
+        if (quote.cumVolume) stock.volume = quote.cumVolume;
+      }
+      if (priceChanged) renderSideWatchlist();
+    }
+    if (res.marketLiquidity > 0) {
+      updatePinnedBarLiquidity(res.marketLiquidity);
+    }
+  } catch (err) {
+  } finally {
+    isFetchingLiveFeed = false;
+  }
+}
+
+function clearIndexDepthAndTrades() {
+  lastDepthData = null;
+  lastTradesList = [];
+  lastRenderedTradesSig = '';
+
+  const tradesBody = document.getElementById('tradesGridBody');
+  if (tradesBody) {
+    tradesBody.innerHTML = '<tr><td colspan="4" class="empty-depth" style="padding:45px 12px; font-size:12.5px; color:#94a3b8; text-align:center;"><div style="font-size:26px; margin-bottom:8px;">📊</div><strong style="color:#f1f5f9; font-size:13.5px;">مؤشر سوق عام (Index)</strong><br><span style="font-size:11px; color:#64748b; line-height:1.5; display:inline-block; margin-top:5px;">المؤشرات العامة تمثل سلة أسهم محسوبة ولا تتضمن صفقات أو تنفيذات فردية</span></td></tr>';
+  }
+  const tradesBadge = document.getElementById('tradesBadgeCount');
+  if (tradesBadge) tradesBadge.innerText = 'مؤشر عام';
+
+  const depthBody = document.getElementById('depthGridBody');
+  if (depthBody) {
+    depthBody.innerHTML = '<tr><td colspan="4" class="empty-depth" style="padding:45px 12px; font-size:12.5px; color:#94a3b8; text-align:center;"><div style="font-size:26px; margin-bottom:8px;">📈</div><strong style="color:#f1f5f9; font-size:13.5px;">مؤشر سوق عام (Index)</strong><br><span style="font-size:11px; color:#64748b; line-height:1.5; display:inline-block; margin-top:5px;">لا يوجد دفتر أوامر عروض أو طلبات لمؤشرات البورصة العامة</span></td></tr>';
+  }
+
+  const spreadEl = document.getElementById('depthSpreadLabel');
+  if (spreadEl) spreadEl.innerText = 'مؤشر عام';
+  const bidBar = document.getElementById('powerBidBar');
+  const askBar = document.getElementById('powerAskBar');
+  if (bidBar && askBar) {
+    bidBar.style.width = '0%';
+    bidBar.innerText = '';
+    askBar.style.width = '0%';
+    askBar.innerText = '';
+  }
+  const totalBidsEl = document.getElementById('totalBidsCount');
+  const totalAsksEl = document.getElementById('totalAsksCount');
+  if (totalBidsEl) totalBidsEl.innerText = '--';
+  if (totalAsksEl) totalAsksEl.innerText = '--';
+
+  const priceEl = document.getElementById('iepMainPrice');
+  if (priceEl) priceEl.innerText = '--';
+  const diffEl = document.getElementById('iepDiff');
+  if (diffEl) { diffEl.innerText = ''; diffEl.style.display = 'none'; }
+  const volEl = document.getElementById('astatVol');
+  if (volEl) volEl.innerText = '--';
+  const imbEl = document.getElementById('astatImbalance');
+  if (imbEl) imbEl.innerText = 'مؤشر عام';
+  const tagEl = document.getElementById('auctionPhaseTag');
+  if (tagEl) tagEl.innerText = 'حسابي لحظي للمؤشر';
+}
+
+// 2. تحديث دفتر الأوامر وعمق السوق (Depth) كل 2.5 ثانية في مسار مستقل مع حماية ضد التداخل والتذبذب
+async function refreshDepthBook() {
+  const sym = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
+  if (isIndexSymbol(sym)) {
+    clearIndexDepthAndTrades();
+    return;
+  }
+  if (isFetchingDepth) return;
+  isFetchingDepth = true;
+  const reqSeq = symbolSwitchSeq;
+  try {
+    const res = await fetchWithTimeout(`/api/halan/depth?symbol=${encodeURIComponent(sym)}`, { signal: getSymbolSignal() }, 6000).then(r => r.json()).catch(() => null);
+    const activeClean = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
+    if (sym !== activeClean || reqSeq !== symbolSwitchSeq) return;
+    if (res && res.symbol && res.symbol.toUpperCase() !== activeClean.toUpperCase()) return;
+    if (res && (res.success || res.aggBids || res.aggAsks)) {
+      lastDepthData = res;
+      getClientSymbolCache(sym).depth = res;
+      renderDepthBook(res);
+      renderAuctionIEP(res);
+      detectOrderFlowChanges(res, sym);
+    } else {
+      const tbody = document.getElementById('depthGridBody');
+      if (tbody && (!lastDepthData || !lastDepthData.aggBids?.length)) {
+        tbody.innerHTML = '<tr><td colspan="4" class="empty-depth">لا توجد أوامر نشطة في الدفتر حالياً (السوق مغلق)</td></tr>';
+      }
+    }
+  } catch (err) {
+  } finally {
+    isFetchingDepth = false;
+  }
+}
+
+// 3. تحديث سجل الصفقات المنفذة الحية كل 4 ثوانٍ في مسار مستقل
+async function refreshTradesTape() {
+  const sym = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
+  if (isIndexSymbol(sym)) {
+    clearIndexDepthAndTrades();
+    return;
+  }
+  if (isFetchingTrades) return;
+  isFetchingTrades = true;
+  const reqSeq = symbolSwitchSeq;
+  try {
+    const res = await fetchWithTimeout(`/api/halan/trades?symbol=${encodeURIComponent(sym)}`, { signal: getSymbolSignal() }, 20000).then(r => r.json()).catch(() => null);
+    const activeClean = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
+    if (sym !== activeClean || reqSeq !== symbolSwitchSeq) return;
+    if (res && res.symbol && res.symbol.toUpperCase() !== activeClean.toUpperCase()) return;
+    if (res && res.success && res.trades) {
+      getClientSymbolCache(sym).trades = res.trades;
+      if (res.younitStatus) updateLiveStreamUI(res.younitStatus, res.fallbackReason);
+      renderTradesTape(res.trades, res.streamSource, res.fallbackReason);
+      updateLivePaceBadge(res.trades);
+    } else if (!lastTradesList.length) {
+      const _tb = document.getElementById('tradesGridBody');
+      if (_tb) _tb.innerHTML = '<tr><td colspan="4" class="empty-depth">لا توجد صفقات منفذة مسجلة حالياً (السوق مغلق)</td></tr>';
+    }
+  } catch (err) {
+  } finally {
+    isFetchingTrades = false;
+  }
+}
+
+// التحديث اللحظي الفائق لبيانات ملخص السوق والمؤشرات والسيولة كل ثانيتين
+async function pollMarketSummary() {
+  if (isFetchingMarketSummary) return;
+  isFetchingMarketSummary = true;
+  try {
+    const res = await fetch('/api/market-summary').then(r => r.json()).catch(() => null);
+    if (!res || !res.success) return;
+
+    if (res.indices && highlightCards) {
+      if (res.indices.egx30 && highlightCards.egx30 && res.indices.egx30.price > 0) {
+        highlightCards.egx30.price = res.indices.egx30.price;
+        highlightCards.egx30.change = res.indices.egx30.changePct;
+        highlightCards.egx30.changeAbs = res.indices.egx30.changeAbs;
+      }
+      if (res.indices.egx70 && highlightCards.egx70 && res.indices.egx70.price > 0) {
+        highlightCards.egx70.price = res.indices.egx70.price;
+        highlightCards.egx70.change = res.indices.egx70.changePct;
+        highlightCards.egx70.changeAbs = res.indices.egx70.changeAbs;
+      }
+      if (res.indices.egx100 && highlightCards.egx100 && res.indices.egx100.price > 0) {
+        highlightCards.egx100.price = res.indices.egx100.price;
+        highlightCards.egx100.change = res.indices.egx100.changePct;
+        highlightCards.egx100.changeAbs = res.indices.egx100.changeAbs;
+      }
+    }
+    if (res.gold && highlightCards && highlightCards.gold) {
+      highlightCards.gold.price21 = res.gold.price21;
+      highlightCards.gold.price24 = res.gold.price24;
+      if (res.gold.ounceUsd > 0) highlightCards.gold.ounceUsd = res.gold.ounceUsd;
+      highlightCards.gold.change = res.gold.change;
+    }
+    if (res.usd && highlightCards && highlightCards.usd) {
+      highlightCards.usd.price = res.usd.price;
+      highlightCards.usd.change = res.usd.change;
+    }
+    if (res.marketLiquidity > 0) {
+      if (highlightCards) highlightCards.marketLiquidity = res.marketLiquidity;
+      updatePinnedBarLiquidity(res.marketLiquidity);
+    }
+    if (res.younitStatus) updateLiveStreamUI(res.younitStatus);
+    renderTopIndices();
+  } catch(e) {
+  } finally {
+    isFetchingMarketSummary = false;
+  }
+}
+
+// استدعاء فوري لكافة مسارات التداول عند تبديل السهم
+function refreshProTradingData() {
+  refreshLivePriceAndTick();
+  refreshDepthBook();
+  refreshTradesTape();
+  refreshQuantAnalysis();
+}
+
+// التنقل السلس بشريط الموبايل السفلي
+function scrollToMobileSection(sectionId, btnEl) {
+  const el = document.getElementById(sectionId);
+  if (el) {
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    document.querySelectorAll('.mobile-bottom-nav .mobile-nav-btn').forEach(b => b.classList.remove('active'));
+    if (btnEl) btnEl.classList.add('active');
+  }
+}
+
+// رصد التمرير لإظهار شريط السعر العائم للموبايل
+window.addEventListener('scroll', () => {
+  const chartEl = document.getElementById('chartStudioContainer');
+  const stickyBar = document.getElementById('mobileStickyTicker');
+  if (!chartEl || !stickyBar) return;
+
+  const rect = chartEl.getBoundingClientRect();
+  if (window.innerWidth <= 768 && rect.bottom < 50) {
+    stickyBar.classList.remove('hidden');
+  } else {
+    stickyBar.classList.add('hidden');
+  }
+}, { passive: true });
+
+function renderDepthBook(data) {
+  if (!data) return;
+  const tbody = document.getElementById('depthGridBody');
+  const spreadEl = document.getElementById('depthSpreadLabel');
+  const bidBar = document.getElementById('powerBidBar');
+  const askBar = document.getElementById('powerAskBar');
+  const totalBidsEl = document.getElementById('totalBidsCount');
+  const totalAsksEl = document.getElementById('totalAsksCount');
+
+  const safeSpread = Number(data.spread || 0);
+  const safeSpreadPct = Number(data.spreadPct || 0);
+  if (spreadEl) {
+    spreadEl.innerText = `فارق: ${safeSpread.toFixed(2)} (${safeSpreadPct.toFixed(2)}%)`;
+  }
+
+  const totBid = Number(data.totalBidQty || 0);
+  const totAsk = Number(data.totalAskQty || 0);
+  const grandTot = totBid + totAsk;
+  if (grandTot > 0) {
+    const bidPct = Math.round((totBid / grandTot) * 100);
+    const askPct = 100 - bidPct;
+    if (bidBar && askBar) {
+      bidBar.style.width = bidPct + '%';
+      bidBar.innerText = `طلب ${bidPct}%`;
+      askBar.style.width = askPct + '%';
+      askBar.innerText = `عرض ${askPct}%`;
+    }
+  } else if (bidBar && askBar) {
+    bidBar.style.width = '50%';
+    bidBar.innerText = 'طلب 0%';
+    askBar.style.width = '50%';
+    askBar.innerText = 'عرض 0%';
+  }
+  if (totalBidsEl) totalBidsEl.innerText = totBid.toLocaleString();
+  if (totalAsksEl) totalAsksEl.innerText = totAsk.toLocaleString();
+
+  let bids = data.aggBids || data.bids || [];
+  let asks = data.aggAsks || data.asks || [];
+  if (currentDepthMode === 'top5') {
+    bids = bids.slice(0, 5);
+    asks = asks.slice(0, 5);
+  } else if (currentDepthMode === 'top10') {
+    bids = bids.slice(0, 10);
+    asks = asks.slice(0, 10);
+  }
+
+  const rowCount = Math.max(bids.length, asks.length);
+  if (rowCount === 0) {
+    if (tbody) tbody.innerHTML = '<tr><td colspan="4" class="empty-depth">لا توجد أوامر نشطة حالياً</td></tr>';
+    return;
+  }
+
+  // بصمة ذكية لمنع إعادة رسم DOM لدفتر الأوامر إذا لم تتغير الأسعار أو الكميات (منع الوميض والتذبذب)
+  const depthSig = `${currentDepthMode}_${totBid}_${totAsk}_` +
+    bids.map(b => `${b.price}:${b.qty}`).join(',') + '|' +
+    asks.map(a => `${a.price}:${a.qty}`).join(',');
+  if (depthSig === lastRenderedDepthSig) {
+    return;
+  }
+  lastRenderedDepthSig = depthSig;
+
+  let maxQty = 1;
+  let maxBidQty = 0;
+  let maxAskQty = 0;
+  bids.forEach(b => {
+    const q = Number(b.qty || 0);
+    if (q > maxQty) maxQty = q;
+    if (q > maxBidQty) maxBidQty = q;
+  });
+  asks.forEach(a => {
+    const q = Number(a.qty || 0);
+    if (q > maxQty) maxQty = q;
+    if (q > maxAskQty) maxAskQty = q;
+  });
+
+  let html = '';
+  for (let i = 0; i < rowCount; i++) {
+    const b = bids[i];
+    const a = asks[i];
+
+    const isMaxBidWall = Boolean(b && rowCount > 1 && Number(b.qty) === maxBidQty && maxBidQty > 0);
+    const isMaxAskWall = Boolean(a && rowCount > 1 && Number(a.qty) === maxAskQty && maxAskQty > 0);
+
+    const bidQty = b ? Number(b.qty).toLocaleString() : '';
+    const bidPrice = b ? Number(b.price).toFixed(2) : '';
+    const bidWidth = b ? Math.round((b.qty / maxQty) * 100) : 0;
+    const bidWallBadge = isMaxBidWall ? `<span class="wall-badge wall-bid-badge" title="أكبر حائط طلب (دعم دفتر الأوامر)">🛡️</span>` : '';
+
+    const askPrice = a ? Number(a.price).toFixed(2) : '';
+    const askQty = a ? Number(a.qty).toLocaleString() : '';
+    const askWidth = a ? Math.round((a.qty / maxQty) * 100) : 0;
+    const askWallBadge = isMaxAskWall ? `<span class="wall-badge wall-ask-badge" title="أكبر حائط عرض (مقاومة دفتر الأوامر)">🧱</span>` : '';
+
+    html += `
+      <tr class="${isMaxBidWall ? 'row-max-bid-wall ' : ''}${isMaxAskWall ? 'row-max-ask-wall' : ''}">
+        <td class="${isMaxBidWall ? 'td-wall-bid' : ''}" style="position:relative;">
+          <div class="depth-bar-bid-bg ${isMaxBidWall ? 'bar-wall-bid' : ''}" style="width:${bidWidth}%;"></div>
+          <span class="depth-cell-text" style="color:${isMaxBidWall ? '#34d399' : 'var(--text-muted)'}; font-weight:${isMaxBidWall ? '800' : '600'};">${bidWallBadge}${bidQty}</span>
+        </td>
+        <td class="depth-row-td-bid ${isMaxBidWall ? 'td-wall-bid-price' : ''}"><span class="depth-cell-text">${bidPrice}</span></td>
+        <td class="depth-row-td-ask ${isMaxAskWall ? 'td-wall-ask-price' : ''}"><span class="depth-cell-text">${askPrice}</span></td>
+        <td class="${isMaxAskWall ? 'td-wall-ask' : ''}" style="position:relative;">
+          <div class="depth-bar-ask-bg ${isMaxAskWall ? 'bar-wall-ask' : ''}" style="width:${askWidth}%;"></div>
+          <span class="depth-cell-text" style="color:${isMaxAskWall ? '#f87171' : 'var(--text-muted)'}; font-weight:${isMaxAskWall ? '800' : '600'};">${askQty}${askWallBadge}</span>
+        </td>
+      </tr>
+    `;
+  }
+  if (tbody) tbody.innerHTML = html;
+}
+
+let currentTradesLimit = 100;
+let lastTradesList = [];
+let lastRenderedTradesSig = '';
+
+function switchRightPanelTab(tabName) {
+  const btnTrades = document.getElementById('tabBtnTrades');
+  const btnAuction = document.getElementById('tabBtnAuction');
+  const paneTrades = document.getElementById('paneTrades');
+  const paneAuction = document.getElementById('paneAuction');
+
+  if (tabName === 'trades') {
+    if (btnTrades) btnTrades.classList.add('active');
+    if (btnAuction) btnAuction.classList.remove('active');
+    if (paneTrades) paneTrades.classList.remove('hidden');
+    if (paneAuction) paneAuction.classList.add('hidden');
+  } else {
+    if (btnTrades) btnTrades.classList.remove('active');
+    if (btnAuction) btnAuction.classList.add('active');
+    if (paneTrades) paneTrades.classList.add('hidden');
+    if (paneAuction) paneAuction.classList.remove('hidden');
+  }
+}
+
+function setTradesDisplayLimit(limit) {
+  const isAll = (limit === 'all' || limit === 'ALL' || Number(limit) >= 99999);
+  currentTradesLimit = isAll ? 999999 : (Number(limit) || 100);
+  const targetAttr = isAll ? 'all' : String(currentTradesLimit);
+  document.querySelectorAll('.limit-buttons .btn-limit, .tape-limit-pills .btn-limit').forEach(b => {
+    b.classList.toggle('active', b.getAttribute('data-limit') === targetAttr);
+  });
+  if (lastTradesList.length) {
+    lastRenderedTradesSig = ''; // إعادة رسم فوري لتطبيق الحد الجديد
+    renderTradesTape(lastTradesList);
+  }
+}
+
+function updateLivePaceBadge(tradesInput) {
+  const badge = document.getElementById('proPaceBadge');
+  if (!badge) return;
+  const list = Array.isArray(tradesInput) && tradesInput.length ? tradesInput : lastTradesList;
+  if (!list || !list.length) {
+    badge.className = 'pro-pace-badge pace-calm';
+    badge.innerText = 'هادئ';
+    return;
+  }
+  const nowMs = Date.now();
+  let recent60s = 0;
+  let recentValue = 0;
+  for (let i = 0; i < Math.min(list.length, 40); i++) {
+    const t = list[i];
+    const tMs = Number(t.time || 0) > 1e11 ? Number(t.time) : Number(t.time || 0) * 1000;
+    if (tMs > 0 && (nowMs - tMs) <= 90000) {
+      recent60s++;
+      recentValue += Number(t.value || (Number(t.price || 0) * Number(t.qty || 0)) || 0);
+    }
+  }
+  if (recent60s >= 8 || recentValue >= 500000) {
+    badge.className = 'pro-pace-badge pace-hot';
+    badge.innerText = '🔥 تنفيذ نشط';
+  } else if (recent60s >= 3 || list.length >= 25) {
+    badge.className = 'pro-pace-badge pace-active';
+    badge.innerText = '⚡ سيولة نشطة';
+  } else {
+    badge.className = 'pro-pace-badge pace-calm';
+    badge.innerText = 'هادئ';
+  }
+}
+
+function formatTradeQty(qty) {
+  const num = Number(qty);
+  if (num >= 1000) {
+    const k = (num / 1000).toFixed(1);
+    return `${k} ألف`;
+  }
+  return num.toLocaleString();
+}
+
+function renderTradesTape(trades, streamSource = null, fallbackReason = null) {
+  const countBadge = document.getElementById('tradesBadgeCount');
+  const srcLabel = streamSource === 'YOUNIT_LIVE' ? 'Younit 0ms' : 'Halan V39';
+  // إذا كانت البيانات القادمة غير صالحة أو فارغة بينما لدينا صفقات معروضة بالفعل لنفس السهم، نحافظ عليها بثبات
+  if (!Array.isArray(trades) || trades.length === 0) {
+    if (!lastTradesList.length) {
+      if (countBadge) countBadge.innerText = `0 صفقة • ${srcLabel}`;
+      const tbody = document.getElementById('tradesGridBody');
+      if (tbody) {
+        const note = fallbackReason ? `<div style="font-size:10.5px; color:#94a3b8; margin-top:4px;">(${fallbackReason})</div>` : '<div style="font-size:10.5px; color:#94a3b8; margin-top:4px;">(تظهر الصفقات أثناء الجلسة 10:00 ص – 02:30 م عند توفر توكن حالا أو بث Younit)</div>';
+        tbody.innerHTML = `<tr><td colspan="4" class="empty-depth">لا توجد صفقات منفذة مسجلة حالياً${note}</td></tr>`;
+      }
+    }
+    return;
+  }
+
+  lastTradesList = trades;
+  if (countBadge) countBadge.innerText = `${lastTradesList.length} صفقة • ${srcLabel}`;
+
+  const tbody = document.getElementById('tradesGridBody');
+  if (!tbody) return;
+
+  const visibleTrades = lastTradesList.slice(0, currentTradesLimit);
+
+  // فحص البصمة لمنع الوميض واختفاء الصفقات في حال لم تنفذ صفقات جديدة
+  const sig = visibleTrades.map(t => `${t.orderNumber}_${t.time}_${t.price}_${t.qty}_${t.type}`).join('|');
+  if (sig === lastRenderedTradesSig) {
+    return;
+  }
+  lastRenderedTradesSig = sig;
+
+  tbody.innerHTML = visibleTrades.map(t => {
+    let timeStr = t.timeStr;
+    if (!timeStr) {
+      const d = new Date(Number(t.time));
+      timeStr = d.toLocaleTimeString('en-GB', {
+        timeZone: 'Africa/Cairo',
+        hour12: false,
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit'
+      });
+    }
+
+    const isBuy = String(t.type || '').toUpperCase() === 'BUY';
+    const execColorClass = isBuy ? 'exec-buy' : 'exec-sell';
+
+    const formattedQty = Number(t.qty || 0).toLocaleString('en-US');
+    const formattedVal = Number(t.value || (t.price * t.qty)).toLocaleString('en-US', { maximumFractionDigits: 0 });
+
+    return `
+      <tr class="${execColorClass}">
+        <td class="trade-cell-time">${timeStr}</td>
+        <td class="trade-cell-price ${execColorClass}"><strong>${Number(t.price).toFixed(2)}</strong></td>
+        <td class="trade-cell-qty">${formattedQty}</td>
+        <td class="trade-cell-val">${formattedVal}</td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function renderAuctionIEP(depthData) {
+  const iep = depthData.iep || {};
+  const priceEl = document.getElementById('iepMainPrice');
+  const diffEl = document.getElementById('iepDiff');
+  const volEl = document.getElementById('astatVol');
+  const imbEl = document.getElementById('astatImbalance');
+  const clockEl = document.getElementById('auctionClockDisplay');
+  const tagEl = document.getElementById('auctionPhaseTag');
+
+  const cairoNow = new Date(new Date().toLocaleString('en-US', { timeZone: 'Africa/Cairo' }));
+  const timeStr = `${String(cairoNow.getHours()).padStart(2,'0')}:${String(cairoNow.getMinutes()).padStart(2,'0')}:${String(cairoNow.getSeconds()).padStart(2,'0')}`;
+  if (clockEl) clockEl.innerText = timeStr;
+
+  const isMobile = window.innerWidth <= 768;
+  const currentMinutes = cairoNow.getHours() * 60 + cairoNow.getMinutes();
+  let phaseName = isMobile ? 'الجلسة العادية' : 'وضع الجلسة: الجلسة العادية';
+  if (currentMinutes >= 540 && currentMinutes < 600) { // 9:00 - 10:00
+    phaseName = isMobile ? 'مزاد الافتتاح' : 'وضع الجلسة: مزاد ما قبل الافتتاح (Pre-Open)';
+  } else if (currentMinutes >= 855 && currentMinutes <= 870) { // 14:15 - 14:30
+    phaseName = isMobile ? 'مزاد الإغلاق' : 'وضع الجلسة: مزاد الإغلاق الرسمي (Closing Auction)';
+  } else if (currentMinutes > 870 || currentMinutes < 540) {
+    phaseName = isMobile ? 'خارج الجلسة' : 'وضع الجلسة: خارج أوقات التداول';
+  }
+  if (tagEl) tagEl.innerText = phaseName;
+
+  const iepP = Number(iep.iepPrice || 0);
+  if (priceEl) {
+    priceEl.innerText = iepP > 0 ? iepP.toFixed(2) + ' ج.م' : '--';
+  }
+  if (diffEl) {
+    const cleanSym = (depthData.symbol || currentChartSymbol || '').replace(/^EGX:/i, '').trim().toUpperCase();
+    const st = allStocks.find(s => (s.symbol || '').replace(/^EGX:/i, '').toUpperCase() === cleanSym);
+    const refP = st && st.price > 0 ? Number(st.price) : 0;
+    if (iepP > 0 && refP > 0 && Math.abs(iepP - refP) >= 0.01) {
+      const pct = (((iepP - refP) / refP) * 100).toFixed(2);
+      const isUp = iepP >= refP;
+      diffEl.style.display = 'inline-block';
+      diffEl.style.color = isUp ? 'var(--green)' : 'var(--red)';
+      diffEl.innerText = `(${isUp ? '+' : ''}${pct}%)`;
+    } else {
+      diffEl.innerText = '';
+      diffEl.style.display = 'none';
+    }
+  }
+  if (volEl) {
+    volEl.innerText = Number(iep.iepVolume || 0).toLocaleString() + ' سهم';
+  }
+  if (imbEl) {
+    const imb = Number(iep.imbalance || 0);
+    if (imb > 0) {
+      imbEl.innerHTML = isMobile
+        ? `<span style="color:var(--green);">طلب +${imb.toLocaleString()}</span>`
+        : `<span style="color:var(--green);">فائض طلب: +${imb.toLocaleString()}</span>`;
+    } else if (imb < 0) {
+      imbEl.innerHTML = isMobile
+        ? `<span style="color:var(--red);">عرض ${imb.toLocaleString()}</span>`
+        : `<span style="color:var(--red);">فائض عرض: ${imb.toLocaleString()}</span>`;
+    } else {
+      imbEl.innerText = isMobile ? 'متعادل' : 'توازن تام (متعادل)';
+    }
+  }
+}
+
+function detectOrderFlowChanges(depthData, sym = '') {
+  const cleanSym = sym || (depthData && depthData.symbol) || currentChartSymbol.replace(/^EGX:/i, '').trim();
+  const rawBids = depthData.rawBids || [];
+  const rawAsks = depthData.rawAsks || [];
+  if (!rawBids.length && !rawAsks.length) return;
+
+  const currentOrders = new Map();
+  rawBids.forEach(b => { if (b.orderNumber) currentOrders.set(b.orderNumber, { price: b.price, qty: b.qty, isBid: true }); });
+  rawAsks.forEach(a => { if (a.orderNumber) currentOrders.set(a.orderNumber, { price: a.price, qty: a.qty, isBid: false }); });
+
+  if (prevOrdersSymbol === cleanSym && prevOrdersMap.size > 0) {
+    const cairoNow = new Date(new Date().toLocaleString('en-US', { timeZone: 'Africa/Cairo' }));
+    const timeStr = `${String(cairoNow.getHours()).padStart(2,'0')}:${String(cairoNow.getMinutes()).padStart(2,'0')}:${String(cairoNow.getSeconds()).padStart(2,'0')}`;
+
+    for (const [orderNum, oldOrd] of prevOrdersMap.entries()) {
+      if (!currentOrders.has(orderNum) && oldOrd.qty >= 10000) {
+        addRadarLog(timeStr, `⚠️ سحب أمر ${oldOrd.isBid ? 'شراء' : 'بيع'}: ${Number(oldOrd.qty).toLocaleString()} سهم بسعر ${oldOrd.price} ج.م`);
+      }
+    }
+
+    for (const [orderNum, newOrd] of currentOrders.entries()) {
+      if (!prevOrdersMap.has(orderNum) && newOrd.qty >= 20000) {
+        addRadarLog(timeStr, `⚡ ضخ جديد: أمر ${newOrd.isBid ? 'طلب' : 'عرض'} بقيمة ${Number(newOrd.qty).toLocaleString()} سهم بسعر ${newOrd.price} ج.م`);
+      }
+    }
+  }
+
+  prevOrdersSymbol = cleanSym;
+  prevOrdersMap = currentOrders;
+}
+
+function addRadarLog(time, msg) {
+  const container = document.getElementById('auctionRadarLogs');
+  if (!container) return;
+  const item = document.createElement('div');
+  item.className = 'radar-log-item';
+  item.innerHTML = `<span class="rlog-time">${time}</span> <span class="rlog-msg">${msg}</span>`;
+  container.insertBefore(item, container.firstChild);
+  if (container.children.length > 20) container.removeChild(container.lastChild);
+}
+
+function renderInsiderDisclosures(newsItems, sym) {
+  const container = document.getElementById('insiderEventsList');
+  if (!container) return;
+
+  if (!newsItems.length) {
+    container.innerHTML = '<div class="empty-depth">لا توجد إفصاحات داخلية حديثة مسجلة لهذا السهم</div>';
+    return;
+  }
+
+  container.innerHTML = newsItems.slice(0, 15).map(n => {
+    const d = new Date(n.date).toLocaleDateString('ar-EG');
+    return `
+      <div class="insider-item-card">
+        <div class="insider-item-title">${n.heading}</div>
+        <div class="insider-item-meta">
+          <span>${n.company || sym}</span>
+          <span>${d}</span>
+        </div>
+        ${n.content ? `<div style="font-size:10.5px; color:var(--text-muted); margin-top:2px;">${n.content.slice(0, 120)}...</div>` : ''}
+      </div>
+    `;
+  }).join('');
+}
+
+// ========================================================
+// 12. نظام التنبيهات الذكية والرنين الصوتي المدمج (Web Audio API)
+// ========================================================
+function playAlertChime() {
+  try {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext) return;
+    if (!alertAudioCtx) alertAudioCtx = new AudioContext();
+    if (alertAudioCtx.state === 'suspended') {
+      alertAudioCtx.resume();
+    }
+    const now = alertAudioCtx.currentTime;
+
+    const osc1 = alertAudioCtx.createOscillator();
+    const gain1 = alertAudioCtx.createGain();
+    osc1.type = 'sine';
+    osc1.frequency.setValueAtTime(587.33, now); // D5
+    gain1.gain.setValueAtTime(0.15, now);
+    gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+    osc1.connect(gain1);
+    gain1.connect(alertAudioCtx.destination);
+    osc1.start(now);
+    osc1.stop(now + 0.35);
+
+    const osc2 = alertAudioCtx.createOscillator();
+    const gain2 = alertAudioCtx.createGain();
+    osc2.type = 'sine';
+    osc2.frequency.setValueAtTime(880, now + 0.12); // A5
+    gain2.gain.setValueAtTime(0.18, now + 0.12);
+    gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+    osc2.connect(gain2);
+    gain2.connect(alertAudioCtx.destination);
+    osc2.start(now + 0.12);
+    osc2.stop(now + 0.6);
+  } catch (e) {
+    console.warn('Audio chime error:', e);
+  }
+}
+
+function playTestAlertSound() {
+  playAlertChime();
+}
+
+function openAlertModal(sym, curPrice) {
+  const symInput = document.getElementById('alertSymbolInput');
+  const priceInput = document.getElementById('alertPriceInput');
+  if (symInput) symInput.value = sym;
+  if (priceInput) priceInput.value = curPrice ? Number(curPrice).toFixed(2) : '';
+  document.getElementById('targetAlertModal').classList.remove('hidden');
+}
+
+function closeAlertModal() {
+  document.getElementById('targetAlertModal').classList.add('hidden');
+}
+
+function saveTargetAlert() {
+  const sym = document.getElementById('alertSymbolInput').value;
+  const cond = document.getElementById('alertCondition').value;
+  const target = parseFloat(document.getElementById('alertPriceInput').value);
+  if (!target || isNaN(target)) {
+    alert('يرجى إدخال سعر مستهدف صحيح');
+    return;
+  }
+  activeTargetAlerts.push({ id: Date.now(), symbol: sym, condition: cond, target: target, triggered: false });
+  localStorage.setItem('egx_target_alerts', JSON.stringify(activeTargetAlerts));
+  playAlertChime();
+  closeAlertModal();
+
+  // مزامنة خط التنبيه على الشارت فوراً
+  if (currentChartEngine === 'custom') {
+    const rawSymbol = currentChartSymbol.replace(/^EGX:/i, '');
+    const stockAlerts = activeTargetAlerts.filter(a => a.symbol === rawSymbol && !a.triggered);
+    CustomChartEngine.syncSymbolAlerts(stockAlerts);
+  }
+
+  alert(`✓ تم ضبط التنبيه لسهم ${sym} عند سعر ${target} ج.م`);
+}
+
+function checkTargetAlerts(sym, price) {
+  activeTargetAlerts.forEach(a => {
+    if (a.symbol === sym && !a.triggered) {
+      if ((a.condition === 'above' && price >= a.target) || (a.condition === 'below' && price <= a.target)) {
+        a.triggered = true;
+        localStorage.setItem('egx_target_alerts', JSON.stringify(activeTargetAlerts));
+        playAlertChime();
+        document.body.classList.add('flash-up');
+        setTimeout(() => document.body.classList.remove('flash-up'), 1500);
+
+        if (currentChartEngine === 'custom') {
+          CustomChartEngine.removePriceAlert(a.target);
+        }
+
+        alert(`🚨 تنبيه سعري لسهم ${sym}: وصل السعر إلى ${price.toFixed(2)} ج.م (المستهدف: ${a.target})`);
+      }
+    }
+  });
+}
+
+// ========================================================
+
+
+
+
+// ==========================================================================
+function syncActiveStockSearchInput(symbol) {
+  const input = document.getElementById('stockSearchInput');
+  if (!input) return;
+  const clean = (symbol || currentChartSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').toUpperCase();
+  const stock = allStocks.find(s => (s.symbol || '').replace(/^EGX:/i, '').toUpperCase() === clean);
+  input.value = stock && stock.nameAr ? `${clean} — ${stock.nameAr}` : clean;
+}
+
+
+// ==========================================================================
+// ربط خانة البحث المدمجة في الشريط العلوي للشارت
+// ==========================================================================
+function setupChartBarSearch() {
+  const input = document.getElementById('chartBarSearchInput');
+  const dropdown = document.getElementById('chartBarSearchDropdown');
+  if (!input || !dropdown) return;
+
+  function renderDropdown(items) {
+    if (!items.length) {
+      dropdown.innerHTML = '<div class="cbs-no-results">لا توجد نتائج</div>';
+      dropdown.classList.remove('hidden');
+      return;
+    }
+    dropdown.innerHTML = items.slice(0, 15).map(s => {
+      const clean = (s.symbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '');
+      const isUp = s.change > 0;
+      const clr = isUp ? 'var(--color-bid)' : (s.change < 0 ? 'var(--color-ask)' : 'var(--text-muted)');
+      return `
+        <div class="cbs-item" onclick="onSelectFromChartBar('${s.symbol}')">
+          <span class="cbs-sym">${clean}</span>
+          <span class="cbs-name">${s.nameAr || s.name || ''}</span>
+          <span class="cbs-price" style="color:${clr}; font-family:var(--font-mono);">${Number(s.price || 0).toFixed(2)}</span>
+        </div>
+      `;
+    }).join('');
+    dropdown.classList.remove('hidden');
+  }
+
+  input.addEventListener('focus', () => {
+    input.select();
+    renderDropdown(allStocks);
+  });
+
+  input.addEventListener('input', (e) => {
+    const q = (e.target.value || '').trim().toLowerCase();
+    if (!q) {
+      renderDropdown(allStocks);
+      return;
+    }
+    const filtered = allStocks.filter(s => {
+      const sym = (s.symbol || '').toLowerCase();
+      const name = (s.nameAr || s.name || '').toLowerCase();
+      return sym.includes(q) || name.includes(q);
+    });
+    renderDropdown(filtered);
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!input.contains(e.target) && !dropdown.contains(e.target)) {
+      dropdown.classList.add('hidden');
+    }
+  });
+}
+
+function onSelectFromChartBar(symbol) {
+  const dropdown = document.getElementById('chartBarSearchDropdown');
+  if (dropdown) dropdown.classList.add('hidden');
+  selectStockForChart(symbol);
+}
+
+// تحديث اسم السهم في خانة البحث العلوية عند تغيير السهم (مختصر للموبايل ومفصل للكمبيوتر)
+function updateChartBarInputValue(symbol) {
+  const input = document.getElementById('chartBarSearchInput');
+  if (!input) return;
+  const clean = (symbol || currentChartSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').toUpperCase();
+  const isMobile = window.innerWidth <= 768;
+  const stock = allStocks.find(s => (s.symbol || '').replace(/^EGX:/i, '').toUpperCase() === clean);
+  if (isMobile) {
+    input.value = clean;
+  } else {
+    input.value = stock && stock.nameAr ? `${clean} — ${stock.nameAr}` : clean;
+  }
+}
+
+
+// ==========================================================================
+// Phase 3: Quant Analysis Sync, VIP Chart Overlay, Stock DNA & Alpha Scanner
+// ==========================================================================
+let lastQuantAnalysis = null;
+
+async function refreshQuantAnalysis() {
+  const sym = (currentChartSymbol || 'COMI').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
+  if (!sym || isIndexSymbol(sym)) {
+    if (typeof CustomChartEngine !== 'undefined') {
+      CustomChartEngine.setQuantOverlayData(null);
+      CustomChartEngine.setTradeSetupOverlay(null);
+    }
+    return;
+  }
+  if (isFetchingQuant) return;
+  isFetchingQuant = true;
+  const reqSeq = symbolSwitchSeq;
+  try {
+    const res = await fetchWithTimeout(`/api/ai/quant-analysis?symbol=${encodeURIComponent(sym)}`, { signal: getSymbolSignal() }, 7000).then(r => r.json()).catch(() => null);
+    if (!res || !res.success || !res.analysis) return;
+
+    const activeClean = (currentChartSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
+    if (sym !== activeClean || reqSeq !== symbolSwitchSeq) return;
+
+    const a = res.analysis;
+    lastQuantAnalysis = a;
+
+    if (typeof CustomChartEngine !== 'undefined') {
+      CustomChartEngine.setQuantOverlayData(a);
+      CustomChartEngine.setTradeSetupOverlay(a.tradeSetup || null);
+    }
+
+    const gradeBadge = document.getElementById('aiGradeBadge');
+    if (gradeBadge) {
+      gradeBadge.innerText = `Grade ${a.grade} (${a.score}/100)`;
+      gradeBadge.style.color = a.score >= 75 ? 'var(--green)' : (a.score <= 38 ? 'var(--red)' : 'var(--gold)');
+    }
+
+    const signalTextEl = document.getElementById('aiSignalText');
+    if (signalTextEl) {
+      const ts = a.tradeSetup;
+      const actSig = res.activeSignal || a.activeSignal || null;
+      const lcState = actSig ? (actSig.lifecycleStatus || 'Active') : (ts ? (ts.lifecycleStatus || 'Active') : null);
+      const stateLabels = {
+        Active: '🟢 توصية نشطة (Active)',
+        TP1: '✅ تحقق الهدف الأول (TP1 — الوقف عند الدخول)',
+        TP2: '🏆 تحقق الهدف الثاني (TP2)',
+        SL: '🛑 وقف الخسارة (SL)',
+        Closed: '🏁 مغلقة (Closed)'
+      };
+      const stateBadgeHtml = lcState
+        ? `<span class="ai-lifecycle-badge lc-${String(lcState).toLowerCase()}">${stateLabels[lcState] || lcState}</span> `
+        : '';
+      const horizonHtml = ts
+        ? `<span class="ai-horizon-badge ${ts.isT0 ? 'is-t0' : 'is-swing'}">${ts.horizonBadge || (ts.isT0 ? '⚡ مضاربة لحظية T+0 + قصير الأجل' : '📈 قصير الأجل (' + (ts.settlement || 'T+2') + ')')}</span> `
+        : '';
+      const stopVal = (actSig && actSig.trailingSl) ? actSig.trailingSl : (ts ? ts.sl : '--');
+      const setupTxt = ts
+        ? ` | 🎯 دخول <b>${ts.entry}</b> • ${ts.tp1Label || 'هدف 1'}: <b>${ts.tp1}</b> (+${ts.netTp1Pct}% صافي) • ${ts.tp2Label || 'هدف 2'}: <b>${ts.tp2}</b> • وقف <b>${stopVal}</b>`
+        : '';
+      const reasonsArr = (a.reasons && a.reasons.length) ? a.reasons : (actSig && actSig.reasons ? actSig.reasons : []);
+      const tagColor = (a.signalAction === 'BUY' || actSig) ? '#10b981' : (a.signalAction === 'AVOID' ? '#ef4444' : '#38bdf8');
+      signalTextEl.innerHTML = `${stateBadgeHtml}<span class="ai-signal-tag" style="background:${tagColor}20; color:${tagColor}; border-color:${tagColor}50;">${a.verdict} (${a.score}%)</span> ${horizonHtml}<span class="ai-signal-body">${reasonsArr.slice(0, 3).join(' • ')}${setupTxt}</span>`;
+    }
+
+    const flowEl = document.getElementById('tapeFlowStatus');
+    if (flowEl) {
+      const fillPct = a.orderFlow ? a.orderFlow.fillRatePct : 0;
+      const spoofPct = a.orderFlow ? a.orderFlow.spoofIndexPct : 0;
+      flowEl.innerHTML = `تنفيذ: <b>${fillPct}%</b> | سحب: <b>${spoofPct}%</b> | RVOL: <b>${a.rvol || 1}x</b>`;
+    }
+  } catch (e) {
+  } finally {
+    isFetchingQuant = false;
+  }
+}
+
+function toggleChartTradeSetup() {
+  if (typeof CustomChartEngine === 'undefined') return;
+  const visible = CustomChartEngine.toggleTradeSetupOverlay();
+  const btn = document.getElementById('btnToggleTradeOverlay');
+  if (btn) btn.style.opacity = visible ? '1' : '0.5';
+}
+
+async function openStockDnaModal() {
+  const modal = document.getElementById('stockDnaModal');
+  const body = document.getElementById('stockDnaBody');
+  const title = document.getElementById('dnaModalTitle');
+  const sym = (currentChartSymbol || 'COMI').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
+  if (!modal || !body) return;
+  if (title) title.innerText = `🧬 بطاقة بصمة السهم — ${sym}`;
+  modal.classList.remove('hidden');
+  body.innerHTML = 'جاري تحليل السجل التاريخي وبصمة الميكر...';
+
+  try {
+    const res = await fetch(`/api/ai/stock-dna?symbol=${encodeURIComponent(sym)}`).then(r => r.json());
+    const p = res.profile;
+    if (!p) {
+      body.innerHTML = '<div style="color:var(--text-muted); text-align:center; padding:20px;">لا تتوفر بيانات تاريخية كافية لهذا السهم بعد.</div>';
+      return;
+    }
+    const windowsHtml = (p.topTimeWindows || []).map(w =>
+      `<span class="ai-dock-btn" style="cursor:default;">⏰ ${w.window} (صعود ${w.bullishPct}% | متوسط +${w.avgMovePct}%)</span>`
+    ).join(' ');
+
+    body.innerHTML = `
+      <div class="dna-grid">
+        <div class="dna-stat-card"><div class="dna-stat-lbl">جلسات محللة</div><div class="dna-stat-val">${p.sessionsAnalyzed || 0}</div></div>
+        <div class="dna-stat-card"><div class="dna-stat-lbl">متوسط المدى ATR%</div><div class="dna-stat-val">${p.dailyAtrPct || 0}%</div></div>
+        <div class="dna-stat-card"><div class="dna-stat-lbl">النفضة الصباحية</div><div class="dna-stat-val">${p.morningShakeoutRatePct || 0}%</div></div>
+        <div class="dna-stat-card"><div class="dna-stat-lbl">اندفاع قبل الإغلاق</div><div class="dna-stat-val">${p.preCloseSurgeRatePct || 0}%</div></div>
+      </div>
+      <div style="margin-bottom:12px;">
+        <div style="font-size:12px; font-weight:700; margin-bottom:6px; color:var(--gold);">⏰ أشهر نوافذ اندفاع الميكر:</div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">${windowsHtml || 'قيد التجميع...'}</div>
+      </div>
+      <div style="font-size:12px; color:var(--text-muted);">
+        متوسط حجم الجلسة (20 يوم): <b>${Number(p.avgSessionVolume || 0).toLocaleString()}</b> سهم | سجل حركة الأوامر المؤرشف: <b>${(p.orderFlowHistory || []).length}</b> جلسات
+      </div>
+    `;
+  } catch (e) {
+    body.innerHTML = '<div style="color:var(--red);">تعذر تحميل البصمة.</div>';
+  }
+}
+
+function closeStockDnaModal() {
+  const modal = document.getElementById('stockDnaModal');
+  if (modal) modal.classList.add('hidden');
+}
+
+async function openAlphaScannerModal() {
+  const modal = document.getElementById('alphaScannerModal');
+  if (modal) modal.classList.remove('hidden');
+  await refreshAlphaScanner();
+}
+
+function closeAlphaScannerModal() {
+  const modal = document.getElementById('alphaScannerModal');
+  if (modal) modal.classList.add('hidden');
+}
+
+async function refreshAlphaScanner() {
+  const body = document.getElementById('alphaScannerBody');
+  if (!body) return;
+  body.innerHTML = 'جاري مسح الأسهم النشطة...';
+  try {
+    const res = await fetchWithTimeout('/api/ai/alpha-scanner', {}, 7000).then(r => r.json()).catch(() => fetchWithTimeout('/api/ai/alpha-scanner', {}, 7000).then(r => r.json()));
+    const ops = res.opportunities || [];
+    if (!ops.length) {
+      body.innerHTML = '<div style="color:var(--text-muted); text-align:center; padding:20px;">لا توجد أسهم مرصودة في الجلسة حالياً — افتح أسهماً أو انتظر نبضة الجلسة.</div>';
+      return;
+    }
+    body.innerHTML = ops.map(o => {
+      const clr = o.score >= 75 ? 'var(--green)' : (o.score <= 38 ? 'var(--red)' : 'var(--gold)');
+      const ts = o.tradeSetup;
+      const hTag = ts ? `<span class="ai-horizon-badge ${ts.isT0 ? 'is-t0' : 'is-swing'}" style="font-size:10.5px; padding:1px 6px; margin-right:6px;">${ts.horizonShort || (ts.isT0 ? '⚡ T+0 + قصير الأجل' : '📈 قصير الأجل ' + (ts.settlement || 'T+2'))}</span>` : '';
+      const setupTxt = ts ? `دخول ${ts.entry} → هدف T+0: ${ts.tp1} (+${ts.netTp1Pct}%) | هدف قصير الأجل: ${ts.tp2}` : o.verdict;
+      return `
+        <div class="alpha-row" onclick="closeAlphaScannerModal(); selectStockForChart('${o.symbol}')">
+          <div>
+            <strong style="color:var(--accent); font-size:14px;">${o.symbol}</strong>
+            ${hTag}
+            <span style="font-size:12px; color:var(--text-muted); margin-right:8px;">${setupTxt}</span>
+          </div>
+          <div style="text-align:left;">
+            <span style="color:${clr}; font-weight:800; font-size:13px;">Grade ${o.grade} (${o.score}/100)</span>
+          </div>
+        </div>
+      `;
+    }).join('');
+  } catch (e) {
+    body.innerHTML = '<div style="color:var(--red);">تعذر المسح حالياً.</div>';
+  }
+}
+
+window.openStockDnaModal = openStockDnaModal;
+window.closeStockDnaModal = closeStockDnaModal;
+window.openAlphaScannerModal = openAlphaScannerModal;
+window.closeAlphaScannerModal = closeAlphaScannerModal;
+window.refreshAlphaScanner = refreshAlphaScanner;
+window.toggleChartTradeSetup = toggleChartTradeSetup;
+
+
+// ==========================================================================
+// Phase 4: AI Copilot Chat, Verified Track Record & Halan Token Update
+// ==========================================================================
+function openAiCopilotModal() {
+  const modal = document.getElementById('aiCopilotModal');
+  const title = document.getElementById('copilotTitle');
+  const sym = (currentChartSymbol || 'COMI').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
+  if (title) title.innerText = `🤖 المحلل الذكي المدمج — ${sym}`;
+  if (modal) modal.classList.remove('hidden');
+}
+
+function closeAiCopilotModal() {
+  const modal = document.getElementById('aiCopilotModal');
+  if (modal) modal.classList.add('hidden');
+}
+
+function askCopilotPreset(q) {
+  const inp = document.getElementById('copilotInput');
+  if (inp) inp.value = q;
+  sendCopilotMessage();
+}
+
+function formatCopilotMarkdown(rawText) {
+  const safe = String(rawText || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  return safe
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/`([^`]+)`/g, '<code style="background:rgba(56,189,248,0.14); color:#38bdf8; padding:1px 5px; border-radius:4px;">$1</code>')
+    .replace(/\n/g, '<br>');
+}
+
+async function sendCopilotMessage() {
+  const inp = document.getElementById('copilotInput');
+  const log = document.getElementById('copilotChatLog');
+  if (!inp || !log) return;
+  const msg = (inp.value || '').trim();
+  if (!msg) return;
+
+  const sym = (currentChartSymbol || 'COMI').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
+  inp.value = '';
+
+  const uDiv = document.createElement('div');
+  uDiv.className = 'copilot-msg user';
+  uDiv.textContent = msg;
+  log.appendChild(uDiv);
+
+  const bDiv = document.createElement('div');
+  bDiv.className = 'copilot-msg bot';
+  bDiv.textContent = 'جاري تحليل الشموع اللحظية ودفتر الأوامر والصفقات وبصمة السهم...';
+  log.appendChild(bDiv);
+  log.scrollTop = log.scrollHeight;
+
+  try {
+    const savedGemKey = localStorage.getItem('egx_gemini_api_key') || '';
+    const res = await fetch('/api/ai/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ symbol: sym, message: msg, mode: 'pro', geminiApiKey: savedGemKey })
+    }).then(r => r.json());
+    if (res && res.success) {
+      const modelTag = res.geminiConnected
+        ? `<span style="color:#10b981; font-weight:800; font-size:11px;">● متصـل بـ ${res.model}</span>`
+        : `<span style="color:#fbbf24; font-weight:800; font-size:11px;">⚡ ${res.model}</span>`;
+      bDiv.innerHTML = `<div style="margin-bottom:6px;">${modelTag}</div><div>${formatCopilotMarkdown(res.answer || '')}</div>`;
+    } else {
+      bDiv.textContent = 'تعذر الحصول على رد: ' + (res?.error || 'خطأ غير معروف');
+    }
+  } catch (e) {
+    bDiv.textContent = 'تعذر الاتصال بالخادم.';
+  }
+  log.scrollTop = log.scrollHeight;
+}
+
+async function openTrackRecordModal() {
+  const modal = document.getElementById('trackRecordModal');
+  const body = document.getElementById('trackRecordBody');
+  if (!modal || !body) return;
+  modal.classList.remove('hidden');
+  body.innerHTML = 'جاري تحميل سجل التوصيات النشطة والتاريخية...';
+
+  try {
+    const res = await fetchWithTimeout('/api/ai/track-record', {}, 7000).then(r => r.json()).catch(() => fetchWithTimeout('/api/ai/track-record', {}, 7000).then(r => r.json()));
+    const stateColors = {
+      Active: '#38bdf8',
+      TP1: '#10b981',
+      TP2: '#22c55e',
+      SL: '#ef4444',
+      Closed: '#fbbf24'
+    };
+    const stateNames = {
+      Active: '🟢 نشطة (Active)',
+      TP1: '✅ هدف أول (TP1)',
+      TP2: '🏆 هدف ثانٍ (TP2)',
+      SL: '🛑 وقف خسارة (SL)',
+      Closed: '🏁 مغلقة (Closed)'
+    };
+
+    const renderSigRow = (s) => {
+      const lc = s.lifecycleStatus || (s.status === 'TP1_HIT' ? 'TP1' : (s.status === 'SL_HIT' ? 'SL' : 'Active'));
+      const clr = stateColors[lc] || 'var(--gold)';
+      const stLabel = stateNames[lc] || lc;
+      const hBadge = s.horizonShort || (s.settlement === 'T0' ? '⚡ T+0 لحظي' : `📈 قصير الأجل (${s.settlement || 'T+2'})`);
+      const reasonsTxt = Array.isArray(s.reasons) && s.reasons.length ? `<div style="font-size:10.5px; color:#94a3b8; margin-top:3px;">📋 الأسباب: ${s.reasons.slice(0, 3).join(' • ')}</div>` : '';
+      return `<div class="alpha-row" onclick="closeTrackRecordModal(); selectStockForChart('${s.symbol}')" style="cursor:pointer;">
+        <div>
+          <strong>${s.symbol}</strong>
+          <span class="ai-horizon-badge" style="font-size:10px; padding:1px 6px;">${hBadge}</span>
+          <span style="font-size:11px; color:var(--text-muted);">(${s.grade}) دخول <b>${s.entry}</b> → TP1: <b>${s.tp1}</b> | TP2: <b>${s.tp2 || '--'}</b> | وقف: <b>${s.trailingSl || s.sl}</b></span>
+          ${reasonsTxt}
+        </div>
+        <div style="color:${clr}; font-weight:800; font-size:12px; white-space:nowrap;">
+          ${stLabel} ${s.pnlPct ? `(${s.pnlPct > 0 ? '+' : ''}${s.pnlPct}%)` : ''}
+        </div>
+      </div>`;
+    };
+
+    const allSigs = res.signals || [];
+    const activeRows = allSigs.filter(s => (s.lifecycleStatus === 'Active' || s.lifecycleStatus === 'TP1' || s.status === 'OPEN' || s.status === 'TRAILING_BE')).map(renderSigRow).join('');
+    const historyRows = allSigs.filter(s => !(s.lifecycleStatus === 'Active' || s.lifecycleStatus === 'TP1' || s.status === 'OPEN' || s.status === 'TRAILING_BE')).slice(0, 25).map(renderSigRow).join('');
+
+    body.innerHTML = `
+      <div class="dna-grid">
+        <div class="dna-stat-card"><div class="dna-stat-lbl">التوصيات النشطة</div><div class="dna-stat-val" style="color:#38bdf8;">${res.activeCount || 0}</div></div>
+        <div class="dna-stat-card"><div class="dna-stat-lbl">إجمالي التوصيات</div><div class="dna-stat-val">${res.totalSignals || 0}</div></div>
+        <div class="dna-stat-card"><div class="dna-stat-lbl">نسبة النجاح Win Rate</div><div class="dna-stat-val" style="color:#10b981;">${res.winRatePct || 0}%</div></div>
+        <div class="dna-stat-card"><div class="dna-stat-lbl">معامل الربح Profit Factor</div><div class="dna-stat-val" style="color:#fbbf24;">${res.profitFactor || 0}</div></div>
+      </div>
+      <div style="margin-bottom:12px;">
+        <div style="font-size:12px; font-weight:800; color:#38bdf8; margin-bottom:6px;">🟢 التوصيات النشطة حالياً (ثابتة على الشارت حتى تحقق الهدف أو الوقف):</div>
+        ${activeRows || '<div style="color:var(--text-muted); font-size:11.5px; padding:10px; background:rgba(255,255,255,0.02); border-radius:8px;">لا توجد توصيات نشطة مفتوحة حالياً.</div>'}
+      </div>
+      <div>
+        <div style="font-size:12px; font-weight:800; color:#fbbf24; margin-bottom:6px;">📜 السجل التاريخي للتوصيات المكتملة:</div>
+        ${historyRows || '<div style="color:var(--text-muted); font-size:11.5px; padding:10px; background:rgba(255,255,255,0.02); border-radius:8px;">لم تُغلق توصيات في السجل التاريخي بعد.</div>'}
+      </div>
+    `;
+  } catch (e) {
+    body.innerHTML = '<div style="color:var(--red);">تعذر تحميل سجل الأداء.</div>';
+  }
+}
+
+function closeTrackRecordModal() {
+  const modal = document.getElementById('trackRecordModal');
+  if (modal) modal.classList.add('hidden');
+}
+
+function openHalanTokenModal() {
+  const modal = document.getElementById('halanTokenModal');
+  if (modal) modal.classList.remove('hidden');
+}
+
+function closeHalanTokenModal() {
+  const modal = document.getElementById('halanTokenModal');
+  if (modal) modal.classList.add('hidden');
+}
+
+async function submitHalanTokenUpdate() {
+  const inp = document.getElementById('halanTokenInput');
+  const msg = document.getElementById('halanTokenMsg');
+  const tok = (inp?.value || '').trim();
+  const auth = localStorage.getItem('egx_auth_token') || '';
+  if (!tok) {
+    if (msg) msg.innerHTML = '<span style="color:var(--red);">يرجى لصق التوكن أولاً</span>';
+    return;
+  }
+  try {
+    const res = await fetch('/api/ai/update-halan-token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${auth}` },
+      body: JSON.stringify({ accessToken: tok })
+    }).then(r => r.json());
+    if (res.success) {
+      if (msg) msg.innerHTML = '<span style="color:var(--green);">✓ تم تفعيل التوكن بنجاح!</span>';
+      if (inp) inp.value = '';
+    } else {
+      if (msg) msg.innerHTML = `<span style="color:var(--red);">${res.error || 'فشل التحديث'}</span>`;
+    }
+  } catch (e) {
+    if (msg) msg.innerHTML = '<span style="color:var(--red);">خطأ في الاتصال بالخادم</span>';
+  }
+}
+
+window.openAiCopilotModal = openAiCopilotModal;
+window.closeAiCopilotModal = closeAiCopilotModal;
+window.askCopilotPreset = askCopilotPreset;
+window.sendCopilotMessage = sendCopilotMessage;
+window.openTrackRecordModal = openTrackRecordModal;
+window.closeTrackRecordModal = closeTrackRecordModal;
+window.openHalanTokenModal = openHalanTokenModal;
+window.closeHalanTokenModal = closeHalanTokenModal;
+window.submitHalanTokenUpdate = submitHalanTokenUpdate;
+
+
+// ==========================================================================
+// Phase 5: Hybrid Younit Live Stream Badge, Credentials Modal & Proactive Expiry Alerts
+// ==========================================================================
+let lastYounitStatus = null;
+let dismissedYounitAlertKey = '';
+
+function updateLiveStreamUI(status, fallbackReason = null) {
+  if (!status) return;
+  lastYounitStatus = status;
+  const badge = document.getElementById('liveStreamBadge');
+  if (badge) {
+    const isYounit = status.activeStream === 'YOUNIT_LIVE';
+    badge.classList.toggle('is-younit', isYounit);
+    badge.classList.toggle('is-fallback', !isYounit);
+    const txtEl = badge.querySelector('.lsb-text');
+    if (txtEl) {
+      txtEl.textContent = isYounit ? 'Younit Live (0ms)' : 'Halan V39 (Fallback)';
+    }
+    badge.title = isYounit
+      ? 'متصل ببث هيرميس المباشر Younit Live (0ms)'
+      : ('خط احتياطي تلقائي Halan V39: ' + (fallbackReason || status.lastError || 'في انتظار تفعيل Younit'));
+  }
+
+  const banner = document.getElementById('younitExpiryBanner');
+  const bannerText = document.getElementById('younitExpiryText');
+  const alert = status.alert;
+  if (banner && bannerText && alert && (alert.level === 'WARNING' || alert.level === 'EXPIRED' || alert.level === 'ERROR')) {
+    const alertKey = alert.level + '_' + (status.expiresAtMs || '');
+    if (dismissedYounitAlertKey !== alertKey) {
+      bannerText.textContent = alert.message;
+      banner.classList.remove('hidden');
+      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        const sentKey = 'egx_younit_web_notif_' + alertKey;
+        if (!sessionStorage.getItem(sentKey)) {
+          sessionStorage.setItem(sentKey, '1');
+          try { new Notification('EGX PRO — تنبيه Younit API', { body: alert.message }); } catch (e) {}
+        }
+      }
+    }
+  } else if (banner && (!alert || alert.level === 'OK')) {
+    banner.classList.add('hidden');
+  }
+}
+
+function dismissYounitBanner() {
+  const banner = document.getElementById('younitExpiryBanner');
+  if (banner) banner.classList.add('hidden');
+  if (lastYounitStatus && lastYounitStatus.alert) {
+    dismissedYounitAlertKey = lastYounitStatus.alert.level + '_' + (lastYounitStatus.expiresAtMs || '');
+  }
+}
+
+async function openYounitModal() {
+  const modal = document.getElementById('younitTokenModal');
+  const box = document.getElementById('younitStatusBox');
+  if (!modal) return;
+  modal.classList.remove('hidden');
+  if (box) box.innerHTML = '<span style="color:#38bdf8;">⏳ جاري فحص حالة اتصال Younit & Halan V39...</span>';
+  try {
+    const res = await fetchWithTimeout('/api/younit/status', {}, 10000);
+    if (!res || !res.ok) throw new Error(res ? `HTTP ${res.status}` : 'No response');
+    const st = await res.json();
+    updateLiveStreamUI(st);
+    const isYounit = st.activeStream === 'YOUNIT_LIVE';
+    const expStr = st.expiresAtMs ? new Date(st.expiresAtMs).toLocaleString('ar-EG', { timeZone: 'Africa/Cairo' }) : 'غير محدد';
+    if (box) {
+      box.innerHTML = `
+        <div><strong>المصدر النشط الآن:</strong> <span style="color:${isYounit ? '#34d399' : '#fbbf24'}; font-weight:800;">${isYounit ? '🟢 Younit Live (0ms)' : '🟡 Halan V39 (تحويل تلقائي آمن)'}</span></div>
+        <div><strong>حالة البث اللحظي (Lightstreamer):</strong> ${st.lsStatus || '--'}</div>
+        <div><strong>صلاحية التوكن:</strong> ${st.tokenValid ? ('✅ ساري (ينتهي: ' + expStr + ')') : '⚠️ غير مفعّل / منتهي'}</div>
+        ${st.lastError ? `<div style="color:#f87171;"><strong>السبب:</strong> ${st.lastError}</div>` : ''}
+      `;
+    }
+  } catch (e) {
+    if (box) {
+      box.innerHTML = `
+        <div style="color:#f87171; margin-bottom:6px;">⚠️ تعذر جلب الحالة (قد يكون السيرفر في وضع الاستيقاظ المؤقت أو انتهت المهلة).</div>
+        <button type="button" onclick="openYounitModal()" style="background:rgba(56,189,248,0.2); border:1px solid rgba(56,189,248,0.4); color:#38bdf8; padding:4px 12px; border-radius:5px; font-size:12px; font-weight:700; cursor:pointer;">🔄 إعادة المحاولة الآن</button>
+      `;
+    }
+  }
+}
+
+function closeYounitModal() {
+  const modal = document.getElementById('younitTokenModal');
+  if (modal) modal.classList.add('hidden');
+}
+
+async function submitYounitCredentials() {
+  const tradingId = (document.getElementById('younitTradingIdInput')?.value || '').trim();
+  const apiKey = (document.getElementById('younitApiKeyInput')?.value || '').trim();
+  const accessToken = (document.getElementById('younitAccessTokenInput')?.value || '').trim();
+  const msgEl = document.getElementById('younitSaveMsg');
+  const auth = localStorage.getItem('egx_auth_token') || '';
+
+  if (!tradingId && !apiKey && !accessToken) {
+    if (msgEl) msgEl.innerHTML = '<span style="color:var(--red);">يرجى إدخال Trading ID و API Key أو Access Token</span>';
+    return;
+  }
+  if (msgEl) msgEl.innerHTML = '<span style="color:#38bdf8;">جاري الحفظ وإعادة المصادقة مع خادم هيرميس...</span>';
+  try {
+    const res = await fetchWithTimeout('/api/younit/update-credentials', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${auth}` },
+      body: JSON.stringify({ tradingId, apiKey, accessToken })
+    }, 10000).then(r => r.json());
+    if (res && res.success) {
+      if (msgEl) msgEl.innerHTML = `<span style="color:var(--green);">✓ ${res.message}</span>`;
+      if (res.younitStatus) updateLiveStreamUI(res.younitStatus);
+      setTimeout(() => openYounitModal(), 600);
+    } else {
+      if (msgEl) msgEl.innerHTML = `<span style="color:var(--red);">${res?.error || 'فشل الحفظ'}</span>`;
+    }
+  } catch (e) {
+    if (msgEl) msgEl.innerHTML = '<span style="color:var(--red);">خطأ في الاتصال بالخادم</span>';
+  }
+}
+
+window.openYounitModal = openYounitModal;
+window.closeYounitModal = closeYounitModal;
+window.submitYounitCredentials = submitYounitCredentials;
+window.dismissYounitBanner = dismissYounitBanner;
+window.updateLiveStreamUI = updateLiveStreamUI;

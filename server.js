@@ -1,0 +1,4407 @@
+const http = require('http');
+const https = require('https');
+const fs = require('fs');
+const path = require('path');
+const { URL } = require('url');
+const { exec } = require('child_process');
+const { runQuantAnalysis } = require('./engine/quant');
+const { generateAutoSignalSummary, answerCopilotQuestion, TrackRecordStore, resolveGeminiApiKey, setRuntimeGeminiKey } = require('./engine/aiAnalyst');
+const { TelegramBot, NotificationLedger } = require('./engine/telegram');
+const { YounitEngine } = require('./engine/younit');
+
+// ربط إشعارات دورة حياة التوصية (TP1 / TP2 / SL / Closed) تلقائياً مع تيليجرام بنظام منع التكرار Idempotency
+TrackRecordStore.onLifecycleChange = (sig, eventType, price) => {
+  if (TelegramBot.isConfigured()) {
+    TelegramBot.sendLifecycleAlert(sig, eventType, price).catch(() => {});
+  }
+  if (GitHubSync.isConfigured()) {
+    GitHubSync.writeJson('data/track_record.json', TrackRecordStore.exportAll(), `chore: signal ${sig.symbol} -> ${eventType}`).catch(() => {});
+  }
+};
+const { StockDnaStore } = require('./engine/stockDna');
+const {
+  getCairoNow,
+  isEgxAwakeWindow,
+  SessionRamStore,
+  OrderFlowAnalyzer,
+  GitHubSync,
+  sendJsonResponse,
+  SelfPingManager
+} = require('./engine/infra');
+
+const PORT = process.env.PORT || 3000;
+const PUBLIC_DIR = path.join(__dirname, 'public');
+
+// تفعيل Connection Pooling (HTTP/HTTPS Keep-Alive) لإلغاء زمن مصافحة SSL المتكررة مع خوادم البيانات
+if (https.globalAgent) {
+  https.globalAgent.keepAlive = true;
+  https.globalAgent.maxSockets = 32;
+  https.globalAgent.maxFreeSockets = 12;
+  https.globalAgent.keepAliveMsecs = 30000;
+}
+if (http.globalAgent) {
+  http.globalAgent.keepAlive = true;
+  http.globalAgent.maxSockets = 32;
+}
+
+// حارس استقرار السيرفر على Render: منع انهيار السيرفر (Uncaught Exception / Rejection) وإحصاء الأخطاء
+const SERVER_STABILITY_METRICS = {
+  startedAt: Date.now(),
+  totalRequests: 0,
+  activeRequests: 0,
+  unhandledErrorsCaught: 0,
+  lastErrorMsg: null,
+  memoryPrunesCount: 0,
+  candleCacheHits: 0,
+  candleCacheMisses: 0,
+  sharedQuoteHits: 0
+};
+
+process.on("uncaughtException", (err) => {
+  SERVER_STABILITY_METRICS.unhandledErrorsCaught += 1;
+  SERVER_STABILITY_METRICS.lastErrorMsg = err ? err.message : "uncaughtException";
+  console.error("[StabilityGuard] Uncaught exception intercepted (Server kept alive):", err ? err.message : err);
+});
+
+process.on("unhandledRejection", (reason) => {
+  SERVER_STABILITY_METRICS.unhandledErrorsCaught += 1;
+  SERVER_STABILITY_METRICS.lastErrorMsg = reason ? (reason.message || String(reason)) : "unhandledRejection";
+  console.error("[StabilityGuard] Unhandled rejection intercepted (Server kept alive):", SERVER_STABILITY_METRICS.lastErrorMsg);
+});
+const PIN_ATTEMPTS_MAP = new Map();
+function checkPinRateLimit(ip) {
+  const now = Date.now();
+  const rec = PIN_ATTEMPTS_MAP.get(ip) || { count: 0, resetAt: now + 5 * 60 * 1000 };
+  if (now > rec.resetAt) {
+    rec.count = 0;
+    rec.resetAt = now + 5 * 60 * 1000;
+  }
+  return { blocked: rec.count >= 8, remainingSec: Math.max(1, Math.ceil((rec.resetAt - now) / 1000)), rec };
+}
+function recordPinFailure(ip) {
+  const st = checkPinRateLimit(ip);
+  st.rec.count += 1;
+  PIN_ATTEMPTS_MAP.set(ip, st.rec);
+}
+function clearPinFailures(ip) {
+  PIN_ATTEMPTS_MAP.delete(ip);
+}
+
+// ==========================================
+// 1. التصنيف الرسمي للقطاعات بالبورصة المصرية (17 قطاع رسمي)
+// ==========================================
+const OFFICIAL_SECTORS = [
+  'بنوك',
+  'خدمات مالية غير مصرفية',
+  'عقارات',
+  'موارد أساسية',
+  'اتصالات وإعلام وتكنولوجيا المعلومات',
+  'أغذية ومشروبات وتبغ',
+  'رعاية صحية وأدوية',
+  'مقاولات وإنشاءات هندسية',
+  'مواد البناء',
+  'خدمات ومنتجات صناعية وسيارات',
+  'خدمات النقل والشحن',
+  'سياحة وترفيه',
+  'منسوجات وسلع معمرة',
+  'طاقة وخدمات مساندة',
+  'تجارة وموزعون',
+  'خدمات تعليمية',
+  'ورق ومواد تعبئة وتغليف'
+];
+
+// تصنيف تفصيلي دقيق لكل سهم لتصحيح أخطاء TradingView (مثل فصل البنوك عن المالية غير المصرفية)
+const STOCK_SECTOR_MAP = {
+  // بنوك (Banks - يخضع لرقابة البنك المركزي)
+  'COMI': 'بنوك', 'ADIB': 'بنوك', 'QNBE': 'بنوك', 'FAIT': 'بنوك', 'FAITA': 'بنوك',
+  'HDBK': 'بنوك', 'CIEB': 'بنوك', 'SAUD': 'بنوك', 'EGBE': 'بنوك', 'EXPA': 'بنوك',
+  'CANA': 'بنوك', 'UBEE': 'بنوك', 'SAIB': 'بنوك', 'NBKE': 'بنوك',
+
+  // خدمات مالية غير مصرفية (Non-Banking Financial - رقابة الرقابة المالية)
+  'HRHO': 'خدمات مالية غير مصرفية', 'BTFH': 'خدمات مالية غير مصرفية', 'CICH': 'خدمات مالية غير مصرفية',
+  'BINV': 'خدمات مالية غير مصرفية', 'OFH': 'خدمات مالية غير مصرفية', 'ACTF': 'خدمات مالية غير مصرفية',
+  'ATLC': 'خدمات مالية غير مصرفية', 'AIH': 'خدمات مالية غير مصرفية', 'AIHC': 'خدمات مالية غير مصرفية',
+  'AMIA': 'خدمات مالية غير مصرفية', 'ASPI': 'خدمات مالية غير مصرفية', 'EBSC': 'خدمات مالية غير مصرفية',
+  'EASB': 'خدمات مالية غير مصرفية', 'EOSB': 'خدمات مالية غير مصرفية', 'ODIN': 'خدمات مالية غير مصرفية',
+  'CCAP': 'خدمات مالية غير مصرفية', 'VALU': 'خدمات مالية غير مصرفية', 'AIFI': 'خدمات مالية غير مصرفية',
+  'BONY': 'خدمات مالية غير مصرفية', 'IDRE': 'خدمات مالية غير مصرفية', 'ELWA': 'خدمات مالية غير مصرفية',
+  'CSAG': 'خدمات مالية غير مصرفية', 'CNFN': 'خدمات مالية غير مصرفية', 'GPIM': 'خدمات مالية غير مصرفية',
+  'TWSA': 'خدمات مالية غير مصرفية', 'PRMH': 'خدمات مالية غير مصرفية', 'VLMRA': 'خدمات مالية غير مصرفية',
+  'VLMR': 'خدمات مالية غير مصرفية', 'GRCA': 'خدمات مالية غير مصرفية', 'AFDI': 'خدمات مالية غير مصرفية',
+  'AMPI': 'خدمات مالية غير مصرفية', 'FIRE': 'خدمات مالية غير مصرفية', 'SEIGA': 'خدمات مالية غير مصرفية',
+  'GROV': 'خدمات مالية غير مصرفية', 'DEIN': 'خدمات مالية غير مصرفية', 'MLIC': 'خدمات مالية غير مصرفية',
+  'ICLE': 'خدمات مالية غير مصرفية', 'OCAP': 'خدمات مالية غير مصرفية', 'NAMI': 'خدمات مالية غير مصرفية',
+  'HDST': 'خدمات مالية غير مصرفية', 'AIDC': 'خدمات مالية غير مصرفية',
+
+  // عقارات (Real Estate & Development)
+  'TMGH': 'عقارات', 'PHDC': 'عقارات', 'EMFD': 'عقارات', 'HELI': 'عقارات',
+  'MNHD': 'عقارات', 'OCDI': 'عقارات', 'AMER': 'عقارات', 'ELKA': 'عقارات',
+  'MASR': 'عقارات', 'UNIT': 'عقارات', 'AREH': 'عقارات', 'PORT': 'عقارات',
+  'ROTO': 'عقارات', 'RREI': 'عقارات', 'ARAB': 'عقارات', 'HBCO': 'عقارات',
+  'OBRI': 'عقارات', 'COPR': 'عقارات', 'ACAMD': 'عقارات', 'ADRI': 'عقارات',
+  'ZMID': 'عقارات', 'CCRS': 'عقارات', 'MAAL': 'عقارات', 'EHDR': 'عقارات',
+  'PRDC': 'عقارات', 'TANM': 'عقارات', 'GIHD': 'عقارات', 'ELSH': 'عقارات',
+  'NHPS': 'عقارات', 'UTOP': 'عقارات', 'ALXD': 'عقارات', 'DCRC': 'عقارات',
+  'MMHC': 'عقارات', 'EGS65621C012': 'عقارات', 'EGS65101C015': 'عقارات',
+  'TOUR': 'عقارات',
+
+  // اتصالات وإعلام وتكنولوجيا المعلومات (Telecom, Media & IT)
+  'FWRY': 'اتصالات وإعلام وتكنولوجيا المعلومات',
+  'EFIH': 'اتصالات وإعلام وتكنولوجيا المعلومات',
+  'ETEL': 'اتصالات وإعلام وتكنولوجيا المعلومات',
+  'RAYA': 'اتصالات وإعلام وتكنولوجيا المعلومات',
+  'MTIE': 'اتصالات وإعلام وتكنولوجيا المعلومات',
+  'RACC': 'اتصالات وإعلام وتكنولوجيا المعلومات',
+  'MPRC': 'اتصالات وإعلام وتكنولوجيا المعلومات',
+  'OIH': 'اتصالات وإعلام وتكنولوجيا المعلومات',
+  'GTHE': 'اتصالات وإعلام وتكنولوجيا المعلومات',
+  'DGTZ': 'اتصالات وإعلام وتكنولوجيا المعلومات',
+  'SCTS': 'اتصالات وإعلام وتكنولوجيا المعلومات',
+  'EGSA': 'اتصالات وإعلام وتكنولوجيا المعلومات',
+  'EGS48271C018-EGP': 'اتصالات وإعلام وتكنولوجيا المعلومات',
+
+  // موارد أساسية (Basic Resources, Mining, Chemicals & Fertilizers)
+  'ABUK': 'موارد أساسية', 'MFPC': 'موارد أساسية', 'SKPC': 'موارد أساسية',
+  'EGAL': 'موارد أساسية', 'ESRS': 'موارد أساسية', 'IRAX': 'موارد أساسية',
+  'EGCH': 'موارد أساسية', 'MICH': 'موارد أساسية', 'ASCM': 'موارد أساسية',
+  'EFIC': 'موارد أساسية', 'FERC': 'موارد أساسية', 'ICFC': 'موارد أساسية',
+  'NFCI': 'موارد أساسية', 'SINA': 'موارد أساسية', 'NMIN': 'موارد أساسية',
+  'EFAC': 'موارد أساسية', 'ISMQ': 'موارد أساسية',
+
+  // طاقة وخدمات مساندة (Energy & Support Services)
+  'TAQA': 'طاقة وخدمات مساندة', 'AMOC': 'طاقة وخدمات مساندة', 'KORA': 'طاقة وخدمات مساندة',
+  'EGAS': 'طاقة وخدمات مساندة', 'EGS72L31C011': 'طاقة وخدمات مساندة', 'PMSC': 'طاقة وخدمات مساندة',
+  'ENPI': 'طاقة وخدمات مساندة', 'NDRL': 'طاقة وخدمات مساندة', 'ELAB': 'طاقة وخدمات مساندة',
+
+  // مقاولات وإنشاءات هندسية (Construction & Engineering)
+  'ORAS': 'مقاولات وإنشاءات هندسية', 'SWDY': 'مقاولات وإنشاءات هندسية',
+  'NCCW': 'مقاولات وإنشاءات هندسية', 'GGCC': 'مقاولات وإنشاءات هندسية',
+  'CRST': 'مقاولات وإنشاءات هندسية', 'IEEC': 'مقاولات وإنشاءات هندسية',
+  'UEGC': 'مقاولات وإنشاءات هندسية', 'FNAR': 'مقاولات وإنشاءات هندسية',
+  'RKAZ': 'مقاولات وإنشاءات هندسية', 'EGS65861C014': 'مقاولات وإنشاءات هندسية',
+  'NBCC': 'مقاولات وإنشاءات هندسية', 'GEOS': 'مقاولات وإنشاءات هندسية',
+  'AALR': 'مقاولات وإنشاءات هندسية', 'EALR': 'مقاولات وإنشاءات هندسية',
+  'WKOL': 'مقاولات وإنشاءات هندسية',
+
+  // مواد البناء (Building Materials, Cement, Glass & Ceramics)
+  'MCQE': 'مواد البناء', 'SCEM': 'مواد البناء', 'ARCC': 'مواد البناء',
+  'SVCE': 'مواد البناء', 'ALUM': 'مواد البناء', 'TORH': 'مواد البناء',
+  'TORA': 'مواد البناء', 'ALEX': 'مواد البناء', 'SUCE': 'مواد البناء',
+  'CMMC': 'مواد البناء', 'ACFR': 'مواد البناء', 'WATP': 'مواد البناء',
+  'SIEG': 'مواد البناء', 'KNGC': 'مواد البناء', 'MEGM': 'مواد البناء',
+  'ECAP': 'مواد البناء', 'PRCL': 'مواد البناء', 'CERA': 'مواد البناء',
+  'ANCC': 'مواد البناء', 'MISR': 'مواد البناء',
+
+  // أغذية ومشروبات وتبغ (Food, Beverage, Mills & Tobacco)
+  'EAST': 'أغذية ومشروبات وتبغ', 'EFID': 'أغذية ومشروبات وتبغ', 'JUFO': 'أغذية ومشروبات وتبغ',
+  'DOMT': 'أغذية ومشروبات وتبغ', 'OLFI': 'أغذية ومشروبات وتبغ', 'EDFM': 'أغذية ومشروبات وتبغ',
+  'POUL': 'أغذية ومشروبات وتبغ', 'ISMA': 'أغذية ومشروبات وتبغ', 'MPCO': 'أغذية ومشروبات وتبغ',
+  'COSG': 'أغذية ومشروبات وتبغ', 'ADPC': 'أغذية ومشروبات وتبغ', 'SNFC': 'أغذية ومشروبات وتبغ',
+  'INFI': 'أغذية ومشروبات وتبغ', 'SUGR': 'أغذية ومشروبات وتبغ', 'ELNA': 'أغذية ومشروبات وتبغ',
+  'SNFI': 'أغذية ومشروبات وتبغ', 'MOSC': 'أغذية ومشروبات وتبغ', 'LUTS': 'أغذية ومشروبات وتبغ',
+  'KRDI': 'أغذية ومشروبات وتبغ', 'GGRN': 'أغذية ومشروبات وتبغ', 'AFMC': 'أغذية ومشروبات وتبغ',
+  'CEFM': 'أغذية ومشروبات وتبغ', 'SCFM': 'أغذية ومشروبات وتبغ', 'UEFM': 'أغذية ومشروبات وتبغ',
+  'WCDF': 'أغذية ومشروبات وتبغ', 'MILS': 'أغذية ومشروبات وتبغ',
+
+  // رعاية صحية وأدوية (Healthcare & Pharmaceuticals)
+  'CLHO': 'رعاية صحية وأدوية', 'RMDA': 'رعاية صحية وأدوية', 'ISPH': 'رعاية صحية وأدوية',
+  'PHAR': 'رعاية صحية وأدوية', 'AMPH': 'رعاية صحية وأدوية', 'SPMD': 'رعاية صحية وأدوية',
+  'CPCI': 'رعاية صحية وأدوية', 'NIPH': 'رعاية صحية وأدوية', 'BIOC': 'رعاية صحية وأدوية',
+  'MCRO': 'رعاية صحية وأدوية', 'PHGC': 'رعاية صحية وأدوية', 'SIPC': 'رعاية صحية وأدوية',
+  'AMES': 'رعاية صحية وأدوية', 'MIPH': 'رعاية صحية وأدوية', 'AXPH': 'رعاية صحية وأدوية',
+  'OCPH': 'رعاية صحية وأدوية', 'ADCI': 'رعاية صحية وأدوية', 'UPMS': 'رعاية صحية وأدوية',
+  'CID': 'رعاية صحية وأدوية', 'LKGP': 'رعاية صحية وأدوية',
+
+  // خدمات النقل والشحن (Shipping & Transportation)
+  'ALCN': 'خدمات النقل والشحن', 'ETRS': 'خدمات النقل والشحن', 'AMAL': 'خدمات النقل والشحن',
+  'GSSC': 'خدمات النقل والشحن', 'EGWA': 'خدمات النقل والشحن', 'POCO': 'خدمات النقل والشحن',
+  'DCCC': 'خدمات النقل والشحن',
+
+  // سياحة وترفيه (Tourism & Entertainment)
+  'ORHD': 'سياحة وترفيه', 'EGTS': 'سياحة وترفيه', 'MHOT': 'سياحة وترفيه',
+  'SHUAA': 'سياحة وترفيه', 'MENA': 'سياحة وترفيه', 'RTVC': 'سياحة وترفيه',
+  'PHTV': 'سياحة وترفيه', 'EITP': 'سياحة وترفيه', 'TRTO': 'سياحة وترفيه',
+  'RMTV': 'سياحة وترفيه', 'GPPL': 'سياحة وترفيه', 'SPHT': 'سياحة وترفيه',
+  'MITR': 'سياحة وترفيه', 'EGOTH': 'سياحة وترفيه', 'SDTI': 'سياحة وترفيه',
+  'MMAT': 'سياحة وترفيه',
+
+  // خدمات ومنتجات صناعية وسيارات (Industrial Products & Automobiles)
+  'GBCO': 'خدمات ومنتجات صناعية وسيارات', 'AUTO': 'خدمات ومنتجات صناعية وسيارات',
+  'SMFR': 'خدمات ومنتجات صناعية وسيارات', 'INEG': 'خدمات ومنتجات صناعية وسيارات',
+  'ELEC': 'خدمات ومنتجات صناعية وسيارات', 'GDWA': 'خدمات ومنتجات صناعية وسيارات',
+  'AMII': 'خدمات ومنتجات صناعية وسيارات', 'EEII': 'خدمات ومنتجات صناعية وسيارات',
+  'RUBX': 'خدمات ومنتجات صناعية وسيارات', 'ATQA': 'خدمات ومنتجات صناعية وسيارات',
+  'APSW': 'خدمات ومنتجات صناعية وسيارات', 'EGS30AJ1C016-EGP': 'خدمات ومنتجات صناعية وسيارات',
+  'EGS3E071C013-EGP': 'خدمات ومنتجات صناعية وسيارات', 'YAYT': 'خدمات ومنتجات صناعية وسيارات',
+  'BIDI': 'خدمات ومنتجات صناعية وسيارات', 'FTNS': 'خدمات ومنتجات صناعية وسيارات',
+
+  // منسوجات وسلع معمرة (Textiles & Consumer Durables)
+  'ORWE': 'منسوجات وسلع معمرة', 'SPIN': 'منسوجات وسلع معمرة', 'DSCW': 'منسوجات وسلع معمرة',
+  'GTWL': 'منسوجات وسلع معمرة', 'KABO': 'منسوجات وسلع معمرة', 'CFGH': 'منسوجات وسلع معمرة',
+  'NCGC': 'منسوجات وسلع معمرة',
+
+  // خدمات تعليمية (Educational Services)
+  'CIRA': 'خدمات تعليمية', 'TALM': 'خدمات تعليمية', 'MOED': 'خدمات تعليمية',
+  'CAED': 'خدمات تعليمية', 'EEP': 'خدمات تعليمية',
+
+  // ورق ومواد تعبئة وتغليف (Paper & Packaging)
+  'UNIP': 'ورق ومواد تعبئة وتغليف', 'MEPA': 'ورق ومواد تعبئة وتغليف',
+  'DTPP': 'ورق ومواد تعبئة وتغليف', 'SMPP': 'ورق ومواد تعبئة وتغليف',
+  'EPPK': 'ورق ومواد تعبئة وتغليف', 'RAKT': 'ورق ومواد تعبئة وتغليف',
+  'APPC': 'ورق ومواد تعبئة وتغليف',
+
+  // تجارة وموزعون (Trade & Distributors)
+  'MBEG': 'تجارة وموزعون', 'EGS3I0S1C019': 'تجارة وموزعون', 'BIGP': 'تجارة وموزعون',
+  'GOUR': 'تجارة وموزعون', 'GMCI': 'تجارة وموزعون', 'IBCT': 'تجارة وموزعون',
+  'MFSC': 'تجارة وموزعون', 'EGS659O1C015': 'تجارة وموزعون'
+};
+
+// تحويل قطاعات تريدينج فيو العامة إلى الأقرب للرسمي في حال عدم وجود السهم في القائمة اليدوية
+const TV_SECTOR_FALLBACK = {
+  'Finance': 'خدمات مالية غير مصرفية',
+  'Process Industries': 'موارد أساسية',
+  'Industrial Services': 'مقاولات وإنشاءات هندسية',
+  'Producer Manufacturing': 'خدمات ومنتجات صناعية وسيارات',
+  'Consumer Durables': 'منسوجات وسلع معمرة',
+  'Non-Energy Minerals': 'موارد أساسية',
+  'Health Technology': 'رعاية صحية وأدوية',
+  'Health Services': 'رعاية صحية وأدوية',
+  'Consumer Non-Durables': 'أغذية ومشروبات وتبغ',
+  'Communications': 'اتصالات وإعلام وتكنولوجيا المعلومات',
+  'Technology Services': 'اتصالات وإعلام وتكنولوجيا المعلومات',
+  'Transportation': 'خدمات النقل والشحن',
+  'Utilities': 'طاقة وخدمات مساندة',
+  'Retail Trade': 'تجارة وموزعون',
+  'Consumer Services': 'سياحة وترفيه',
+  'Commercial Services': 'خدمات ومنتجات صناعية وسيارات',
+  'Energy Minerals': 'طاقة وخدمات مساندة',
+  'Electronic Technology': 'اتصالات وإعلام وتكنولوجيا المعلومات',
+  'Distribution Services': 'تجارة وموزعون',
+  'Miscellaneous': 'خدمات ومنتجات صناعية وسيارات'
+};
+
+function resolveOfficialSector(symbol, tvSector) {
+  const symClean = symbol.replace('EGX:', '').trim();
+  if (STOCK_SECTOR_MAP[symClean]) {
+    return STOCK_SECTOR_MAP[symClean];
+  }
+  return TV_SECTOR_FALLBACK[tvSector] || 'خدمات ومنتجات صناعية وسيارات';
+}
+
+// قائمة مكونات مؤشري EGX30 و EGX70 لتحديد مؤشر EGX100 والأسهم الخارجة عنه بدقة
+const EGX30_SYMBOLS = new Set([
+  'COMI', 'TMGH', 'ETEL', 'EAST', 'FWRY', 'EFIH', 'ABUK', 'HRHO', 'ADIB', 'ORAS',
+  'MFPC', 'CCAP', 'EFID', 'VLMR', 'ALCN', 'AMOC', 'PHDC', 'EGAL', 'BTFH', 'GBCO',
+  'ORHD', 'SKPC', 'CLHO', 'MCQE', 'JUFO', 'EMFD', 'RAYA', 'RMDA', 'ISPH', 'SWDY'
+]);
+
+const EGX70_SYMBOLS = new Set([
+  'ACTF', 'ATLC', 'AMER', 'ARCC', 'ASCM', 'ASPI', 'AIFI', 'BONY', 'CICH', 'BINV',
+  'OFH', 'ODIN', 'EBSC', 'EASB', 'EOSB', 'AIHC', 'AMIA', 'HELI', 'MNHD', 'OCDI',
+  'TAQA', 'ORWE', 'CIRA', 'DOMT', 'OLFI', 'POUL', 'PHAR', 'AMPH', 'SPMD', 'EGTS',
+  'MHOT', 'ETRS', 'SVCE', 'DSCW', 'TALM', 'UNIP', 'MEPA', 'ACRO', 'EGCH', 'SCEM',
+  'CPCI', 'NIPH', 'AUTO', 'SMFR', 'CERA', 'MASR', 'PORT', 'ROTO', 'RREI', 'ZEOT',
+  'IRAX', 'KABO', 'MICH', 'MISR', 'EDFM', 'ISMA', 'OBRI', 'MOIL', 'CSAG', 'AMAL',
+  'SHUAA', 'MENA', 'SMPP', 'SPIN', 'MMTH', 'RACC', 'ALUM', 'DAPH', 'GTHE', 'NCCW'
+]);
+
+// قائمة أسهم مؤشر الشريعة الإسلامية EGX 33 Shariah Index
+const EGX33_SYMBOLS = new Set([
+  'ADIB', 'SAUD', 'FAIT', 'FAITA', 'EFIH', 'TMGH', 'OCDI', 'PHDC', 'MASR', 'ORAS',
+  'ORHD', 'CIRA', 'JUFO', 'EFID', 'OLFI', 'IFAP', 'MPCO', 'SKPC', 'AMOC', 'ICFC',
+  'EGAS', 'ISPH', 'RMDA', 'CLHO', 'ETEL', 'ORWE', 'EGAL', 'ATQA', 'MCQE', 'ARCC',
+  'LCSW', 'ETRS', 'MTIE', 'RACC', 'ACGC'
+]);
+
+function isEGX100(symbol) {
+  const symClean = symbol.replace('EGX:', '').trim();
+  return EGX30_SYMBOLS.has(symClean) || EGX70_SYMBOLS.has(symClean);
+}
+
+function getTechnicalRating(val) {
+  if (val == null) return { text: 'غير محدد', class: 'neutral' };
+  if (val >= 0.5) return { text: 'شراء قوي', class: 'strong-buy' };
+  if (val > 0.1) return { text: 'شراء', class: 'buy' };
+  if (val <= -0.5) return { text: 'بيع قوي', class: 'strong-sell' };
+  if (val < -0.1) return { text: 'بيع', class: 'sell' };
+  return { text: 'محايد', class: 'neutral' };
+}
+
+// ==========================================
+// 2. طلب البيانات من TradingView Scanners
+// ==========================================
+function fetchTradingViewScanner(endpoint, payload) {
+  return new Promise((resolve, reject) => {
+    const body = JSON.stringify(payload);
+    const req = https.request(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(body),
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
+      }
+    }, res => {
+      let data = '';
+      res.on('data', chunk => data += chunk);
+      res.on('end', () => {
+        try {
+          resolve(JSON.parse(data));
+        } catch (e) {
+          reject(e);
+        }
+      });
+    });
+    req.on('error', reject);
+    req.write(body);
+    req.end();
+  });
+}
+
+// ==========================================
+// 3. جلب الشموع التاريخية عبر TradingView WebSocket
+// ==========================================
+function isIndexSymbol(sym) {
+  if (!sym) return false;
+  const clean = String(sym).replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+  return clean === 'EGX30' || clean === 'EGX70' || clean === 'EGX70EWI' || clean === 'EGX100' || clean === 'EGX100EWI' || clean === 'EGX30CAPPED' || clean === 'TAMAYUZ';
+}
+
+function isGlobalOrForexSymbol(sym) {
+  if (!sym) return false;
+  const s = String(sym).trim().toUpperCase();
+  if (s.startsWith('TVC:') || s.startsWith('FX_IDC:') || s.startsWith('FX:') || s.startsWith('FOREXCOM:') || s.startsWith('BINANCE:')) return true;
+  if (s === 'GOLD' || s === 'USDEGP' || s === 'USD_EGP' || s === 'XAUUSD' || s === 'EURUSD' || s === 'EUR_EGP') return true;
+  if (s.includes(':') && !s.startsWith('EGX:')) return true;
+  return false;
+}
+
+// بث مباشر مستمر فائق السرعة عبر WebSocket تريدنج فيو للمؤشرات العامة وأسعار الذهب والدولار
+const TVLiveStream = {
+  quotes: {
+    'EGX:EGX30': { price: 52023.4, changePct: -0.91, changeAbs: -477.1, volume: 174905000, updatedAt: Date.now() },
+    'EGX:EGX70EWI': { price: 18527.4, changePct: 0.43, changeAbs: 80.2, volume: 856559000, updatedAt: Date.now() },
+    'EGX:EGX100EWI': { price: 24494.0, changePct: 0.14, changeAbs: 34.1, volume: 1031460000, updatedAt: Date.now() },
+    'TVC:GOLD': { price: 4116.5, changePct: -0.57, changeAbs: -23.5, volume: 0, updatedAt: Date.now() },
+    'FX_IDC:USDEGP': { price: 53.83, changePct: -0.17, changeAbs: -0.09, volume: 0, updatedAt: Date.now() }
+  },
+  ws: null,
+  reconnectTimer: null,
+  init() {
+    this.connect();
+    // جلب فوري وتحديث دوري للمؤشرات من المصادر الرسمية اللحظية (Yahoo Finance و TradingView Scanner)
+    this.pollRealTimeIndices();
+    setInterval(() => this.pollRealTimeIndices(), 8000);
+    setInterval(() => {
+      if (!this.ws || this.ws.readyState !== 1) {
+        this.connect();
+      }
+    }, 15000);
+  },
+  async pollRealTimeIndices() {
+    // 1. جلب مؤشر EGX30 اللحظي من Yahoo Finance (^CASE30)
+    try {
+      const yRes = await fetch('https://query1.finance.yahoo.com/v8/finance/chart/%5ECASE30?interval=1d&range=1d', {
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        signal: AbortSignal.timeout(4000)
+      });
+      if (yRes.ok) {
+        const yData = await yRes.json();
+        const meta = yData.chart?.result?.[0]?.meta;
+        if (meta && meta.regularMarketPrice) {
+          const price = Number(meta.regularMarketPrice);
+          const prevClose = Number(meta.chartPreviousClose || meta.previousClose || price);
+          const changeAbs = Number((price - prevClose).toFixed(2));
+          const changePct = Number(((changeAbs / prevClose) * 100).toFixed(2));
+          this.quotes['EGX:EGX30'] = {
+            price,
+            changePct,
+            changeAbs,
+            volume: Number(meta.regularMarketVolume || this.quotes['EGX:EGX30']?.volume || 0),
+            updatedAt: Date.now()
+          };
+        }
+      }
+    } catch (e) {}
+
+    // 2. جلب جميع المؤشرات الرسمية (EGX30, EGX70EWI, EGX100EWI) من خادم البورصة عبر TradingView Scanner
+    try {
+      const sRes = await fetch('https://scanner.tradingview.com/egypt/scan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          symbols: { tickers: ['EGX:EGX30', 'EGX:EGX70EWI', 'EGX:EGX100EWI'] },
+          columns: ['name', 'description', 'close', 'change', 'change_abs', 'volume']
+        }),
+        signal: AbortSignal.timeout(5000)
+      });
+      if (sRes.ok) {
+        const sData = await sRes.json();
+        (sData.data || []).forEach(item => {
+          const sym = item.s;
+          const d = item.d;
+          // إذا كان EGX30 موجوداً من Yahoo ومحدثاً حديثاً لا نستبدله إلا إذا توفر سعر صالح
+          if (sym === 'EGX:EGX30' && this.quotes['EGX:EGX30'] && (Date.now() - this.quotes['EGX:EGX30'].updatedAt < 10000)) {
+            return;
+          }
+          if (d && d[2]) {
+            this.quotes[sym] = {
+              price: Number(d[2] || 0),
+              changePct: Number(Number(d[3] || 0).toFixed(2)),
+              changeAbs: Number(Number(d[4] || 0).toFixed(2)),
+              volume: Number(d[5] || 0),
+              updatedAt: Date.now()
+            };
+          }
+        });
+      }
+    } catch (e) {}
+  },
+  connect() {
+    try {
+      if (this.ws) {
+        try { this.ws.close(); } catch (e) {}
+      }
+      const symbols = ['EGX:EGX30', 'EGX:EGX70EWI', 'EGX:EGX100EWI', 'TVC:GOLD', 'FX_IDC:USDEGP'];
+      const ws = new WebSocket('wss://data.tradingview.com/socket.io/websocket', {
+        headers: {
+          'Origin': 'https://www.tradingview.com',
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
+        }
+      });
+      this.ws = ws;
+
+      const formatTvMsg = (msg) => {
+        const str = JSON.stringify(msg);
+        return '~m~' + str.length + '~m~' + str;
+      };
+      const sId = 'qs_' + Math.random().toString(36).substring(2, 10);
+
+      ws.onopen = () => {
+        ws.send(formatTvMsg({ m: 'set_auth_token', p: ['unauthorized_user_token'] }));
+        ws.send(formatTvMsg({ m: 'quote_create_session', p: [sId] }));
+        ws.send(formatTvMsg({ m: 'quote_set_fields', p: [sId, 'lp', 'ch', 'chp', 'volume', 'prev_close_price'] }));
+        ws.send(formatTvMsg({ m: 'quote_add_symbols', p: [sId, ...symbols] }));
+      };
+
+      ws.onmessage = (event) => {
+        const str = event.data ? event.data.toString() : '';
+        if (str.startsWith('~h~')) {
+          try { ws.send(str); } catch (e) {}
+          return;
+        }
+        let pos = 0;
+        while (pos < str.length) {
+          const match = str.slice(pos).match(/^~m~(\d+)~m~/);
+          if (!match) break;
+          const len = parseInt(match[1], 10);
+          const start = pos + match[0].length;
+          const body = str.slice(start, start + len);
+          pos = start + len;
+          try {
+            const msg = JSON.parse(body);
+            if (msg.m === 'qsd' && msg.p && msg.p[1]) {
+              const item = msg.p[1];
+              const sym = item.n;
+              const v = item.v;
+              if (!this.quotes[sym]) this.quotes[sym] = {};
+              if (v.lp != null) this.quotes[sym].price = Number(v.lp);
+              if (v.ch != null) this.quotes[sym].changeAbs = Number(v.ch);
+              if (v.chp != null) this.quotes[sym].changePct = Number(v.chp);
+              if (v.volume != null) this.quotes[sym].volume = Number(v.volume);
+              this.quotes[sym].updatedAt = Date.now();
+            }
+          } catch (err) {}
+        }
+      };
+
+      ws.onerror = () => {
+        try { ws.close(); } catch (e) {}
+      };
+      ws.onclose = () => {
+        if (!this.reconnectTimer) {
+          this.reconnectTimer = setTimeout(() => {
+            this.reconnectTimer = null;
+            this.connect();
+          }, 3000);
+        }
+      };
+    } catch (e) {
+      console.warn('TVLiveStream error:', e.message);
+    }
+  },
+  getQuote(sym) {
+    if (!sym) return null;
+    let key = sym.trim().toUpperCase();
+    if (key === 'EGX30' || key === 'EGX:EGX30') key = 'EGX:EGX30';
+    else if (key === 'EGX70' || key === 'EGX70EWI' || key === 'EGX:EGX70EWI') key = 'EGX:EGX70EWI';
+    else if (key === 'EGX100' || key === 'EGX100EWI' || key === 'EGX:EGX100EWI') key = 'EGX:EGX100EWI';
+    else if (key === 'GOLD' || key === 'TVC:GOLD') key = 'TVC:GOLD';
+    else if (key === 'USDEGP' || key === 'USD_EGP' || key === 'FX_IDC:USDEGP') key = 'FX_IDC:USDEGP';
+
+    return this.quotes[key] || null;
+  }
+};
+TVLiveStream.init();
+
+// نظام التتبع اللحظي الشامل لسيولة البورصة المصرية (اعتماد بث Younit الرسمي كمصدر أولي 100%)
+const MarketLiquidityTracker = {
+  totalValueTraded: 0, // يبدأ من الصفر الحقيقي لمنع الأرقام القديمة أو الافتراضية
+  totalVolume: 0,
+  lastUpdated: 0,
+  isFetching: false,
+  init() {
+    this.pollLiquidity();
+    setInterval(() => this.pollLiquidity(), 10000); // تحديث دوري كل 10 ثوانٍ
+  },
+  async pollLiquidity() {
+    if (this.isFetching) return;
+    this.isFetching = true;
+    try {
+      // 1. إذا كان بث Younit الرسمي نشطاً ولديه سيولة البورصة المصرية الكلية (mk1)، نعتمدها فورياً
+      if (YounitEngine && YounitEngine.marketStats && YounitEngine.marketStats.totalTurnover > 0) {
+        this.totalValueTraded = YounitEngine.marketStats.totalTurnover;
+        this.totalVolume = YounitEngine.marketStats.totalVolume || this.totalVolume;
+        this.lastUpdated = Date.now();
+        return;
+      }
+      const res = await fetch('https://scanner.tradingview.com/egypt/scan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          filter: [{ left: 'type', operation: 'equal', right: 'stock' }],
+          columns: ['name', 'Value.Traded', 'volume'],
+          range: [0, 500]
+        }),
+        signal: AbortSignal.timeout(6000)
+      });
+      if (res.ok) {
+        const data = await res.json();
+        let sumVal = 0;
+        let sumVol = 0;
+        (data.data || []).forEach(item => {
+          const val = item.d[1];
+          const vol = item.d[2];
+          if (val && typeof val === 'number') sumVal += val;
+          if (vol && typeof vol === 'number') sumVol += vol;
+        });
+        if (sumVal > 0) {
+          if (sumVal >= this.totalValueTraded || (Date.now() - this.lastUpdated > 3600000)) {
+            this.totalValueTraded = sumVal;
+          }
+          this.totalVolume = sumVol;
+          this.lastUpdated = Date.now();
+        }
+      }
+    } catch (e) {
+    } finally {
+      this.isFetching = false;
+    }
+  },
+  getLiquidity() {
+    if (YounitEngine && YounitEngine.marketStats && YounitEngine.marketStats.totalTurnover > 0) {
+      return YounitEngine.marketStats.totalTurnover;
+    }
+    return this.totalValueTraded;
+  }
+};
+MarketLiquidityTracker.init();
+
+// التحقق مما إذا كانت جلسة تداول البورصة المصرية جارية الآن (الأحد إلى الخميس من 10:00 ص حتى 02:35 م بتوقيت القاهرة)
+function isEgxTradingSessionNow() {
+  const cairoDate = new Date(new Date().toLocaleString('en-US', { timeZone: 'Africa/Cairo' }));
+  const day = cairoDate.getDay(); // 0 = Sun, 1 = Mon, ..., 4 = Thu, 5 = Fri, 6 = Sat
+  if (day === 5 || day === 6) return false; // الجمعة والسبت عطلة أسبوعية رسمية
+  const hour = cairoDate.getHours();
+  const min = cairoDate.getMinutes();
+  const timeInMinutes = hour * 60 + min;
+  return timeInMinutes >= (10 * 60) && timeInMinutes <= (14 * 60 + 35); // 10:00 ص حتى 02:35 م
+}
+
+// ذاكرة الكاش الذكية للشموع التاريخية + منع تكرار فتح WebSocket لنفس السهم والفريم بالتوازي
+const TV_CANDLES_CACHE = new Map(); // key -> { candles, fetchedAt }
+const TV_CANDLES_INFLIGHT = new Map(); // key -> Promise
+const TV_CAIRO_FORMATTER = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Africa/Cairo',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: false
+});
+
+function fetchTradingViewCandles(symbol, interval = 'D', count = 300) {
+  let tvSymbol = String(symbol || 'COMI').toUpperCase().trim();
+  if (tvSymbol === 'EGX30' || tvSymbol === 'EGX:EGX30') tvSymbol = 'EGX:EGX30';
+  else if (tvSymbol === 'EGX70' || tvSymbol === 'EGX:EGX70' || tvSymbol === 'EGX70EWI' || tvSymbol === 'EGX:EGX70EWI') tvSymbol = 'EGX:EGX70EWI';
+  else if (tvSymbol === 'EGX100' || tvSymbol === 'EGX:EGX100' || tvSymbol === 'EGX100EWI' || tvSymbol === 'EGX:EGX100EWI') tvSymbol = 'EGX:EGX100EWI';
+  else if (tvSymbol === 'EGX30CAPPED' || tvSymbol === 'EGX:EGX30CAPPED') tvSymbol = 'EGX:EGX30CAPPED';
+  else if (tvSymbol === 'TAMAYUZ' || tvSymbol === 'EGX:TAMAYUZ') tvSymbol = 'EGX:TAMAYUZ';
+  else if (!tvSymbol.startsWith('EGX:') && !tvSymbol.includes(':')) {
+    tvSymbol = 'EGX:' + tvSymbol;
+  }
+
+  let resolution = 'D';
+  if (interval === '1' || interval === '1m') resolution = '1';
+  else if (interval === '5' || interval === '5m') resolution = '5';
+  else if (interval === '15' || interval === '15m') resolution = '15';
+  else if (interval === '60' || interval === '1h') resolution = '60';
+  else if (interval === 'D' || interval === '1d') resolution = 'D';
+  else if (interval === 'W' || interval === '1wk') resolution = 'W';
+
+  const bucketCount = count <= 400 ? 400 : (count <= 600 ? 600 : 1800);
+  const cacheKey = `${tvSymbol}|${resolution}|${bucketCount}`;
+  const isDailyOrWeekly = (resolution === 'D' || resolution === 'W');
+  const ttlMs = isDailyOrWeekly ? 90000 : (isEgxTradingSessionNow() ? 15000 : 60000);
+  const now = Date.now();
+
+  const cached = TV_CANDLES_CACHE.get(cacheKey);
+  if (cached && cached.candles.length > 0 && (now - cached.fetchedAt < ttlMs)) {
+    SERVER_STABILITY_METRICS.candleCacheHits += 1;
+    const sliced = cached.candles.slice(-count);
+    if (sliced.length >= 2) {
+      sliced[sliced.length - 1] = { ...sliced[sliced.length - 1] };
+      sliced[sliced.length - 2] = { ...sliced[sliced.length - 2] };
+    } else if (sliced.length === 1) {
+      sliced[0] = { ...sliced[0] };
+    }
+    return Promise.resolve(sliced);
+  }
+
+  if (TV_CANDLES_INFLIGHT.has(cacheKey)) {
+    SERVER_STABILITY_METRICS.candleCacheHits += 1;
+    return TV_CANDLES_INFLIGHT.get(cacheKey).then(arr => arr.slice(-count).map((c, idx, a) => idx >= a.length - 2 ? { ...c } : c));
+  }
+
+  SERVER_STABILITY_METRICS.candleCacheMisses += 1;
+  const fetchPromise = new Promise((resolve) => {
+    let ws = null;
+    const sessionId = 'cs_' + Math.random().toString(36).substring(2, 12);
+    let resolved = false;
+
+    const finish = (candlesArr) => {
+      if (resolved) return;
+      resolved = true;
+      clearTimeout(timer);
+      TV_CANDLES_INFLIGHT.delete(cacheKey);
+      if (ws) {
+        try {
+          ws.onopen = null;
+          ws.onmessage = null;
+          ws.onerror = null;
+          ws.onclose = null;
+          ws.close();
+        } catch (e) {}
+      }
+      if (candlesArr && candlesArr.length > 0) {
+        if (TV_CANDLES_CACHE.size > 80) {
+          const oldestK = TV_CANDLES_CACHE.keys().next().value;
+          if (oldestK) TV_CANDLES_CACHE.delete(oldestK);
+        }
+        TV_CANDLES_CACHE.set(cacheKey, { candles: candlesArr, fetchedAt: Date.now() });
+        resolve(candlesArr);
+      } else if (cached && cached.candles && cached.candles.length > 0) {
+        resolve(cached.candles);
+      } else {
+        resolve([]);
+      }
+    };
+
+    const timer = setTimeout(() => finish([]), 6500);
+
+    try {
+      ws = new WebSocket('wss://data.tradingview.com/socket.io/websocket', {
+        headers: {
+          'Origin': 'https://www.tradingview.com',
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
+        }
+      });
+    } catch (e) {
+      finish([]);
+      return;
+    }
+
+    function formatTvMsg(msg) {
+      const str = JSON.stringify(msg);
+      return '~m~' + str.length + '~m~' + str;
+    }
+
+    ws.onopen = () => {
+      try {
+        ws.send(formatTvMsg({ m: 'set_auth_token', p: ['unauthorized_user_token'] }));
+        ws.send(formatTvMsg({ m: 'chart_create_session', p: [sessionId, ''] }));
+        ws.send(formatTvMsg({
+          m: 'resolve_symbol',
+          p: [sessionId, 'sds_1', `={"adjustment":"splits","symbol":"${tvSymbol}"}`]
+        }));
+        ws.send(formatTvMsg({
+          m: 'create_series',
+          p: [sessionId, 's1', 's1', 'sds_1', resolution, bucketCount, '']
+        }));
+      } catch (e) {
+        finish([]);
+      }
+    };
+
+    ws.onmessage = (event) => {
+      const text = event.data;
+      if (typeof text !== 'string') return;
+      if (text.startsWith('~h~')) {
+        try { ws.send(text); } catch (e) {}
+        return;
+      }
+
+      let pos = 0;
+      while (pos < text.length) {
+        if (text.startsWith('~h~', pos)) {
+          const end = text.indexOf('~', pos + 3);
+          pos = (end === -1) ? text.length : end + 1;
+          continue;
+        }
+        const headerMatch = text.slice(pos).match(/^~m~(\d+)~m~/);
+        if (!headerMatch) break;
+        const headerLen = headerMatch[0].length;
+        const bodyLen = parseInt(headerMatch[1], 10);
+        const bodyStart = pos + headerLen;
+        const bodyEnd = bodyStart + bodyLen;
+        const jsonStr = text.slice(bodyStart, bodyEnd);
+        pos = bodyEnd;
+
+        try {
+          const msg = JSON.parse(jsonStr);
+          if (msg.m === 'symbol_error' || msg.m === 'series_error') {
+            finish([]);
+            return;
+          }
+          if (msg.m === 'timescale_update') {
+            const seriesData = msg.p && msg.p[1];
+            if (seriesData && seriesData.s1 && seriesData.s1.s) {
+              const rawBars = seriesData.s1.s;
+              const candles = rawBars.map(bar => {
+                const [ts, op, hi, lo, cl, vol] = bar.v;
+                const d = new Date(ts * 1000);
+                return {
+                  time: ts,
+                  dateStr: TV_CAIRO_FORMATTER.format(d).replace('T', ' '),
+                  open: op,
+                  high: hi,
+                  low: lo,
+                  close: cl,
+                  volume: vol || 0
+                };
+              });
+              finish(candles);
+              return;
+            }
+          }
+        } catch (e) {}
+      }
+    };
+
+    ws.onerror = () => finish([]);
+    ws.onclose = () => finish([]);
+  });
+
+  TV_CANDLES_INFLIGHT.set(cacheKey, fetchPromise);
+  return fetchPromise.then(arr => arr.slice(-count).map((c, idx, a) => idx >= a.length - 2 ? { ...c } : c));
+}
+
+// دالة توليد ملف CSV بإعدادات اللغة العربية لإكسيل
+function generateCandlesCSV(symbol, interval, durationLabel, candles) {
+  let csv = '\uFEFF'; // UTF-8 BOM
+  csv += `سجل شموع TradingView - سهم: ${symbol} - الفريم: ${interval} - المدة: ${durationLabel}\r\n`;
+  csv += 'التاريخ والوقت,الافتتاح (Open),أعلى سعر (High),أدنى سعر (Low),الإغلاق (Close),حجم التداول (Volume)\r\n';
+  candles.forEach(c => {
+    csv += `${c.dateStr},${c.open},${c.high},${c.low},${c.close},${c.volume}\r\n`;
+  });
+  return csv;
+}
+
+// ==========================================
+// 3.5. خدمة الربط المباشر مع خادم حالا للبورصة (Halan Borsa AI MCP)
+// ==========================================
+const HALAN_TOKEN_FILE = path.join(__dirname, 'halan_token.json');
+
+const HalanBrokerage = {
+  // كاش داخلي للرموز والبيانات الأساسية لتسريع الاستجابة
+  symbolToIsin: {
+    'COMI': 'EGS60121C018',
+    'FWRY': 'EGS745L1C014',
+    'TMGH': 'EGS691O1C011',
+    'HRHO': 'EGS69101C018',
+    'SWDY': 'EGS3G0Z1C014',
+    'ETEL': 'EGS48031C016',
+    'ABUK': 'EGS38191C010',
+    'MFPC': 'EGS39081C013',
+    'EKHO': 'EGS69082C013',
+    'EKHOA': 'EGS69081C014',
+    'EAST': 'EGS37091C013',
+    'ORAS': 'EGS65901C018',
+    'PHDC': 'EGS65591C017',
+    'HELI': 'EGS65011C015',
+    'MNHD': 'EGS65571C019',
+    'CICH': 'EGS693V1C014',
+    'BTFH': 'EGS691A1C011',
+    'AMOC': 'EGS60041C018',
+    'SKPC': 'EGS380I1C010',
+    'ISPH': 'EGS38201C019',
+    'EFID': 'EGS305I1C011',
+    'JUFO': 'EGS30901C010',
+    'CLHO': 'EGS729I1C010',
+    'ADIB': 'EGS60311C017',
+    'QNBE': 'EGS60111C019',
+    'CIEB': 'EGS60061C016',
+    'HDBK': 'EGS60161C012',
+    'EGAL': 'EGS3D041C016',
+    'ESRS': 'EGS39011C010',
+    'TAQA': 'EGS48061C013',
+    'EFIH': 'EGS742G1C018',
+    'ORWE': 'EGS33041C012',
+    'GBCO': 'EGS673T1C012',
+    'AUTO': 'EGS673T1C012',
+    'OCDI': 'EGS65091C017',
+    'ORHD': 'EGS65851C015',
+    'BINV': 'EGS691S1C017',
+    'VALU': 'EGS69551C019',
+    'BONY': 'EGS695B1C011',
+    'PRDC': 'EGS659A1C016',
+    'MCQE': 'EGS3C371C017',
+    'ARCC': 'EGS3C401C014',
+    'SVCE': 'EGS3C251C012',
+    'RMDA': 'EGS72AX1C015',
+    'ALCN': 'EGS42081C014',
+    'ETRS': 'EGS42021C010',
+    'MTIE': 'EGS74081C010',
+    'RAYA': 'EGS74031C015',
+    'CIRA': 'EGS738L1C010'
+  },
+  tradesCache: {}, // { [isin]: { trades: [], lastRecSerial: 0, lastFetched: 0 } }
+  depthCache: {}, // { [isin]: { data, cachedAt } } كاش عمق السوق لمنع وميض 50/50
+  watchlistQuotesCache: {}, // { [isin]: { data, cachedAt } } كاش الأسعار اللحظية للواتش ليست
+  lastKnownPrice: {}, // { [isin]: number } تثبيت آخر سعر رسمي منفذ لمنع قفزات السعر اللحظي
+  fundamentalsCache: {}, // { [isin]: { data, cachedAt } }
+  stockTradeValues: {}, // { [isin]: number } إجمالي قيمة التداول التراكمية الحية للأسهم
+  categoriesCache: { catA: new Set(), catB: new Set(), cachedAt: 0 },
+  insiderNewsCache: { items: [], cachedAt: 0 },
+  marketStatusCache: { data: null, cachedAt: 0 },
+  rawQuoteCache: {}, // { [isin]: { quote, fetchedAt, inFlight } }
+  bboCache: {}, // { [isin]: { bbo, fetchedAt, inFlight } }
+
+  async getSharedQuote(isin, maxAgeMs = 1500, timeoutMs = 3500) {
+    if (!isin) return null;
+    const now = Date.now();
+    const entry = this.rawQuoteCache[isin];
+    if (entry && entry.quote && (now - entry.fetchedAt < maxAgeMs)) {
+      SERVER_STABILITY_METRICS.sharedQuoteHits += 1;
+      return entry.quote;
+    }
+    if (entry && entry.inFlight) {
+      SERVER_STABILITY_METRICS.sharedQuoteHits += 1;
+      return entry.inFlight;
+    }
+    const p = this.callTool('get_stock_quote', { isin }, timeoutMs)
+      .then(res => {
+        const q = (res && (res.quote || (res.lastTradePrice != null ? res : null))) || null;
+        if (q) {
+          this.rawQuoteCache[isin] = { quote: q, fetchedAt: Date.now(), inFlight: null };
+          const lastP = Number(q.lastTradePrice || q.closePrice || 0);
+          if (lastP > 0) this.lastKnownPrice[isin] = lastP;
+          if (q.cumTradeValue > 0) this.stockTradeValues[isin] = Number(q.cumTradeValue);
+        } else if (this.rawQuoteCache[isin]) {
+          this.rawQuoteCache[isin].inFlight = null;
+        }
+        return q || (entry ? entry.quote : null);
+      })
+      .catch(() => {
+        if (this.rawQuoteCache[isin]) this.rawQuoteCache[isin].inFlight = null;
+        return entry ? entry.quote : null;
+      });
+    this.rawQuoteCache[isin] = { quote: entry ? entry.quote : null, fetchedAt: entry ? entry.fetchedAt : 0, inFlight: p };
+    return p;
+  },
+
+  async getSharedBBO(isin, maxAgeMs = 1500, timeoutMs = 3000) {
+    if (!isin) return null;
+    const now = Date.now();
+    const entry = this.bboCache[isin];
+    if (entry && entry.bbo && (now - entry.fetchedAt < maxAgeMs)) {
+      SERVER_STABILITY_METRICS.sharedQuoteHits += 1;
+      return entry.bbo;
+    }
+    if (entry && entry.inFlight) {
+      SERVER_STABILITY_METRICS.sharedQuoteHits += 1;
+      return entry.inFlight;
+    }
+    const p = this.callTool('get_best_bid_ask', { isin }, timeoutMs)
+      .then(bbo => {
+        if (bbo) {
+          this.bboCache[isin] = { bbo, fetchedAt: Date.now(), inFlight: null };
+        } else if (this.bboCache[isin]) {
+          this.bboCache[isin].inFlight = null;
+        }
+        return bbo || (entry ? entry.bbo : null);
+      })
+      .catch(() => {
+        if (this.bboCache[isin]) this.bboCache[isin].inFlight = null;
+        return entry ? entry.bbo : null;
+      });
+    this.bboCache[isin] = { bbo: entry ? entry.bbo : null, fetchedAt: entry ? entry.fetchedAt : 0, inFlight: p };
+    return p;
+  },
+
+  runtimeTokenOverride: null,
+  getToken() {
+    if (this.runtimeTokenOverride) return this.runtimeTokenOverride;
+    // 1. الأولوية لمتغيرات البيئة السرية (Environment Variables) لحماية التوكن أمنياً
+    if (process.env.HALAN_ACCESS_TOKEN) {
+      return process.env.HALAN_ACCESS_TOKEN.trim();
+    }
+    // 2. القراءة من الملف المحلي على جهاز الكمبيوتر
+    if (fs.existsSync(HALAN_TOKEN_FILE)) {
+      try {
+        const data = JSON.parse(fs.readFileSync(HALAN_TOKEN_FILE, 'utf8'));
+        return data.access_token || null;
+      } catch (e) {}
+    }
+    return null;
+  },
+
+  async callTool(name, args = {}, timeoutMs = 6000) {
+    const token = this.getToken();
+    if (!token) throw new Error('خادم حالا غير متصل (يرجى تسجيل الدخول أولاً)');
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      const res = await fetch('https://api-redirect.halan.io/ai/brokerage-mcp', {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          'Accept': 'application/json, text/event-stream'
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: Date.now(),
+          method: 'tools/call',
+          params: { name, arguments: args }
+        })
+      });
+      clearTimeout(timer);
+
+      const rawText = await res.text();
+      const dataLine = rawText.split('\n').find(l => l.startsWith('data: '));
+      if (dataLine) {
+        const parsedRpc = JSON.parse(dataLine.slice(6));
+        if (parsedRpc.error) throw new Error(parsedRpc.error.message || 'خطأ من خادم حالا');
+        if (parsedRpc.result && parsedRpc.result.content && parsedRpc.result.content[0]) {
+          try {
+            return JSON.parse(parsedRpc.result.content[0].text);
+          } catch (e) {
+            return parsedRpc.result.content[0].text;
+          }
+        }
+        return parsedRpc.result;
+      }
+      return JSON.parse(rawText);
+    } catch (err) {
+      clearTimeout(timer);
+      throw err;
+    }
+  },
+
+  cleanSymbol(sym) {
+    if (!sym) return 'COMI';
+    const s = String(sym).trim();
+    if (isGlobalOrForexSymbol(s)) return s;
+    return s.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+  },
+
+  async resolveIsin(sym) {
+    const clean = this.cleanSymbol(sym);
+    if (isIndexSymbol(clean) || isGlobalOrForexSymbol(clean)) return null;
+    if (/^[A-Z]{2}[A-Z0-9]{9}[0-9]$/i.test(clean)) return clean.toUpperCase();
+    if (this.symbolToIsin[clean]) return this.symbolToIsin[clean];
+
+    // استعلام ديناميكي وحفظ في الكاش
+    try {
+      const searchRes = await this.callTool('search_symbols', { query: clean });
+      if (searchRes && searchRes.items && searchRes.items.length) {
+        const found = searchRes.items[0];
+        if (found.isin) {
+          this.symbolToIsin[clean] = found.isin;
+          this.fundamentalsCache[found.isin] = {
+            data: found,
+            cachedAt: Date.now()
+          };
+          return found.isin;
+        }
+      }
+    } catch (e) {
+      console.warn('Halan resolveIsin error:', e.message);
+    }
+    return this.symbolToIsin[clean] || null; // لا نرجع التجاري الدولي كافتراضي لأي رمز مجهول
+  },
+
+  async getMarketStatus() {
+    const now = Date.now();
+    if (this.marketStatusCache.data && (now - this.marketStatusCache.cachedAt < 30000)) {
+      return this.marketStatusCache.data;
+    }
+    try {
+      const status = await this.callTool('is_market_open', {});
+      this.marketStatusCache = { data: status, cachedAt: now };
+      return status;
+    } catch (e) {
+      return { isOpen: false, error: e.message };
+    }
+  },
+
+  async getCategories() {
+    const now = Date.now();
+    if (this.categoriesCache.cachedAt && (now - this.categoriesCache.cachedAt < 3600000)) {
+      return this.categoriesCache;
+    }
+    try {
+      const [resA, resB] = await Promise.all([
+        this.callTool('get_category_symbols', { category: 'A', pageSize: 100 }).catch(() => ({ symbols: [] })),
+        this.callTool('get_category_symbols', { category: 'B', pageSize: 100 }).catch(() => ({ symbols: [] }))
+      ]);
+      const setA = new Set(resA.symbols || []);
+      const setB = new Set(resB.symbols || []);
+      this.categoriesCache = { catA: setA, catB: setB, cachedAt: now };
+      return this.categoriesCache;
+    } catch (e) {
+      return this.categoriesCache;
+    }
+  },
+
+  async getInsiderNews() {
+    const now = Date.now();
+    if (this.insiderNewsCache.items.length && (now - this.insiderNewsCache.cachedAt < 300000)) {
+      return this.insiderNewsCache.items;
+    }
+    try {
+      const [newsRes, bulletinsRes] = await Promise.all([
+        this.callTool('list_news', { secId: 7, pageSize: 25 }).catch(() => ({ items: [] })),
+        this.callTool('list_bulletins', { pageSize: 15 }).catch(() => ({ items: [] }))
+      ]);
+
+      const newsItems = (newsRes.items || []).map(n => ({
+        type: 'insider',
+        heading: n.arbHeading || n.heading,
+        content: n.arbContent || n.content,
+        company: n.companyNameAr || n.companyNameEn || '',
+        reuters: n.reutersCode || '',
+        isin: n.isin,
+        date: n.dateStamp
+      }));
+
+      const bulletinItems = (bulletinsRes.items || []).map(b => ({
+        type: 'bulletin',
+        heading: b.headingAr || b.headingEn,
+        content: b.contentAr || b.contentEn,
+        category: b.typeDesc || 'إفصاح رسمي',
+        url: b.url,
+        isin: b.isin,
+        date: b.dateStamp
+      }));
+
+      const combined = [...newsItems, ...bulletinItems].sort((a, b) => b.date - a.date);
+      this.insiderNewsCache = { items: combined, cachedAt: now };
+      return combined;
+    } catch (e) {
+      return this.insiderNewsCache.items;
+    }
+  },
+
+  // خوارزمية حساب سعر التوازن التقديري لمزاد البورصة (IEP Calculation Engine)
+  calculateIEP(bids = [], asks = [], refPrice = 0) {
+    if (!bids.length || !asks.length) {
+      return {
+        iepPrice: refPrice || (bids[0] ? bids[0].price : (asks[0] ? asks[0].price : 0)),
+        iepVolume: 0,
+        imbalance: 0,
+        imbalanceSide: 'neutral',
+        status: 'no_crossing',
+        crossing: false
+      };
+    }
+
+    const priceSet = new Set();
+    bids.forEach(b => priceSet.add(Number(b.price)));
+    asks.forEach(a => priceSet.add(Number(a.price)));
+    const prices = Array.from(priceSet).sort((a, b) => a - b);
+
+    let maxVolume = 0;
+    let candidates = [];
+
+    for (const p of prices) {
+      let cumBid = 0;
+      for (const b of bids) {
+        if (Number(b.price) >= p) cumBid += Number(b.qty);
+      }
+      let cumAsk = 0;
+      for (const a of asks) {
+        if (Number(a.price) <= p) cumAsk += Number(a.qty);
+      }
+      const execVol = Math.min(cumBid, cumAsk);
+      const imbalance = cumBid - cumAsk;
+
+      if (execVol > maxVolume) {
+        maxVolume = execVol;
+        candidates = [{ price: p, volume: execVol, imbalance, cumBid, cumAsk }];
+      } else if (execVol === maxVolume && execVol > 0) {
+        candidates.push({ price: p, volume: execVol, imbalance, cumBid, cumAsk });
+      }
+    }
+
+    if (maxVolume > 0 && candidates.length > 0) {
+      // أقل فائض غير منفذ
+      candidates.sort((a, b) => Math.abs(a.imbalance) - Math.abs(b.imbalance));
+      const minImb = Math.abs(candidates[0].imbalance);
+      const topCandidates = candidates.filter(c => Math.abs(c.imbalance) === minImb);
+
+      // الأقرب لسعر الإغلاق السابق
+      let best = topCandidates[0];
+      if (topCandidates.length > 1 && refPrice > 0) {
+        topCandidates.sort((a, b) => Math.abs(a.price - refPrice) - Math.abs(b.price - refPrice));
+        best = topCandidates[0];
+      }
+
+      return {
+        iepPrice: best.price,
+        iepVolume: best.volume,
+        imbalance: best.imbalance,
+        imbalanceSide: best.imbalance > 0 ? 'bid' : (best.imbalance < 0 ? 'ask' : 'neutral'),
+        status: 'crossing',
+        crossing: true
+      };
+    }
+
+    // خارج المزاد أو لم تتقاطع الأوامر بعد
+    const bestBid = bids[0] ? Number(bids[0].price) : 0;
+    const bestAsk = asks[0] ? Number(asks[0].price) : 0;
+    const midPrice = (bestBid && bestAsk) ? Number(((bestBid + bestAsk) / 2).toFixed(2)) : (bestBid || bestAsk || refPrice);
+    const totalBidVol = bids.reduce((s, b) => s + Number(b.qty), 0);
+    const totalAskVol = asks.reduce((s, a) => s + Number(a.qty), 0);
+
+    return {
+      iepPrice: midPrice,
+      iepVolume: 0,
+      imbalance: totalBidVol - totalAskVol,
+      imbalanceSide: (totalBidVol >= totalAskVol) ? 'bid' : 'ask',
+      status: 'uncrossed',
+      crossing: false
+    };
+  },
+
+  aggregateOrders(orders = [], isBid = true) {
+    const map = new Map();
+    for (const o of orders) {
+      const p = Number(o.price);
+      if (!map.has(p)) {
+        map.set(p, { price: p, qty: 0, count: 0 });
+      }
+      const item = map.get(p);
+      item.qty += Number(o.qty);
+      item.count += 1;
+    }
+    const result = Array.from(map.values());
+    result.sort((a, b) => isBid ? (b.price - a.price) : (a.price - b.price));
+    return result;
+  },
+
+  async getTrades(isin, symbol) {
+    if (!isin) return [];
+    const todayStr = getCairoNow().dateStr;
+    if (!this.tradesCache[isin] || this.tradesCache[isin].sessionDate !== todayStr) {
+      this.tradesCache[isin] = {
+        sessionDate: todayStr,
+        trades: [],
+        rawOrdersMap: new Map(),
+        liveSlicesMap: new Map(),
+        lastRecSerial: 0,
+        lastFetched: 0,
+        isFetching: false
+      };
+    }
+    const cache = this.tradesCache[isin];
+    const now = Date.now();
+
+    // إذا كانت بيانات الصفقات موجودة ومسحوبة خلال آخر 3 ثوانٍ، نرجعها فوراً
+    if (cache.trades && cache.trades.length && (now - cache.lastFetched < 3000)) {
+      return cache.trades;
+    }
+    if (cache.isFetching && cache.inFlightPromise) {
+      return cache.inFlightPromise;
+    }
+
+    cache.isFetching = true;
+    cache.inFlightPromise = (async () => {
+    try {
+      const [history, quoteRes] = await Promise.all([
+        this.callTool("get_order_book_history", {
+          isin,
+          lastRecSerial: cache.lastRecSerial || 0
+        }, 20000).catch((err) => {
+          console.warn(`[Halan] order book fetch failed for ${isin}:`, err.message);
+          return null;
+        }),
+        this.callTool("get_stock_quote", { isin }, 6000).catch(() => null)
+      ]);
+
+      const quote = (quoteRes && (quoteRes.quote || (quoteRes.lastTradePrice ? quoteRes : null))) || {};
+      const newOrders = (history && (history.orders || history.items)) || [];
+      if (!newOrders.length && cache.trades && cache.trades.length > 0) {
+        return cache.trades;
+      }
+
+      // 1. دمج الدفعة التزايدية في RAM بأحدث حالة لكل رقم أمر مع قفل شرائح التنفيذ الجزئي الحية (V39 Live Stateful Delta Slices + Disk Persistence)
+      const calcExecVol = (ord) => {
+        const act = String(ord.orderAction || "").toLowerCase();
+        const orig = Number(ord.originalVolume || 0);
+        const remUntraded = Number(ord.volumeTraded || 0);
+        return act === "matched" ? orig : Math.max(0, orig - remUntraded);
+      };
+
+      const slicesPersistFile = path.join(__dirname, `halan_live_slices_${todayStr}.json`);
+      if (!cache.slicesLoadedFromDisk && fs.existsSync(slicesPersistFile)) {
+        try {
+          const allDiskSlices = JSON.parse(fs.readFileSync(slicesPersistFile, "utf8"));
+          if (allDiskSlices && allDiskSlices[isin]) {
+            for (const [k, v] of Object.entries(allDiskSlices[isin])) {
+              if (Array.isArray(v) && v.length > 0) cache.liveSlicesMap.set(k, v);
+            }
+          }
+        } catch (e) {}
+        cache.slicesLoadedFromDisk = true;
+      }
+
+      const isIncrementalPoll = (cache.lastRecSerial || 0) > 0 && cache.rawOrdersMap.size > 0;
+      let slicesUpdated = false;
+
+      for (const o of newOrders) {
+        const ordKey = String(o.orderNumber || o.recSerial || "");
+        const existing = cache.rawOrdersMap.get(ordKey);
+        if (!existing || Number(o.recSerial || 0) >= Number(existing.recSerial || 0)) {
+          const prevExec = existing ? calcExecVol(existing) : 0;
+          const currExec = calcExecVol(o);
+          const deltaExec = currExec - prevExec;
+          if (deltaExec > 0 && (existing || isIncrementalPoll)) {
+            const slicePrice = (existing && Number(o.orderPrice || 0) === Number(existing.orderPrice || 0))
+              ? Number(existing.orderPrice || 0)
+              : Number(o.orderPrice || (existing && existing.orderPrice) || 0);
+            if (!cache.liveSlicesMap.has(ordKey)) cache.liveSlicesMap.set(ordKey, []);
+            cache.liveSlicesMap.get(ordKey).push({
+              qty: deltaExec,
+              price: slicePrice,
+              execTime: Number(o.execTime || o.regTime || 0),
+              rawReg: Number(o.regTime || o.execTime || 0),
+              recSerial: Number(o.recSerial || 0),
+              isImmediate: !existing && Math.abs(Number(o.execTime || 0) - Number(o.regTime || 0)) <= 1000
+            });
+            slicesUpdated = true;
+          }
+          cache.rawOrdersMap.set(ordKey, o);
+        }
+      }
+
+      if (slicesUpdated) {
+        try {
+          let allDiskSlices = {};
+          if (!this._diskSlicesCache) {
+            this._diskSlicesCache = fs.existsSync(slicesPersistFile) ? (JSON.parse(fs.readFileSync(slicesPersistFile, "utf8")) || {}) : {};
+          }
+          this._diskSlicesCache[isin] = Object.fromEntries(cache.liveSlicesMap.entries());
+          fs.promises.writeFile(slicesPersistFile, JSON.stringify(this._diskSlicesCache)).catch(() => {});
+        } catch (e) {}
+      }
+
+      const orders = Array.from(cache.rawOrdersMap.values());
+
+      // تمرير مستقل لحساب نسبة التنفيذ الفعلية ومؤشر السحب/التلاعب
+      const flowStats = OrderFlowAnalyzer.analyze(orders);
+      SessionRamStore.recordOrderFlow(symbol || isin, flowStats);
+
+      const refPrice = Number(quote.refPrice || 0);
+      const closePrice = Number(quote.closePrice || quote.lastTradePrice || refPrice || 0);
+      let openPrice = Number(quote.openPrice || 0);
+      const lastPrice = Number(quote.lastTradePrice || closePrice || refPrice || 0);
+      const lowPrice = Number(quote.lowPrice || 0);
+      const highPrice = Number(quote.highPrice || 999999);
+
+      // 2. بناء سجل الأوامر المنفذة كلياً أو جزئياً (V39 Dual-Layer Exact Reconstruction Engine: Future Price Bound + Causal Order Law + Tier Sufficiency + Live Slice Lock)
+      orders.sort((a, b) => Number(a.recSerial || 0) - Number(b.recSerial || 0));
+      const orderDateStr = orders.length > 0 && orders[0].orderDate
+        ? new Date(Number(orders[0].orderDate)).toISOString().slice(0, 10)
+        : null;
+
+      const prelimBasePrice = openPrice > 0 ? openPrice : (refPrice > 0 ? refPrice : lastPrice);
+      const pool = [];
+
+      for (const o of orders) {
+        const act = String(o.orderAction || "").toLowerCase();
+        if (act === "inactivestop") continue;
+
+        const orig = Number(o.originalVolume || 0);
+        const remUntraded = Number(o.volumeTraded || 0);
+        const execVol = act === "matched" ? orig : Math.max(0, orig - remUntraded);
+        if (execVol <= 0) continue;
+
+        const rawExec = Number(o.execTime || o.regTime || 0);
+        const rawReg = Number(o.regTime || o.execTime || 0);
+        const execIso = new Date(rawExec).toISOString();
+        const regIso = new Date(rawReg).toISOString();
+        const timeStr = execIso.substring(11, 19);
+        const regTimeStr = regIso.substring(11, 19);
+
+        if (timeStr < "10:00:00") continue;
+        if (act !== "matched" && orderDateStr && regIso.slice(0, 10) < orderDateStr) {
+          if (act === "privateorder") continue;
+        }
+
+        const type = String(o.orderType || "").toLowerCase();
+        let orderPrice = Number(o.orderPrice || 0);
+        let isExtremeLimit = false;
+        if (prelimBasePrice > 0 && orderPrice > 0) {
+          if ((type === "sell" && orderPrice <= prelimBasePrice * 0.88) || (type === "buy" && orderPrice >= prelimBasePrice * 1.12)) {
+            orderPrice = 0;
+            isExtremeLimit = true;
+          }
+        }
+
+        const ordKey = String(o.orderNumber || o.recSerial || "");
+        const slices = cache.liveSlicesMap && cache.liveSlicesMap.get(ordKey);
+        if (slices && slices.length > 0) {
+          let slicedVol = 0;
+          for (let idx = 0; idx < slices.length; idx++) {
+            const sl = slices[idx];
+            const sq = Number(sl.qty || 0);
+            if (sq <= 0) continue;
+            slicedVol += sq;
+            const slExec = Number(sl.execTime || rawExec);
+            const slReg = Number(sl.rawReg || rawReg);
+            const slTimeStr = new Date(slExec).toISOString().substring(11, 19);
+            const slRegStr = new Date(slReg).toISOString().substring(11, 19);
+            if (slTimeStr < "10:00:00") continue;
+            let slPrice = Number(sl.price !== undefined ? sl.price : orderPrice);
+            let slExtreme = false;
+            if (prelimBasePrice > 0 && slPrice > 0) {
+              if ((type === "sell" && slPrice <= prelimBasePrice * 0.88) || (type === "buy" && slPrice >= prelimBasePrice * 1.12)) {
+                slPrice = 0;
+                slExtreme = true;
+              }
+            }
+            pool.push({
+              orderNumber: ordKey,
+              numId: Number(o.orderNumber || 0),
+              recSerial: Number(sl.recSerial || o.recSerial || 0),
+              act: "matched",
+              type,
+              orderPrice: slPrice,
+              isExtremeLimit: slExtreme,
+              origVol: sq,
+              execVol: sq,
+              remQty: sq,
+              rawReg: slReg,
+              rawExec: slExec,
+              timeStr: slTimeStr,
+              regTimeStr: slRegStr,
+              isImmediate: Boolean(sl.isImmediate !== undefined ? sl.isImmediate : (Math.abs(slExec - slReg) <= 1000)),
+              crossedAfterReg: slExtreme,
+              blockedUntilTs: 0,
+              isLiveSlice: true,
+              market: o.marketCode || "NOPL"
+            });
+          }
+          const remUnsliced = execVol - slicedVol;
+          if (remUnsliced > 0) {
+            pool.push({
+              orderNumber: ordKey,
+              numId: Number(o.orderNumber || 0),
+              recSerial: Number(o.recSerial || 0),
+              act,
+              type,
+              orderPrice,
+              isExtremeLimit,
+              origVol: orig,
+              execVol: remUnsliced,
+              remQty: remUnsliced,
+              rawReg,
+              rawExec,
+              timeStr,
+              regTimeStr,
+              isImmediate: Math.abs(rawExec - rawReg) <= 1000,
+              crossedAfterReg: isExtremeLimit,
+              blockedUntilTs: 0,
+              market: o.marketCode || "NOPL"
+            });
+          }
+          continue;
+        }
+
+        pool.push({
+          orderNumber: ordKey,
+          numId: Number(o.orderNumber || 0),
+          recSerial: Number(o.recSerial || 0),
+          act,
+          type,
+          orderPrice,
+          isExtremeLimit,
+          origVol: orig,
+          execVol,
+          remQty: execVol,
+          rawReg,
+          rawExec,
+          timeStr,
+          regTimeStr,
+          isImmediate: Math.abs(rawExec - rawReg) <= 1000,
+          crossedAfterReg: isExtremeLimit,
+          blockedUntilTs: 0,
+          market: o.marketCode || "NOPL"
+        });
+      }
+
+      pool.sort((a, b) => a.recSerial - b.recSerial);
+
+      // نظرية حد السعر المستقبلي (Future Price Bound Theorem - O(1) Lookup Precomputation)
+      const matchedWithPrice = pool.filter(m => m.act === "matched" && m.orderPrice > 0);
+      for (const o of pool) {
+        o.blockedUntilTs = 0;
+        o.anyFutureDropTs = 0;
+        o.anyFutureRiseTs = 0;
+        if (o.isLiveSlice || o.orderPrice <= 0) continue;
+        for (const m of matchedWithPrice) {
+          if (m.rawExec <= o.rawExec) {
+            if (o.type === "buy" && m.orderPrice < o.orderPrice - 0.0001) {
+              if (m.rawExec > o.anyFutureDropTs) o.anyFutureDropTs = m.rawExec;
+              if (o.act === "matched" && !m.isImmediate && m.type === "buy" && m.rawExec < o.rawExec && m.rawExec > o.blockedUntilTs) {
+                o.blockedUntilTs = m.rawExec;
+              }
+            } else if (o.type === "sell" && m.orderPrice > o.orderPrice + 0.0001) {
+              if (m.rawExec > o.anyFutureRiseTs) o.anyFutureRiseTs = m.rawExec;
+              if (o.act === "matched" && !m.isImmediate && m.type === "sell" && m.rawExec < o.rawExec && m.rawExec > o.blockedUntilTs) {
+                o.blockedUntilTs = m.rawExec;
+              }
+            }
+          }
+        }
+      }
+
+      // قفل الأزواج المباشرة (1-to-1 Exact Pair Lock) لمنع سرقتها كأوامر كامنة في ثوانٍ سابقة
+      const byTime = new Map();
+      for (const o of pool) {
+        if (o.act === "matched" && o.timeStr > "10:00:05") {
+          let g = byTime.get(o.timeStr);
+          if (!g) { g = { buys: [], sells: [] }; byTime.set(o.timeStr, g); }
+          if (o.type === "buy") g.buys.push(o);
+          else if (o.type === "sell") g.sells.push(o);
+        }
+      }
+      for (const g of byTime.values()) {
+        if (g.buys.length === 1 && g.sells.length === 1) {
+          const b = g.buys[0], s = g.sells[0];
+          if (b.execVol === s.execVol && (b.orderPrice === 0 || s.orderPrice === 0 || Math.abs(b.orderPrice - s.orderPrice) < 0.001)) {
+            b.exactLocked = true;
+            s.exactLocked = true;
+          }
+        }
+      }
+
+      const auctionMatched = pool.filter(e => e.act === "matched" && e.timeStr === "10:00:00");
+      if (auctionMatched.length > 0 && openPrice <= 0) {
+        const aBuys = auctionMatched.filter(b => b.type === "buy" && b.orderPrice > 0);
+        const aSells = auctionMatched.filter(s => s.type === "sell" && s.orderPrice > 0);
+        if (aBuys.length && aSells.length) {
+          openPrice = Number(((Math.min(...aBuys.map(b => b.orderPrice)) + Math.max(...aSells.map(s => s.orderPrice))) / 2).toFixed(3));
+        }
+      }
+
+      let prevailingPrice = openPrice > 0 ? openPrice : (refPrice > 0 ? refPrice : (lastPrice || 10.0));
+      const fills = [];
+
+      const updateCrossedFlags = (execTs, price) => {
+        for (const o of pool) {
+          if (o.remQty <= 0 || o.isExtremeLimit || o.uncrossedReady || o.isLiveSlice) continue;
+          if (o.rawReg <= execTs && o.rawExec > execTs && o.remQty === o.execVol) {
+            if (o.type === "buy") {
+              if (o.orderPrice > price + 0.0001) {
+                o.crossedAfterReg = true;
+              } else if (o.crossedAfterReg && price > o.orderPrice + 0.0001) {
+                const hasFutureDrop = o.anyFutureDropTs > execTs;
+                if (!hasFutureDrop) o.crossedAfterReg = false;
+              }
+            } else if (o.type === "sell" && o.orderPrice > 0) {
+              if (o.orderPrice < price - 0.0001) {
+                o.crossedAfterReg = true;
+              } else if (o.crossedAfterReg && price < o.orderPrice - 0.0001) {
+                const hasFutureRise = o.anyFutureRiseTs > execTs;
+                if (!hasFutureRise) o.crossedAfterReg = false;
+              }
+            }
+          }
+        }
+      };
+
+      const buyPool = pool.filter(o => o.type === "buy");
+      const sellPool = pool.filter(o => o.type === "sell");
+      const timeGroupMap = new Map();
+      for (const ev of pool) {
+        if (ev.act === "matched" && ev.timeStr >= "10:00:00" && ev.timeStr <= "14:30:00") {
+          let tg = timeGroupMap.get(ev.timeStr);
+          if (!tg) { tg = { execTs: ev.rawExec, buys: [], sells: [] }; timeGroupMap.set(ev.timeStr, tg); }
+          if (ev.type === "buy") tg.buys.push(ev);
+          else if (ev.type === "sell") tg.sells.push(ev);
+        }
+      }
+      const sortedTimes = Array.from(timeGroupMap.keys()).sort();
+
+      for (const timeStr of sortedTimes) {
+        const tg = timeGroupMap.get(timeStr);
+        const execTs = tg.execTs;
+        const matchedBuys = tg.buys.filter(e => e.remQty > 0);
+        const matchedSells = tg.sells.filter(e => e.remQty > 0);
+
+        if (!matchedBuys.length && !matchedSells.length) continue;
+
+        // 2.1 مزاد الافتتاح (10:00:00 - 10:00:05)
+        if (timeStr <= "10:00:05" && !matchedBuys.some(b => b.isLiveSlice) && !matchedSells.some(s => s.isLiveSlice)) {
+          const aucPrice = openPrice > 0 ? openPrice : prevailingPrice;
+          matchedBuys.sort((a, b) => (b.orderPrice || aucPrice) - (a.orderPrice || aucPrice) || a.numId - b.numId);
+          matchedSells.sort((a, b) => (a.orderPrice || aucPrice) - (b.orderPrice || aucPrice) || a.numId - b.numId);
+          let bIdx = 0, sIdx = 0;
+          while (bIdx < matchedBuys.length && sIdx < matchedSells.length) {
+            const b = matchedBuys[bIdx];
+            const s = matchedSells[sIdx];
+            if (b.remQty <= 0) { bIdx++; continue; }
+            if (s.remQty <= 0) { sIdx++; continue; }
+            const q = Math.min(b.remQty, s.remQty);
+            fills.push({
+              orderNumber: b.orderNumber,
+              buyOrderId: b.orderNumber,
+              sellOrderId: s.orderNumber,
+              time: execTs,
+              timeStr,
+              price: Number(aucPrice.toFixed(3)),
+              qty: q,
+              market: b.market || s.market
+            });
+            prevailingPrice = aucPrice;
+            updateCrossedFlags(execTs, aucPrice);
+            b.remQty -= q;
+            s.remQty -= q;
+          }
+          for (const remOrd of [...matchedBuys, ...matchedSells]) {
+            if (remOrd.remQty <= 0) continue;
+            const counterType = remOrd.type === "buy" ? "sell" : "buy";
+            const partials = pool
+              .filter(p => p.type === counterType && p.remQty > 0 && p.rawReg <= execTs && Math.abs(p.orderPrice - aucPrice) < 0.001 && (p.act !== "matched" || p.remQty > remOrd.remQty))
+              .sort((a, b) => a.rawExec - b.rawExec || a.numId - b.numId);
+            for (const p of partials) {
+              if (remOrd.remQty <= 0) break;
+              const q = Math.min(remOrd.remQty, p.remQty);
+              fills.push({
+                orderNumber: remOrd.orderNumber,
+                buyOrderId: remOrd.type === "buy" ? remOrd.orderNumber : p.orderNumber,
+                sellOrderId: remOrd.type === "sell" ? remOrd.orderNumber : p.orderNumber,
+                time: execTs,
+                timeStr,
+                price: Number(aucPrice.toFixed(3)),
+                qty: q,
+                market: remOrd.market
+              });
+              prevailingPrice = aucPrice;
+              updateCrossedFlags(execTs, aucPrice);
+              remOrd.remQty -= q;
+              p.remQty -= q;
+              for (const o of pool) {
+                if (o.type === remOrd.type && o.remQty === o.execVol && o.rawReg <= execTs && o.rawExec > execTs && Math.abs(o.orderPrice - aucPrice) < 0.0001) {
+                  o.crossedAfterReg = true;
+                }
+              }
+            }
+          }
+          continue;
+        }
+
+        // 2.2 التداول المستمر (Continuous Trading - Bipartite Survival & Monotonic Sweep)
+        for (const o of pool) {
+          if (o.remQty <= 0 || o.isExtremeLimit || !o.crossedAfterReg || o.isLiveSlice) continue;
+          if (o.rawReg < execTs && o.rawExec > execTs && o.remQty === o.execVol) {
+            if (o.type === "buy" && o.orderPrice <= prevailingPrice + 0.011) {
+              const hasFutureDrop = o.anyFutureDropTs > execTs;
+              if (!hasFutureDrop) { o.crossedAfterReg = false; o.uncrossedReady = true; }
+            } else if (o.type === "sell" && o.orderPrice > 0 && o.orderPrice >= prevailingPrice - 0.011) {
+              const hasFutureRise = o.anyFutureRiseTs > execTs;
+              if (!hasFutureRise) { o.crossedAfterReg = false; o.uncrossedReady = true; }
+            }
+          }
+        }
+
+        const startPrevailingPrice = prevailingPrice;
+        const secFills = [];
+
+        const maxMatchedSellP = matchedSells.length > 0 ? Math.max(...matchedSells.map(s => s.orderPrice || prevailingPrice)) : 0;
+        const minMatchedBuyP = matchedBuys.length > 0 ? Math.min(...matchedBuys.map(b => b.orderPrice || prevailingPrice)) : Infinity;
+
+        const newTakerBuys = (matchedSells.length > 0 && matchedBuys.length === 0)
+          ? pool.filter(e => e.type === "buy" && e.remQty > 0 && Math.abs(e.rawReg - execTs) <= 1000 && e.rawExec > execTs && e.orderPrice > 0 && Math.abs(e.orderPrice - maxMatchedSellP) < 0.001)
+          : [];
+        const newTakerSells = (matchedBuys.length > 0 && matchedSells.length === 0)
+          ? pool.filter(e => e.type === "sell" && e.remQty > 0 && Math.abs(e.rawReg - execTs) <= 1000 && e.rawExec > execTs && e.orderPrice > 0 && Math.abs(e.orderPrice - minMatchedBuyP) < 0.001)
+          : [];
+
+        const activeBuysHere = [...matchedBuys, ...newTakerBuys];
+        const activeSellsHere = [...matchedSells, ...newTakerSells];
+
+        // المرحلة 2a: مطابقة الأوامر المكتملة والداخلة في نفس الثانية
+        if (activeBuysHere.length > 0 && activeSellsHere.length > 0) {
+          const allLiveHere = activeBuysHere.every(b => b.isLiveSlice) && activeSellsHere.every(s => s.isLiveSlice);
+          if (allLiveHere) {
+            activeBuysHere.sort((a, b) => a.recSerial - b.recSerial || a.numId - b.numId);
+            activeSellsHere.sort((a, b) => a.recSerial - b.recSerial || a.numId - b.numId);
+            for (const b of activeBuysHere) {
+              if (b.remQty <= 0) continue;
+              const s = activeSellsHere.find(x => x.remQty === b.remQty && Math.abs((x.orderPrice || prevailingPrice) - (b.orderPrice || prevailingPrice)) < 0.001);
+              if (s) {
+                const p = s.orderPrice || b.orderPrice || prevailingPrice;
+                secFills.push({
+                  orderNumber: b.orderNumber,
+                  buyOrderId: b.orderNumber,
+                  sellOrderId: s.orderNumber,
+                  time: execTs,
+                  timeStr,
+                  price: Number(p.toFixed(3)),
+                  qty: b.remQty,
+                  market: b.market || s.market
+                });
+                prevailingPrice = p;
+                b.remQty = 0;
+                s.remQty = 0;
+              }
+            }
+          } else {
+            const hasImmBuy = activeBuysHere.some(b => Math.abs(b.rawReg - execTs) <= 1000);
+            const hasImmSell = activeSellsHere.some(s => Math.abs(s.rawReg - execTs) <= 1000);
+            const maxBuyId = Math.max(...activeBuysHere.map(b => b.numId));
+            const maxSellId = Math.max(...activeSellsHere.map(s => s.numId));
+            const takerIsBuy = (hasImmBuy && !hasImmSell) ? true : ((!hasImmBuy && hasImmSell) ? false : (maxBuyId > maxSellId));
+
+            if (takerIsBuy) {
+              activeSellsHere.sort((a, b) => {
+                const pa = a.orderPrice || prevailingPrice;
+                const pb = b.orderPrice || prevailingPrice;
+                if (Math.abs(pa - pb) > 0.0001) return pa - pb;
+                const aPart = a.remQty < a.execVol ? 0 : 1;
+                const bPart = b.remQty < b.execVol ? 0 : 1;
+                if (aPart !== bPart) return aPart - bPart;
+                const aMod = a.blockedUntilTs > a.rawReg ? 1 : 0;
+                const bMod = b.blockedUntilTs > b.rawReg ? 1 : 0;
+                if (aMod !== bMod) return aMod - bMod;
+                return a.numId - b.numId;
+              });
+              activeBuysHere.sort((a, b) => (a.rawExec - b.rawExec) || (a.numId - b.numId));
+            } else {
+              activeBuysHere.sort((a, b) => {
+                const pa = a.orderPrice || prevailingPrice;
+                const pb = b.orderPrice || prevailingPrice;
+                if (Math.abs(pa - pb) > 0.0001) return pb - pa;
+                const aPart = a.remQty < a.execVol ? 0 : 1;
+                const bPart = b.remQty < b.execVol ? 0 : 1;
+                if (aPart !== bPart) return aPart - bPart;
+                const aMod = a.blockedUntilTs > a.rawReg ? 1 : 0;
+                const bMod = b.blockedUntilTs > b.rawReg ? 1 : 0;
+                if (aMod !== bMod) return aMod - bMod;
+                return a.numId - b.numId;
+              });
+              activeSellsHere.sort((a, b) => (a.rawExec - b.rawExec) || (a.numId - b.numId));
+            }
+          }
+
+          for (const b of activeBuysHere) {
+            if (b.remQty <= 0) continue;
+            for (const s of activeSellsHere) {
+              if (b.remQty <= 0) break;
+              if (s.remQty <= 0) continue;
+              if (b.orderPrice > 0 && s.orderPrice > 0 && b.orderPrice < s.orderPrice - 0.001) continue;
+
+              const q = Math.min(b.remQty, s.remQty);
+              let p = prevailingPrice;
+              if (s.rawReg < execTs - 1000 && s.orderPrice > 0) p = s.orderPrice;
+              else if (b.rawReg < execTs - 1000 && b.orderPrice > 0) p = b.orderPrice;
+              else if (s.numId < b.numId && s.orderPrice > 0) p = s.orderPrice;
+              else if (b.numId < s.numId && b.orderPrice > 0) p = b.orderPrice;
+              else p = s.orderPrice || b.orderPrice || prevailingPrice;
+
+              secFills.push({
+                orderNumber: b.orderNumber,
+                buyOrderId: b.orderNumber,
+                sellOrderId: s.orderNumber,
+                time: execTs,
+                timeStr,
+                price: Number(p.toFixed(3)),
+                qty: q,
+                market: b.market || s.market
+              });
+              prevailingPrice = p;
+              updateCrossedFlags(execTs, p);
+              b.remQty -= q;
+              s.remQty -= q;
+            }
+          }
+        }
+
+        // المرحلة 2b: مطابقة أوامر البيع المكتملة في هذه الثانية مع أوامر الشراء الكامنة في الدفتر (4-Tier Standing & Survival Filter)
+        const posMatchedBuys = matchedBuys.filter(b => b.orderPrice > 0).map(b => b.orderPrice);
+        const minBuyP = posMatchedBuys.length > 0 ? Math.min(...posMatchedBuys) : 0;
+        for (const s of matchedSells) {
+          if (s.remQty <= 0) continue;
+          let stepDownCeiling = minBuyP;
+          if (minBuyP > 0 && s.orderPrice > 0 && s.orderPrice < minBuyP - 0.0001) {
+            stepDownCeiling = minBuyP;
+            for (const o of pool) {
+              if (o.type === "buy" && o.remQty === o.execVol && o.rawReg <= execTs && o.rawExec > execTs && o.orderPrice > minBuyP + 0.0001) {
+                o.crossedAfterReg = true;
+              }
+            }
+          }
+
+          let restingBuys = buyPool.filter(b =>
+            b.rawReg <= execTs && !(s.isImmediate && b.act !== "matched" && b.numId > s.numId) &&
+            (b.act !== "matched" || b.rawExec > execTs) &&
+            (
+              (b.act !== "matched" && b.remQty === s.remQty && (b.orderPrice > 0 || s.orderPrice === 0)) ||
+              (
+                b.orderPrice > 0 &&
+                (b.remQty < b.execVol || (!b.crossedAfterReg && execTs > b.blockedUntilTs)) &&
+                (b.act !== "matched" ? b.remQty > 0 : b.remQty > s.remQty) &&
+                (s.orderPrice === 0 || b.orderPrice >= s.orderPrice - 0.001) &&
+                (stepDownCeiling === 0 || b.orderPrice <= stepDownCeiling + 0.0005)
+              )
+            )
+          );
+          if (restingBuys.length === 0) {
+            restingBuys = buyPool.filter(b =>
+              b.orderPrice > 0 &&
+              (b.remQty < b.execVol || (!b.crossedAfterReg && execTs > b.blockedUntilTs)) &&
+              b.remQty > 0 &&
+              b.rawReg <= execTs && !(s.isImmediate && b.act !== "matched" && b.numId > s.numId) &&
+              (b.act !== "matched" || b.rawExec > execTs) &&
+              (s.orderPrice === 0 || b.orderPrice >= s.orderPrice - 0.001) &&
+              (stepDownCeiling === 0 || b.orderPrice <= stepDownCeiling + 0.0005)
+            );
+          }
+          if (restingBuys.length === 0) {
+            restingBuys = buyPool.filter(b =>
+              (b.orderPrice > 0 || (timeStr >= "14:15:00" && b.isExtremeLimit)) &&
+              (b.act !== "matched" ? b.remQty > 0 : b.remQty > s.remQty) &&
+              b.rawReg <= execTs && !(s.isImmediate && b.act !== "matched" && b.numId > s.numId) &&
+              (b.act !== "matched" || b.rawExec > execTs)
+            );
+          }
+          if (restingBuys.length === 0) {
+            restingBuys = buyPool.filter(b =>
+              (b.orderPrice > 0 || (timeStr >= "14:15:00" && b.isExtremeLimit)) &&
+              b.remQty > 0 &&
+              b.rawReg <= execTs && !(s.isImmediate && b.act !== "matched" && b.numId > s.numId) &&
+              (b.act !== "matched" || b.rawExec > execTs)
+            );
+          }
+          restingBuys.sort((a, b) => {
+            const aExQty = (a.act !== "matched" && a.remQty === s.remQty) ? 0 : 1;
+            const bExQty = (b.act !== "matched" && b.remQty === s.remQty) ? 0 : 1;
+            if (aExQty !== bExQty) return aExQty - bExQty;
+            if (timeStr < "14:15:00" && a.isExtremeLimit !== b.isExtremeLimit) return (a.isExtremeLimit ? 1 : 0) - (b.isExtremeLimit ? 1 : 0);
+            const aSurv = (a.act !== "matched" || a.remQty > s.remQty) ? 0 : 1;
+            const bSurv = (b.act !== "matched" || b.remQty > s.remQty) ? 0 : 1;
+            if (aSurv !== bSurv) return aSurv - bSurv;
+
+            const aCompat = (s.orderPrice === 0 || a.orderPrice === 0 || a.orderPrice >= s.orderPrice - 0.001) ? 0 : 1;
+            const bCompat = (s.orderPrice === 0 || b.orderPrice === 0 || b.orderPrice >= s.orderPrice - 0.001) ? 0 : 1;
+            if (aCompat !== bCompat) return aCompat - bCompat;
+
+            const aStanding = ((a.remQty < a.execVol || (!a.crossedAfterReg && execTs > a.blockedUntilTs)) && a.orderPrice > 0 && a.orderPrice <= startPrevailingPrice + (a.uncrossedReady ? 0.011 : 0.001)) ? 0 : 1;
+            const bStanding = ((b.remQty < b.execVol || (!b.crossedAfterReg && execTs > b.blockedUntilTs)) && b.orderPrice > 0 && b.orderPrice <= startPrevailingPrice + (b.uncrossedReady ? 0.011 : 0.001)) ? 0 : 1;
+
+            if ((!s.isImmediate && matchedBuys.length === 0) && s.orderPrice > 0) {
+              const aBetterPart = (a.remQty < a.execVol && a.orderPrice > s.orderPrice + 0.0001) ? 0 : 1;
+              const bBetterPart = (b.remQty < b.execVol && b.orderPrice > s.orderPrice + 0.0001) ? 0 : 1;
+              if (aBetterPart !== bBetterPart) return aBetterPart - bBetterPart;
+              const aEx = Math.abs(a.orderPrice - s.orderPrice) < 0.001 ? 0 : 1;
+              const bEx = Math.abs(b.orderPrice - s.orderPrice) < 0.001 ? 0 : 1;
+              if (aEx !== bEx) return aEx - bEx;
+            }
+
+            if (aStanding !== bStanding) return aStanding - bStanding;
+            if (aStanding === 0 && bStanding === 0) {
+              if (Math.abs(a.orderPrice - b.orderPrice) > 0.0001) return b.orderPrice - a.orderPrice;
+              const aPart = a.remQty < a.execVol ? 0 : 1;
+              const bPart = b.remQty < b.execVol ? 0 : 1;
+              if (aPart !== bPart) return aPart - bPart;
+              if (a.rawExec !== b.rawExec) return a.rawExec - b.rawExec;
+              const aMod = a.blockedUntilTs > a.rawReg ? 1 : 0;
+              const bMod = b.blockedUntilTs > b.rawReg ? 1 : 0;
+              if (aMod !== bMod) return aMod - bMod;
+              return a.numId - b.numId;
+            }
+
+            if (a.exactLocked !== b.exactLocked) return (a.exactLocked ? 1 : 0) - (b.exactLocked ? 1 : 0);
+            const aExpMod = (a.act === "expired" && stepDownCeiling > 0 && a.orderPrice < stepDownCeiling - 0.001 && s.orderPrice === 0) ? 0 : 1;
+            const bExpMod = (b.act === "expired" && stepDownCeiling > 0 && b.orderPrice < stepDownCeiling - 0.001 && s.orderPrice === 0) ? 0 : 1;
+            if (aExpMod !== bExpMod) return aExpMod - bExpMod;
+            const aPart = a.remQty < a.execVol ? 0 : 1;
+            const bPart = b.remQty < b.execVol ? 0 : 1;
+            if (aPart !== bPart) return aPart - bPart;
+            if (a.rawExec !== b.rawExec) return a.rawExec - b.rawExec;
+            return (b.orderPrice || prevailingPrice) - (a.orderPrice || prevailingPrice) || a.numId - b.numId;
+          });
+          for (const rb of restingBuys) {
+            if (s.remQty <= 0) break;
+            const q = Math.min(s.remQty, rb.remQty);
+            let p = prevailingPrice;
+            if ((!s.isImmediate && matchedBuys.length === 0) && s.orderPrice > 0 && !(rb.remQty < rb.execVol && rb.orderPrice > s.orderPrice + 0.0001)) {
+              p = s.orderPrice;
+            } else if (rb.crossedAfterReg && rb.orderPrice > prevailingPrice + 0.001) {
+              p = s.orderPrice || stepDownCeiling || prevailingPrice;
+            } else if (rb.act === "expired" && stepDownCeiling > 0 && rb.orderPrice < stepDownCeiling - 0.001 && s.orderPrice === 0) {
+              p = stepDownCeiling;
+            } else if (s.orderPrice > 0 && rb.orderPrice > 0 && rb.orderPrice < s.orderPrice - 0.001) {
+              p = stepDownCeiling || s.orderPrice || prevailingPrice;
+            } else {
+              p = rb.orderPrice || s.orderPrice || prevailingPrice;
+            }
+            secFills.push({
+              orderNumber: s.orderNumber,
+              buyOrderId: rb.orderNumber,
+              sellOrderId: s.orderNumber,
+              time: execTs,
+              timeStr,
+              price: Number(p.toFixed(3)),
+              qty: q,
+              market: s.market
+            });
+            prevailingPrice = p;
+            updateCrossedFlags(execTs, p);
+            s.remQty -= q;
+            rb.remQty -= q;
+          }
+        }
+
+        // المرحلة 2c: مطابقة أوامر الشراء المكتملة في هذه الثانية مع أوامر البيع الكامنة في الدفتر (4-Tier Standing & Survival Filter)
+        const posMatchedSells = matchedSells.filter(s => s.orderPrice > 0).map(s => s.orderPrice);
+        const maxSellP = posMatchedSells.length > 0 ? Math.max(...posMatchedSells) : 0;
+        for (const b of matchedBuys) {
+          if (b.remQty <= 0) continue;
+          let stepUpFloor = (b.orderPrice > 0 && maxSellP > b.orderPrice + 0.0001) ? b.orderPrice : maxSellP;
+          let restingSells = sellPool.filter(s =>
+            s.orderPrice > 0 &&
+            (s.remQty < s.execVol || (!s.crossedAfterReg && execTs > s.blockedUntilTs)) &&
+            (s.act !== "matched" ? s.remQty > 0 : s.remQty > b.remQty) &&
+            s.rawReg <= execTs && !(b.isImmediate && s.act !== "matched" && s.numId > b.numId) &&
+            (s.act !== "matched" || s.rawExec > execTs) &&
+            (b.orderPrice === 0 || s.orderPrice <= b.orderPrice + 0.001) &&
+            (stepUpFloor === 0 || s.orderPrice >= stepUpFloor - 0.001)
+          );
+          if (restingSells.length === 0) {
+            restingSells = sellPool.filter(s =>
+              s.orderPrice > 0 &&
+              (s.remQty < s.execVol || (!s.crossedAfterReg && execTs > s.blockedUntilTs)) &&
+              s.remQty > 0 &&
+              s.rawReg <= execTs && !(b.isImmediate && s.act !== "matched" && s.numId > b.numId) &&
+              (s.act !== "matched" || s.rawExec > execTs) &&
+              (b.orderPrice === 0 || s.orderPrice <= b.orderPrice + 0.001) &&
+              (stepUpFloor === 0 || s.orderPrice >= stepUpFloor - 0.001)
+            );
+          }
+          if (restingSells.length > 0 && restingSells.reduce((acc, s) => acc + s.remQty, 0) < b.remQty) {
+            const hasModSurvivor = sellPool.some(s => s.orderPrice > 0 && b.orderPrice > 0 && s.orderPrice < b.orderPrice - 0.001 && s.remQty > b.remQty && s.rawReg <= execTs && s.act === "matched" && s.rawExec > execTs);
+            if (hasModSurvivor) restingSells = [];
+          }
+          if (restingSells.length === 0) {
+            restingSells = sellPool.filter(s =>
+              (s.orderPrice > 0 || (s.isExtremeLimit && (timeStr >= "14:15:00" || (s.act !== "matched" && s.remQty === b.remQty)))) &&
+              (s.act !== "matched" ? s.remQty > 0 : s.remQty > b.remQty) &&
+              s.rawReg <= execTs && !(b.isImmediate && s.act !== "matched" && s.numId > b.numId) &&
+              (s.act !== "matched" || s.rawExec > execTs)
+            );
+          }
+          if (restingSells.length === 0) {
+            restingSells = sellPool.filter(s =>
+              (s.orderPrice > 0 || (timeStr >= "14:15:00" && s.isExtremeLimit)) &&
+              s.remQty > 0 &&
+              s.rawReg <= execTs && !(b.isImmediate && s.act !== "matched" && s.numId > b.numId) &&
+              (s.act !== "matched" || s.rawExec > execTs)
+            );
+          }
+          restingSells.sort((a, s2) => {
+            const aExQty = (a.act !== "matched" && a.remQty === b.remQty) ? 0 : 1;
+            const bExQty = (s2.act !== "matched" && s2.remQty === b.remQty) ? 0 : 1;
+            if (aExQty !== bExQty) return aExQty - bExQty;
+            if (timeStr < "14:15:00" && a.isExtremeLimit !== s2.isExtremeLimit) return (a.isExtremeLimit ? 1 : 0) - (s2.isExtremeLimit ? 1 : 0);
+            const aSurv = (a.act !== "matched" || a.remQty > b.remQty) ? 0 : 1;
+            const bSurv = (s2.act !== "matched" || s2.remQty > b.remQty) ? 0 : 1;
+            if (aSurv !== bSurv) return aSurv - bSurv;
+
+            const aCompat = (b.orderPrice === 0 || a.orderPrice === 0 || a.orderPrice <= b.orderPrice + 0.001) ? 0 : 1;
+            const bCompat = (b.orderPrice === 0 || s2.orderPrice === 0 || s2.orderPrice <= b.orderPrice + 0.001) ? 0 : 1;
+            if (aCompat !== bCompat) return aCompat - bCompat;
+
+            const aStanding = ((a.remQty < a.execVol || (!a.crossedAfterReg && execTs > a.blockedUntilTs)) && a.orderPrice > 0 && a.orderPrice >= startPrevailingPrice - (a.uncrossedReady ? 0.011 : 0.001)) ? 0 : 1;
+            const bStanding = ((s2.remQty < s2.execVol || (!s2.crossedAfterReg && execTs > s2.blockedUntilTs)) && s2.orderPrice > 0 && s2.orderPrice >= startPrevailingPrice - (s2.uncrossedReady ? 0.011 : 0.001)) ? 0 : 1;
+
+            if ((!b.isImmediate && matchedSells.length === 0) && b.orderPrice > 0) {
+              const aBetterPart = (a.remQty < a.execVol && a.orderPrice > 0 && a.orderPrice < b.orderPrice - 0.0001) ? 0 : 1;
+              const bBetterPart = (s2.remQty < s2.execVol && s2.orderPrice > 0 && s2.orderPrice < b.orderPrice - 0.0001) ? 0 : 1;
+              if (aBetterPart !== bBetterPart) return aBetterPart - bBetterPart;
+              const aEx = Math.abs(a.orderPrice - b.orderPrice) < 0.001 ? 0 : 1;
+              const bEx = Math.abs(s2.orderPrice - b.orderPrice) < 0.001 ? 0 : 1;
+              if (aEx !== bEx) return aEx - bEx;
+            }
+
+            if (aStanding !== bStanding) return aStanding - bStanding;
+            if (aStanding === 0 && bStanding === 0) {
+              if (Math.abs(a.orderPrice - s2.orderPrice) > 0.0001) return a.orderPrice - s2.orderPrice;
+              const aPart = a.remQty < a.execVol ? 0 : 1;
+              const bPart = s2.remQty < s2.execVol ? 0 : 1;
+              if (aPart !== bPart) return aPart - bPart;
+              if (a.rawExec !== s2.rawExec) return a.rawExec - s2.rawExec;
+              const aMod = a.blockedUntilTs > a.rawReg ? 1 : 0;
+              const bMod = s2.blockedUntilTs > s2.rawReg ? 1 : 0;
+              if (aMod !== bMod) return aMod - bMod;
+              return a.numId - s2.numId;
+            }
+
+            if (a.exactLocked !== s2.exactLocked) return (a.exactLocked ? 1 : 0) - (s2.exactLocked ? 1 : 0);
+            if (stepUpFloor > 0 && a.orderPrice < stepUpFloor - 0.001 && s2.orderPrice < stepUpFloor - 0.001) {
+              const aUntouched = a.remQty === a.execVol ? 0 : 1;
+              const bUntouched = s2.remQty === s2.execVol ? 0 : 1;
+              if (aUntouched !== bUntouched) return aUntouched - bUntouched;
+              if (a.rawExec !== s2.rawExec) return a.rawExec - s2.rawExec;
+            }
+            const aPart = a.remQty < a.execVol ? 0 : 1;
+            const bPart = s2.remQty < s2.execVol ? 0 : 1;
+            if (aPart !== bPart) return aPart - bPart;
+            if (a.rawExec !== s2.rawExec) return a.rawExec - s2.rawExec;
+            return (a.orderPrice || prevailingPrice) - (s2.orderPrice || prevailingPrice) || a.numId - s2.numId;
+          });
+          for (const rs of restingSells) {
+            if (b.remQty <= 0) break;
+            const q = Math.min(b.remQty, rs.remQty);
+            let p = prevailingPrice;
+            if ((!b.isImmediate && matchedSells.length === 0) && b.orderPrice > 0 && !(rs.remQty < rs.execVol && rs.orderPrice > 0 && rs.orderPrice < b.orderPrice - 0.0001)) {
+              p = b.orderPrice;
+            } else if (rs.crossedAfterReg && (rs.orderPrice === 0 || rs.orderPrice < prevailingPrice - 0.001)) {
+              p = maxSellP || b.orderPrice || prevailingPrice;
+            } else if (b.orderPrice > 0 && rs.orderPrice > b.orderPrice + 0.001) {
+              p = maxSellP || b.orderPrice || prevailingPrice;
+            } else {
+              p = rs.orderPrice || b.orderPrice || prevailingPrice;
+            }
+            secFills.push({
+              orderNumber: b.orderNumber,
+              buyOrderId: b.orderNumber,
+              sellOrderId: rs.orderNumber,
+              time: execTs,
+              timeStr,
+              price: Number(p.toFixed(3)),
+              qty: q,
+              market: b.market
+            });
+            prevailingPrice = p;
+            updateCrossedFlags(execTs, p);
+            b.remQty -= q;
+            rs.remQty -= q;
+          }
+        }
+
+        // ترتيب الصفقات داخل نفس الثانية وفق اتجاه المسح السعري الفعلي (Directional Monotonic Sweep Ordering)
+        if (secFills.length > 1) {
+          const hasLive = matchedBuys.some(b => b.isLiveSlice) || matchedSells.some(s => s.isLiveSlice);
+          const isSweepUp = !hasLive && secFills[0].price <= secFills[secFills.length - 1].price + 0.0001;
+          const isSweepDown = !hasLive && secFills[0].price >= secFills[secFills.length - 1].price - 0.0001;
+          const allUp = isSweepUp && secFills.every(f => f.price >= startPrevailingPrice - 0.0001);
+          const allDown = isSweepDown && secFills.every(f => f.price <= startPrevailingPrice + 0.0001);
+          if (allUp && !allDown) {
+            secFills.sort((a, b) => a.price - b.price);
+            prevailingPrice = secFills[secFills.length - 1].price;
+          } else if (allDown && !allUp) {
+            secFills.sort((a, b) => b.price - a.price);
+            prevailingPrice = secFills[secFills.length - 1].price;
+          }
+        }
+        for (const f of secFills) fills.push(f);
+      }
+
+      // 3. تطبيق قاعدة التيك الرسمية للبورصة المصرية (EGX Tick Rule - مطابقة 100% مع Younit) لتحديد اتجاه الصفقة (BUY / SELL)
+      const baseRefPrice = refPrice > 0 ? refPrice : (fills[0]?.price || openPrice || 10.0);
+      let lastDir = openPrice >= baseRefPrice ? "BUY" : "SELL";
+      let lastP = openPrice > 0 ? openPrice : baseRefPrice;
+
+      for (const tr of fills) {
+        if (lowPrice > 0 && tr.price < lowPrice) tr.price = lowPrice;
+        if (highPrice > 0 && highPrice < 999999 && tr.price > highPrice) tr.price = highPrice;
+        if (tr.price > lastP + 0.0001) lastDir = "BUY";
+        else if (tr.price < lastP - 0.0001) lastDir = "SELL";
+        tr.type = lastDir;
+        const diff = Number((tr.price - lastP).toFixed(3));
+        tr.tick = diff > 0 ? 1 : (diff < 0 ? -1 : 0);
+        tr.change = Number((tr.price - baseRefPrice).toFixed(3));
+        tr.changePct = baseRefPrice > 0 ? Number((((tr.price - baseRefPrice) / baseRefPrice) * 100).toFixed(2)) : 0;
+        tr.value = Math.round(tr.price * tr.qty);
+        tr.count = 1; // تذكرة تنفيذ فردية حقيقية مطابقة للبروكر 100%
+        lastP = tr.price;
+      }
+
+      // ترتيب تنازلي (الأحدث في الأعلى لشريط الصفقات الحية)
+      fills.reverse();
+      if (fills.length > 0 || !cache.trades.length) {
+        cache.trades = fills;
+      }
+      cache.lastFetched = Date.now();
+
+      if (history && history.nextRecSerial) {
+        cache.lastRecSerial = history.nextRecSerial;
+      } else if (newOrders.length > 0) {
+        const maxSerial = newOrders.reduce((m, o) => Math.max(m, Number(o.recSerial || 0)), cache.lastRecSerial || 0);
+        if (maxSerial > 0) cache.lastRecSerial = maxSerial;
+      }
+    } catch (err) {
+      console.warn("Halan getTrades error:", err.message);
+    } finally {
+      cache.lastFetched = Date.now();
+      cache.isFetching = false;
+      cache.inFlightPromise = null;
+      this.tradesCache[isin] = cache;
+    }
+    return cache.trades || [];
+    })();
+    return cache.inFlightPromise;
+  }
+};
+
+// ==========================================
+// محرك التتبع الخلفي التلقائي لأسهم المفضلة (Watchlist Background Auto-Tracker V39)
+// يضمن قفل شرائح التنفيذ اللحظية (Live Slices 100%) لجميع أسهم المفضلة منذ الساعة 10:00 صباحاً
+// ==========================================
+const WatchlistAutoTracker = {
+  activeSymbols: new Set(),
+  symbolToIsinMap: new Map(),
+  isRunningCycle: false,
+  timer: null,
+  lastCycleAt: 0,
+  totalCycles: 0,
+  hasUserCustomized: false,
+  watchlistFile: path.join(__dirname, 'watchlist.json'),
+
+  extractCleanSymbols(rawList) {
+    if (!Array.isArray(rawList)) return [];
+    const out = [];
+    for (const item of rawList) {
+      const raw = typeof item === 'string' ? item : (item && (item.symbol || item.ticker || item.code || item.name) ? String(item.symbol || item.ticker || item.code || item.name) : '');
+      if (!raw) continue;
+      const clean = HalanBrokerage.cleanSymbol(raw);
+      if (!clean) continue;
+      if (typeof isIndexSymbol === 'function' && isIndexSymbol(clean)) continue;
+      if (typeof isGlobalOrForexSymbol === 'function' && isGlobalOrForexSymbol(clean)) continue;
+      if (!out.includes(clean)) out.push(clean);
+    }
+    return out;
+  },
+
+  isTrackingWindowNow() {
+    const cairoDate = new Date(new Date().toLocaleString('en-US', { timeZone: 'Africa/Cairo' }));
+    const day = cairoDate.getDay();
+    if (day === 5 || day === 6) return false; // الجمعة والسبت عطلة رسمية
+    const timeInMinutes = cairoDate.getHours() * 60 + cairoDate.getMinutes();
+    return timeInMinutes >= (9 * 60 + 59) && timeInMinutes <= (14 * 60 + 35); // 09:59 ص حتى 02:35 م
+  },
+
+  loadFromDisk() {
+    if (!fs.existsSync(this.watchlistFile)) return [];
+    try {
+      const parsed = JSON.parse(fs.readFileSync(this.watchlistFile, 'utf8'));
+      const syms = this.extractCleanSymbols(parsed);
+      this.activeSymbols = new Set(syms);
+      return syms;
+    } catch (e) {
+      return [];
+    }
+  },
+
+  syncFromList(rawList, persistToGitHub = true) {
+    this.hasUserCustomized = true;
+    const newSyms = this.extractCleanSymbols(rawList);
+    const prevSet = new Set(this.activeSymbols);
+    const nextSet = new Set(newSyms);
+
+    const added = newSyms.filter(s => !prevSet.has(s));
+    const removed = Array.from(prevSet).filter(s => !nextSet.has(s));
+
+    this.activeSymbols = nextSet;
+    for (const remSym of removed) {
+      this.symbolToIsinMap.delete(remSym);
+    }
+
+    if (added.length > 0 || removed.length > 0) {
+      console.log(`[AutoTracker] تم تحديث المفضلة الحية: (${this.activeSymbols.size} أسهم) | أضيف: [${added.join(', ') || 'لا يوجد'}] | أزيل: [${removed.join(', ') || 'لا يوجد'}]`);
+    }
+
+    // سحب فوري لأي سهم جديد تمت إضافته للمفضلة أثناء الجلسة
+    if (added.length > 0 && HalanBrokerage.getToken() && this.isTrackingWindowNow()) {
+      for (const sym of added) {
+        this.trackSingleSymbol(sym).catch(() => {});
+      }
+    }
+
+    if (persistToGitHub && GitHubSync.isConfigured() && Array.isArray(rawList)) {
+      GitHubSync.writeJson('data/watchlist.json', rawList, 'Sync user watchlist for Background Auto-Tracker').catch(() => {});
+    }
+
+    return {
+      activeSymbols: Array.from(this.activeSymbols),
+      added,
+      removed
+    };
+  },
+
+  seedFromBrowserIfEmpty(rawSymbols) {
+    if (this.activeSymbols.size > 0 || this.hasUserCustomized) return;
+    const cleanList = this.extractCleanSymbols(rawSymbols);
+    if (!cleanList.length) return;
+    try {
+      if (!fs.existsSync(this.watchlistFile)) {
+        fs.writeFileSync(this.watchlistFile, JSON.stringify(cleanList, null, 2), 'utf8');
+      }
+    } catch (e) {}
+    this.syncFromList(cleanList, true);
+  },
+
+  async trackSingleSymbol(sym) {
+    if (!this.activeSymbols.has(sym)) return; // إذا أزيل السهم من المفضلة، نتوقف عن تتبعه فوراً
+    let isin = this.symbolToIsinMap.get(sym) || HalanBrokerage.symbolToIsin[sym];
+    if (!isin) {
+      isin = await HalanBrokerage.resolveIsin(sym).catch(() => null);
+      if (isin && this.activeSymbols.has(sym)) {
+        this.symbolToIsinMap.set(sym, isin);
+      }
+    }
+    if (!isin || !this.activeSymbols.has(sym)) return;
+    await HalanBrokerage.getTrades(isin, sym).catch(() => []);
+  },
+
+  async runCycle() {
+    if (this.isRunningCycle) return;
+    if (!this.isTrackingWindowNow()) return;
+    if (!HalanBrokerage.getToken()) return;
+
+    // إعادة فحص الملف المحلي في حال تم تحديثه خارجياً
+    if (this.activeSymbols.size === 0 && !this.hasUserCustomized && fs.existsSync(this.watchlistFile)) {
+      this.loadFromDisk();
+    }
+
+    const symbols = Array.from(this.activeSymbols);
+    if (!symbols.length) return;
+
+    this.isRunningCycle = true;
+    try {
+      const BATCH_SIZE = 4;
+      for (let i = 0; i < symbols.length; i += BATCH_SIZE) {
+        const batch = symbols.slice(i, i + BATCH_SIZE).filter(s => this.activeSymbols.has(s));
+        if (!batch.length) continue;
+        await Promise.all(batch.map(sym => this.trackSingleSymbol(sym)));
+      }
+      this.lastCycleAt = Date.now();
+      this.totalCycles += 1;
+    } catch (e) {
+    } finally {
+      this.isRunningCycle = false;
+    }
+  },
+
+  start() {
+    this.loadFromDisk();
+    if (GitHubSync.isConfigured() && this.activeSymbols.size === 0) {
+      GitHubSync.readJson('data/watchlist.json')
+        .then(gh => {
+          if (gh && gh.exists && Array.isArray(gh.data) && gh.data.length > 0 && this.activeSymbols.size === 0 && !this.hasUserCustomized) {
+            try {
+              fs.writeFileSync(this.watchlistFile, JSON.stringify(gh.data, null, 2), 'utf8');
+            } catch (e) {}
+            this.syncFromList(gh.data, false);
+          }
+        })
+        .catch(() => {});
+    }
+
+    if (this.timer) clearInterval(this.timer);
+    this.timer = setInterval(() => {
+      this.runCycle().catch(() => {});
+    }, 3500);
+
+    // تشغيل دورة أولى فورية إذا كنا داخل وقت الجلسة
+    setTimeout(() => {
+      this.runCycle().catch(() => {});
+    }, 1500);
+
+    console.log(`[AutoTracker] محرك التتبع الخلفي التلقائي للمفضلة جاهز (${this.activeSymbols.size} أسهم في المفضلة).`);
+  },
+
+  getStatus() {
+    let totalLockedSlices = 0;
+    for (const sym of this.activeSymbols) {
+      const isin = this.symbolToIsinMap.get(sym) || HalanBrokerage.symbolToIsin[sym];
+      const c = isin && HalanBrokerage.tradesCache[isin];
+      if (c && c.liveSlicesMap) {
+        for (const arr of c.liveSlicesMap.values()) totalLockedSlices += arr.length;
+      }
+    }
+    return {
+      enabled: true,
+      isTrackingWindow: this.isTrackingWindowNow(),
+      trackedCount: this.activeSymbols.size,
+      activeSymbols: Array.from(this.activeSymbols),
+      lastCycleAt: this.lastCycleAt,
+      totalCycles: this.totalCycles,
+      totalLockedSlices
+    };
+  }
+};
+
+// تحميل الكاش الشامل لرموز وأكواد ISIN لجميع أسهم البورصة المصرية لتصفير وقت البحث
+const ISIN_MAPPING_FILE = path.join(__dirname, 'isin_mapping.json');
+if (fs.existsSync(ISIN_MAPPING_FILE)) {
+  try {
+    const loaded = JSON.parse(fs.readFileSync(ISIN_MAPPING_FILE, 'utf8'));
+    Object.assign(HalanBrokerage.symbolToIsin, loaded);
+    console.log(`[Halan] Loaded ${Object.keys(loaded).length} EGX symbol mappings into memory.`);
+  } catch (e) {}
+}
+
+// جلب الأسعار والمؤشرات اللحظية الحية لمؤشرات البورصة الرسمية
+async function getLiveIndexQuote(cleanSym) {
+  const symUpper = (cleanSym || '').toUpperCase();
+  const liveWs = TVLiveStream.getQuote(symUpper);
+  if (liveWs && liveWs.price > 0) {
+    let ticker = 'EGX:EGX30';
+    if (symUpper === 'EGX70' || symUpper === 'EGX70EWI') ticker = 'EGX:EGX70EWI';
+    else if (symUpper === 'EGX100' || symUpper === 'EGX100EWI') ticker = 'EGX:EGX100EWI';
+    else if (symUpper === 'EGX30CAPPED') ticker = 'EGX:EGX30CAPPED';
+    else if (symUpper === 'TAMAYUZ') ticker = 'EGX:TAMAYUZ';
+    return {
+      symbol: ticker,
+      name: ticker,
+      price: liveWs.price,
+      change: liveWs.changePct || 0,
+      changeAbs: liveWs.changeAbs || 0,
+      volume: liveWs.volume || 0
+    };
+  }
+
+  let ticker = 'EGX:EGX30';
+  if (symUpper === 'EGX70' || symUpper === 'EGX70EWI') ticker = 'EGX:EGX70EWI';
+  else if (symUpper === 'EGX100' || symUpper === 'EGX100EWI') ticker = 'EGX:EGX100EWI';
+  else if (symUpper === 'EGX30CAPPED') ticker = 'EGX:EGX30CAPPED';
+  else if (symUpper === 'TAMAYUZ') ticker = 'EGX:TAMAYUZ';
+
+  try {
+    const scannerRes = await fetchTradingViewScanner('https://scanner.tradingview.com/egypt/scan', {
+      symbols: { tickers: [ticker] },
+      columns: ['name', 'description', 'close', 'change', 'change_abs', 'volume']
+    });
+    if (scannerRes && scannerRes.data && scannerRes.data.length) {
+      const d = scannerRes.data[0].d;
+      return {
+        symbol: ticker,
+        name: d[1] || ticker,
+        price: Number(d[2] || 0),
+        change: Number(d[3] || 0),
+        changeAbs: Number(d[4] || 0),
+        volume: Number(d[5] || 0)
+      };
+    }
+  } catch (e) {
+    console.warn('getLiveIndexQuote error:', e.message);
+  }
+  return null;
+}
+
+// تنقية ومعالجة الشموع اللحظية لمنع الذيول الشاذة وغير الواقعية الناتجة عن صفقات البلوك أو البيانات غير المعايرة
+function sanitizeIntradayCandles(candles) {
+  if (!candles || candles.length < 3) return candles;
+  for (let i = 0; i < candles.length; i++) {
+    const c = candles[i];
+    if (!c || c.open == null || c.close == null) continue;
+    const bodyTop = Math.max(c.open, c.close);
+    const bodyBottom = Math.min(c.open, c.close);
+    const bodySize = bodyTop - bodyBottom;
+
+    const prev = i > 0 ? candles[i - 1] : null;
+    const next = i < candles.length - 1 ? candles[i + 1] : null;
+    const refPrice = prev ? prev.close : (next ? next.open : bodyBottom);
+    if (!refPrice || refPrice <= 0) continue;
+
+    // فلترة الذيول السفلية الشاذة (Spikes) التي تهبط بأكثر من 8% عن متوسط الحركة وتفوق حجم جسم الشمعة
+    if (c.low < bodyBottom) {
+      const lowerWick = bodyBottom - c.low;
+      const pctDrop = lowerWick / refPrice;
+      if (pctDrop > 0.07 && lowerWick > Math.max(bodySize * 2.2, refPrice * 0.04)) {
+        c.low = Math.max(bodyBottom - Math.max(bodySize * 1.2, refPrice * 0.02), refPrice * 0.94);
+      }
+    }
+
+    // فلترة الذيول العلوية الشاذة (Spikes)
+    if (c.high > bodyTop) {
+      const upperWick = c.high - bodyTop;
+      const pctRise = upperWick / refPrice;
+      if (pctRise > 0.07 && upperWick > Math.max(bodySize * 2.2, refPrice * 0.04)) {
+        c.high = Math.min(bodyTop + Math.max(bodySize * 1.2, refPrice * 0.02), refPrice * 1.06);
+      }
+    }
+  }
+  return candles;
+}
+
+// دمج التغذية اللحظية من خادم حالا مع شموع تريدنج فيو التاريخية لكسر تأخير الـ 15 دقيقة وجعل الشارت لحظياً بالكامل
+async function enrichCandlesWithHalanRealtime(symbol, interval, candles) {
+  try {
+    const clean = HalanBrokerage.cleanSymbol(symbol);
+
+    // إذا كان أصلاً عالمياً أو عملة أجنبية (مثل الذهب TVC:GOLD أو الدولار FX_IDC:USDEGP)، نعيد الشموع نقية كما هي دون تعديل
+    if (isGlobalOrForexSymbol(symbol) || isGlobalOrForexSymbol(clean)) {
+      return candles;
+    }
+
+    // إذا كان الرمز مؤشراً عاماً (مثل EGX30 أو EGX70EWI)، نقوم بتحديث الشمعة الحالية بسعر المؤشر اللحظي من تريدنج فيو
+    if (isIndexSymbol(clean)) {
+      const quote = await getLiveIndexQuote(clean);
+      if (quote && quote.price > 0 && candles && candles.length) {
+        const lastCandle = candles[candles.length - 1];
+        const now = new Date();
+        const cairoDateStr = now.toLocaleDateString('sv-SE', { timeZone: 'Africa/Cairo' });
+        const lastDate = lastCandle.dateStr ? lastCandle.dateStr.slice(0, 10) : '';
+
+        if (lastDate === cairoDateStr) {
+          lastCandle.close = Number(quote.price);
+          lastCandle.high = Math.max(Number(lastCandle.high || 0), Number(quote.price));
+          const pLow = (lastCandle.low != null && Number(lastCandle.low) > 0) ? Number(lastCandle.low) : Number(quote.price);
+          lastCandle.low = Math.min(pLow, Number(quote.price));
+          if (quote.volume > 0) lastCandle.volume = Number(quote.volume);
+        } else if (isEgxTradingSessionNow()) {
+          // إضافة شمعة جديدة فقط إذا كنا في يوم تداول فعلي (أحد إلى خميس) وبدأت الجلسة بعد 10:00 ص
+          const todayStartSec = Math.floor(new Date(cairoDateStr + 'T10:00:00+02:00').getTime() / 1000);
+          candles.push({
+            time: todayStartSec,
+            dateStr: cairoDateStr + ' 10:00:00',
+            open: Number(quote.price - (quote.changeAbs || 0)),
+            high: Math.max(Number(quote.price), Number(quote.price - (quote.changeAbs || 0))),
+            low: Math.min(Number(quote.price), Number(quote.price - (quote.changeAbs || 0))),
+            close: Number(quote.price),
+            volume: Number(quote.volume || 0)
+          });
+        }
+      }
+      return candles;
+    }
+
+    const isin = await HalanBrokerage.resolveIsin(clean);
+    if (!isin) return candles;
+
+    const isDaily = (interval === 'D' || interval === '1d' || interval === 'W' || interval === '1wk');
+
+    // الأولوية الأولى: السعر الفوري من Younit Live، والاحتياطي: حالا
+    const quote = YounitEngine.getLiveQuote(clean) || await HalanBrokerage.getSharedQuote(isin, 1800, 3000);
+
+    if (isDaily) {
+      if (!quote || !quote.lastTradePrice) return candles;
+      const qLow = Number(quote.lowPrice);
+      const qHigh = Number(quote.highPrice);
+      const qLast = Number(quote.lastTradePrice);
+      // حماية صارمة من ذيل الصفر في الجلسة الاستكشافية (quote.lowPrice = 0)
+      const safeLow = (qLow > 0 && qLow > qLast * 0.4) ? qLow : qLast;
+      const safeHigh = (qHigh > 0 && qHigh < qLast * 2.5) ? qHigh : qLast;
+
+      const now = new Date();
+      const cairoDateStr = now.toLocaleDateString('sv-SE', { timeZone: 'Africa/Cairo' });
+      const lastCandle = candles.length > 0 ? candles[candles.length - 1] : null;
+      const lastDate = lastCandle && lastCandle.dateStr ? lastCandle.dateStr.slice(0, 10) : '';
+
+      if (lastCandle && lastDate === cairoDateStr) {
+        lastCandle.close = qLast;
+        lastCandle.high = Math.max(Number(lastCandle.high || safeHigh), safeHigh);
+        const prevLow = (lastCandle.low != null && Number(lastCandle.low) > 0) ? Number(lastCandle.low) : safeLow;
+        lastCandle.low = Math.min(prevLow, safeLow);
+        if (quote.cumVolume > 0) lastCandle.volume = Number(quote.cumVolume);
+      } else if (isEgxTradingSessionNow() && quote.cumVolume > 0) {
+        // إضافة شمعة للأسهم فقط إذا كان هناك تداول فعلي وحجم تداول في جلسة عمل رسمية
+        const todayStartSec = Math.floor(new Date(cairoDateStr + 'T10:00:00+02:00').getTime() / 1000);
+        candles.push({
+          time: todayStartSec,
+          dateStr: cairoDateStr + ' 10:00:00',
+          open: Number(quote.refPrice || qLast),
+          high: safeHigh,
+          low: safeLow,
+          close: qLast,
+          volume: Number(quote.cumVolume || 0)
+        });
+      }
+      return candles;
+    }
+
+    // الفريمات اللحظية (1m, 5m, 15m, 60m):
+    // شموع تريدنج فيو التاريخية هي المرجع المعتمد والدقيق 100%، ولا يتم المساس بها لمنع تشوه الذيول والشموع السابقة.
+    // يتم تحديث الشمعة الحية الجارية فقط أثناء ساعات جلسة التداول الرسمية المباشرة بالسعر اللحظي من خادم حالا.
+    if (!isEgxTradingSessionNow()) {
+      return candles;
+    }
+
+    const intervalMinutes = (interval === '60' || interval === '1h') ? 60 : (interval === '15' ? 15 : (interval === '5' ? 5 : 1));
+    const stepSec = intervalMinutes * 60;
+
+    if (quote && quote.lastTradePrice > 0 && candles && candles.length > 0) {
+      const qLast = Number(quote.lastTradePrice);
+      const nowSec = Math.floor(Date.now() / 1000);
+      const curTs = Math.floor(nowSec / stepSec) * stepSec;
+      const lastCandle = candles[candles.length - 1];
+
+      if (lastCandle && lastCandle.time === curTs) {
+        lastCandle.close = qLast;
+        lastCandle.high = Math.max(Number(lastCandle.high || qLast), qLast);
+        lastCandle.low = Math.min(Number(lastCandle.low || qLast), qLast);
+      } else if (nowSec - lastCandle.time <= stepSec * 2) {
+        candles.push({
+          time: curTs,
+          open: qLast,
+          high: qLast,
+          low: qLast,
+          close: qLast,
+          volume: 0
+        });
+      }
+    }
+
+    return candles;
+  } catch (e) {
+    console.error('Error enriching candles with Halan realtime:', e);
+    return candles;
+  }
+}
+
+// ==========================================
+// 4. خادم HTTP وخدمة الملفات الثابتة والـ APIs
+// ==========================================
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon'
+};
+
+const server = http.createServer(async (req, res) => {
+  const reqUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  const pathname = reqUrl.pathname;
+
+  // API 0: البث المباشر الفوري للمؤشرات العامة والسيولة ثانية بثانية (Live Market Summary)
+  if (pathname === '/api/market-summary') {
+    const liveLiq = MarketLiquidityTracker.getLiquidity();
+    const yStatus = YounitEngine.getStatus();
+    const yMarketStats = yStatus.marketStats || {};
+
+    const egx30Q = (yStatus.indicesStats?.egx30?.value > 0)
+      ? { price: yStatus.indicesStats.egx30.value, changePct: yStatus.indicesStats.egx30.changePct, source: 'YOUNIT_LIVE' }
+      : TVLiveStream.getQuote('EGX:EGX30');
+    const egx70Q = (yStatus.indicesStats?.egx70?.value > 0)
+      ? { price: yStatus.indicesStats.egx70.value, changePct: yStatus.indicesStats.egx70.changePct, source: 'YOUNIT_LIVE' }
+      : TVLiveStream.getQuote('EGX:EGX70EWI');
+    const egx100Q = TVLiveStream.getQuote('EGX:EGX100EWI');
+    const goldQ = TVLiveStream.getQuote('TVC:GOLD');
+    const usdQ = TVLiveStream.getQuote('FX_IDC:USDEGP');
+
+    const usdVal = (usdQ && usdQ.price > 0) ? usdQ.price : 0;
+    const goldOunce = (goldQ && goldQ.price > 0) ? goldQ.price : 0;
+    const gold24 = (usdVal > 0 && goldOunce > 0) ? Math.round((goldOunce * usdVal) / 31.1034768) : 0;
+    const gold21 = gold24 > 0 ? Math.round(gold24 * (21 / 24)) : 0;
+
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({
+      success: true,
+      timestamp: Date.now(),
+      marketLiquidity: liveLiq,
+      marketStats: yMarketStats,
+      indices: {
+        egx30: egx30Q,
+        egx70: egx70Q,
+        egx100: egx100Q
+      },
+      gold: {
+        price21: gold21,
+        price24: gold24,
+        ounceUsd: goldOunce,
+        change: goldQ?.changePct || 0
+      },
+      usd: {
+        price: usdVal,
+        change: usdQ?.changePct || 0
+      },
+      younitStatus: yStatus
+    }));
+    return;
+  }
+
+  // API 1: جميع بيانات السوق المصري من TradingView Scanner (مع كاش ذكي وضغط Gzip الفائق)
+  if (pathname === '/api/stocks') {
+    if (global._stocksApiCache && (Date.now() - global._stocksApiCache.at < 5000)) {
+      sendJsonResponse(req, res, 200, global._stocksApiCache.payload);
+      return;
+    }
+    try {
+      // 1. مؤشرات البورصة المصرية
+      const egxIndicesReq = fetchTradingViewScanner('https://scanner.tradingview.com/egypt/scan', {
+        symbols: { tickers: ['EGX:EGX30', 'EGX:EGX70EWI', 'EGX:EGX100EWI'] },
+        columns: ['name', 'description', 'close', 'change', 'change_abs', 'volume']
+      }).catch(() => ({ data: [] }));
+
+      // 2. سعر الدولار الأمريكي مقابل الجنيه
+      const usdReq = fetchTradingViewScanner('https://scanner.tradingview.com/forex/scan', {
+        symbols: { tickers: ['FX_IDC:USDEGP'] },
+        columns: ['name', 'description', 'close', 'change', 'change_abs']
+      }).catch(() => ({ data: [] }));
+
+      // 3. سعر الذهب العالمي
+      const goldReq = fetchTradingViewScanner('https://scanner.tradingview.com/cfd/scan', {
+        symbols: { tickers: ['TVC:GOLD'] },
+        columns: ['name', 'description', 'close', 'change', 'change_abs']
+      }).catch(() => ({ data: [] }));
+
+      // 4. مسح كافة الأسهم المصرية (حوالي 296 سهم)
+      const allStocksReq = fetchTradingViewScanner('https://scanner.tradingview.com/egypt/scan', {
+        filter: [],
+        options: { lang: 'ar' },
+        symbols: { query: { types: [] }, tickers: [] },
+        columns: [
+          'name', 'description', 'close', 'change', 'change_abs',
+          'open', 'high', 'low', 'volume', 'Value.Traded',
+          'sector', 'market_cap_basic', 'price_earnings_ttm',
+          'price_52_week_high', 'price_52_week_low', 'RSI', 'Recommend.All',
+          'logoid'
+        ],
+        sort: { sortBy: 'volume', sortOrder: 'desc' },
+        range: [0, 350]
+      });
+
+      const [indicesRes, usdRes, goldRes, allRes] = await Promise.all([
+        egxIndicesReq, usdReq, goldReq, allStocksReq
+      ]);
+
+      // معالجة المؤشرات الرئيسية (الأولوية للبث الحي الفوري من WebSocket تريدنج فيو)
+      const wsEgx30 = TVLiveStream.getQuote('EGX:EGX30');
+      const wsEgx70 = TVLiveStream.getQuote('EGX:EGX70EWI');
+      const wsEgx100 = TVLiveStream.getQuote('EGX:EGX100EWI');
+      const wsGold = TVLiveStream.getQuote('TVC:GOLD');
+      const wsUsd = TVLiveStream.getQuote('FX_IDC:USDEGP');
+
+      let egx30 = wsEgx30 && wsEgx30.price > 0 ? { price: wsEgx30.price, change: wsEgx30.changePct || 0, changeAbs: wsEgx30.changeAbs || 0 } : { price: 0, change: 0, changeAbs: 0 };
+      let egx70 = wsEgx70 && wsEgx70.price > 0 ? { price: wsEgx70.price, change: wsEgx70.changePct || 0, changeAbs: wsEgx70.changeAbs || 0 } : { price: 0, change: 0, changeAbs: 0 };
+      let egx100 = wsEgx100 && wsEgx100.price > 0 ? { price: wsEgx100.price, change: wsEgx100.changePct || 0, changeAbs: wsEgx100.changeAbs || 0 } : { price: 0, change: 0, changeAbs: 0 };
+
+      (indicesRes.data || []).forEach(row => {
+        const sym = row.s;
+        const d = row.d;
+        if (sym === 'EGX:EGX30' && !egx30.price) egx30 = { price: d[2] || 0, change: d[3] || 0, changeAbs: d[4] || 0 };
+        if (sym === 'EGX:EGX70EWI' && !egx70.price) egx70 = { price: d[2] || 0, change: d[3] || 0, changeAbs: d[4] || 0 };
+        if (sym === 'EGX:EGX100EWI' && !egx100.price) egx100 = { price: d[2] || 0, change: d[3] || 0, changeAbs: d[4] || 0 };
+      });
+
+      // معالجة الدولار (بيانات حقيقية فقط بدون أسعار افتراضية)
+      let usdEgp = wsUsd && wsUsd.price > 0 ? wsUsd.price : 0;
+      let usdChange = wsUsd && wsUsd.changePct != null ? wsUsd.changePct : 0;
+      if (!usdEgp && usdRes.data && usdRes.data[0] && usdRes.data[0].d[2] > 0) {
+        usdEgp = usdRes.data[0].d[2];
+        usdChange = usdRes.data[0].d[3] || 0;
+      }
+
+      // معالجة الذهب وحساب السعر بالجنيه لجرام 24 و 21 (بيانات حقيقية فقط)
+      let goldOunceUsd = wsGold && wsGold.price > 0 ? wsGold.price : 0;
+      let goldChange = wsGold && wsGold.changePct != null ? wsGold.changePct : 0;
+      if (!goldOunceUsd && goldRes.data && goldRes.data[0] && goldRes.data[0].d[2] > 0) {
+        goldOunceUsd = goldRes.data[0].d[2];
+        goldChange = goldRes.data[0].d[3] || 0;
+      }
+      const goldGram24Egp = (goldOunceUsd > 0 && usdEgp > 0) ? Math.round((goldOunceUsd * usdEgp) / 31.1034768) : 0;
+      const goldGram21Egp = goldGram24Egp > 0 ? Math.round(goldGram24Egp * (21 / 24)) : 0;
+
+      // معالجة الأسهم والقطاعات الرسمية
+      const sectorMap = {};
+      OFFICIAL_SECTORS.forEach(secName => {
+        sectorMap[secName] = {
+          name: secName,
+          count: 0,
+          sumChange: 0,
+          totalValue: 0,
+          stocks: []
+        };
+      });
+
+      let outsideEgx100Count = 0;
+      let outsideEgx100SumChange = 0;
+      let outsideEgx100TotalValue = 0;
+
+      // استبعاد أي سهم خارج المقصورة (OTC) أو السندات أو الأسهم الملغاة من القيد
+      const validRows = (allRes.data || []).filter(item => {
+        const d = item.d;
+        if (!d) return false;
+        const sym = String(d[0] || '').trim();
+        const name = String(d[1] || '').trim();
+        if (sym.includes('OTC') || sym.startsWith('OTC:') || sym.endsWith('.OTC')) return false;
+        if (name.includes('خارج المقصورة') || name.includes('سندات') || name.includes('شطب') || name.includes('إلغاء')) return false;
+        if (!d[2] && !d[8] && !d[9]) return false; // أسهم ميتة بدون تداول
+        return true;
+      });
+
+      const stocks = validRows.map(item => {
+        const d = item.d;
+        const sym = d[0];
+        const rawSector = d[10] || 'Miscellaneous';
+        const officialSector = resolveOfficialSector(sym, rawSector);
+        const inEgx100 = isEGX100(sym);
+
+        const cleanSym = sym.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+        const isin = HalanBrokerage.symbolToIsin[cleanSym];
+        const fund = isin && HalanBrokerage.fundamentalsCache[isin] ? HalanBrokerage.fundamentalsCache[isin].data : null;
+
+        const peVal = d[12] != null ? d[12] : (fund && fund.peRatio ? fund.peRatio : null);
+        const marketCapVal = d[11] != null ? d[11] : (fund && fund.marketCap ? fund.marketCap : 0);
+        const epsVal = (fund && fund.eps != null) ? fund.eps : (peVal && d[2] ? Number((d[2] / peVal).toFixed(2)) : null);
+        const divYieldVal = (fund && fund.dividendYieldPct != null) ? fund.dividendYieldPct : null;
+        const high52wVal = d[13] != null ? d[13] : (fund && fund.high52Week ? fund.high52Week : null);
+        const low52wVal = d[14] != null ? d[14] : (fund && fund.low52Week ? fund.low52Week : null);
+
+        const yMeta = YounitEngine.symbolToMeta.get(cleanSym);
+        const cats = HalanBrokerage.categoriesCache;
+        const isCatA = (yMeta ? yMeta.allowIntraDay : false) || (isin && cats.catA && cats.catA.has(isin)) || EGX30_SYMBOLS.has(sym);
+        const isCatB = (yMeta ? yMeta.allowTPlus1 : false) || (isin && cats.catB && cats.catB.has(isin)) || EGX70_SYMBOLS.has(sym);
+        const settlement = isCatA ? 'T0' : (isCatB ? 'T1' : 'T2');
+
+        const absChg = Math.abs(d[3] || 0);
+        const nearLimit = (absChg >= 8.5 && absChg <= 10.5) || (absChg >= 18.5 && absChg <= 20.5);
+        const volumeSpike = (d[8] || 0) > 1500000 || (d[9] || 0) > 25000000;
+        const hasInsider = HalanBrokerage.insiderNewsCache.items.some(n => 
+          (isin && n.isin === isin) || (n.reuters && n.reuters.includes(cleanSym)) || (n.heading && n.heading.includes(cleanSym))
+        );
+
+        let liveP = d[2] || 0;
+        let liveChg = d[3] || 0;
+        let liveChgAbs = d[4] || 0;
+        const yLiveQ = YounitEngine.getLiveQuote(cleanSym);
+        if (yLiveQ && yLiveQ.lastTradePrice > 0) {
+          liveP = yLiveQ.lastTradePrice;
+          if (yLiveQ.changePct != null) liveChg = yLiveQ.changePct;
+          if (yLiveQ.change != null) liveChgAbs = yLiveQ.change;
+        } else if (yMeta && yMeta.lastPrice > 0 && liveP <= 0) {
+          liveP = yMeta.lastPrice;
+        } else if (isin && HalanBrokerage.lastKnownPrice[isin] > 0) {
+          liveP = HalanBrokerage.lastKnownPrice[isin];
+        }
+        // لا نسمح لكاش حالا المتأخر باستبدال السعر اللحظي الحقيقي القادم من Younit
+        if (!yLiveQ || !yLiveQ.lastTradePrice) {
+          if (isin && HalanBrokerage.watchlistQuotesCache[isin] && HalanBrokerage.watchlistQuotesCache[isin].data) {
+            const wq = HalanBrokerage.watchlistQuotesCache[isin].data;
+            if (wq.lastTradePrice > 0) liveP = wq.lastTradePrice;
+            if (wq.changePct != null) liveChg = wq.changePct;
+            if (wq.changeAbs != null) liveChgAbs = wq.changeAbs;
+          }
+        }
+
+        if (isin && d[9]) {
+          HalanBrokerage.stockTradeValues[isin] = Number(d[9]);
+        }
+
+        const tvLogoSlug = d[17] ? String(d[17]).trim() : '';
+        const logoUrl = tvLogoSlug
+          ? `https://s3-symbol-logo.tradingview.com/${tvLogoSlug}.svg`
+          : (fund && (fund.logoUrl || fund.logo || fund.image) ? (fund.logoUrl || fund.logo || fund.image) : '');
+
+        const stock = {
+          symbol: sym,
+          cleanSymbol: cleanSym,
+          isin: isin || '',
+          name: d[1] || sym,
+          logoid: tvLogoSlug,
+          logoUrl: logoUrl,
+          price: liveP,
+          change: liveChg,
+          changeAbs: liveChgAbs,
+          open: d[5] || 0,
+          high: d[6] || 0,
+          low: d[7] || 0,
+          volume: d[8] || 0,
+          valueTraded: d[9] || 0,
+          sector: officialSector,
+          sectorRaw: rawSector,
+          marketCap: marketCapVal,
+          pe: peVal,
+          eps: epsVal,
+          divYield: divYieldVal,
+          high52w: high52wVal,
+          low52w: low52wVal,
+          rsi: d[15] || null,
+          rating: getTechnicalRating(d[16]),
+          isEgx30: EGX30_SYMBOLS.has(sym),
+          isEgx70: EGX70_SYMBOLS.has(sym),
+          isEgx33: EGX33_SYMBOLS.has(sym),
+          isEgx100: inEgx100,
+          category: settlement,
+          settlement: settlement,
+          t0Eligible: settlement === 'T0',
+          t1Eligible: settlement === 'T1',
+          t2Eligible: settlement === 'T2',
+          marginEligible: settlement === 'T0',
+          minPrice: yMeta ? yMeta.minPrice : 0,
+          maxPrice: yMeta ? yMeta.maxPrice : 0,
+          younitSecurityId: yMeta ? yMeta.securityId : null,
+          nearLimit: nearLimit,
+          volumeSpike: volumeSpike,
+          hasInsider: hasInsider
+        };
+
+        if (!sectorMap[officialSector]) {
+          sectorMap[officialSector] = {
+            name: officialSector,
+            count: 0,
+            sumChange: 0,
+            totalValue: 0,
+            stocks: []
+          };
+        }
+        sectorMap[officialSector].count++;
+        sectorMap[officialSector].sumChange += (stock.change || 0);
+        sectorMap[officialSector].totalValue += (stock.valueTraded || 0);
+        sectorMap[officialSector].stocks.push(stock.symbol);
+
+        if (!inEgx100) {
+          outsideEgx100Count++;
+          outsideEgx100SumChange += (stock.change || 0);
+          outsideEgx100TotalValue += (stock.valueTraded || 0);
+        }
+
+        return stock;
+      });
+
+      const sectors = Object.values(sectorMap)
+        .filter(s => s.count > 0)
+        .map(s => ({
+          name: s.name,
+          count: s.count,
+          avgChange: s.count ? (s.sumChange / s.count) : 0,
+          totalValue: s.totalValue,
+          stockSymbols: s.stocks
+        }))
+        .sort((a, b) => b.totalValue - a.totalValue);
+
+      // المتصدرين Top 10
+      const gainers = [...stocks].filter(s => s.change > 0).sort((a, b) => b.change - a.change).slice(0, 10);
+      const losers = [...stocks].filter(s => s.change < 0).sort((a, b) => a.change - b.change).slice(0, 10);
+      const byVolume = [...stocks].sort((a, b) => b.volume - a.volume).slice(0, 10);
+      const byValue = [...stocks].sort((a, b) => b.valueTraded - a.valueTraded).slice(0, 10);
+
+      // المربعات العلوية المطلوبة حصراً:
+      // Egx30, Egx70, Egx100, أسهم خارج المؤشرات, سعر الذهب بالجنيه, سعر الدولار بالجنيه
+      const highlightCards = {
+        egx30: {
+          title: 'مؤشر EGX 30',
+          code: 'EGX:EGX30',
+          price: egx30.price,
+          change: egx30.change,
+          changeAbs: egx30.changeAbs,
+          sub: 'الأسهم القيادية'
+        },
+        egx70: {
+          title: 'مؤشر EGX 70 EWI',
+          code: 'EGX:EGX70EWI',
+          price: egx70.price,
+          change: egx70.change,
+          changeAbs: egx70.changeAbs,
+          sub: 'الشركات المتوسطة والصغيرة'
+        },
+        egx100: {
+          title: 'مؤشر EGX 100 EWI',
+          code: 'EGX:EGX100EWI',
+          price: egx100.price,
+          change: egx100.change,
+          changeAbs: egx100.changeAbs,
+          sub: 'المؤشر الأوسع نطاقاً'
+        },
+        outsideEgx100: {
+          title: 'خارج مؤشر EGX 100',
+          count: outsideEgx100Count,
+          avgChange: outsideEgx100Count ? (outsideEgx100SumChange / outsideEgx100Count) : 0,
+          totalValue: outsideEgx100TotalValue,
+          sub: `${outsideEgx100Count} شركة متداولة`
+        },
+        gold: {
+          title: 'الذهب اللحظي (مصر)',
+          price21: goldGram21Egp,
+          price24: goldGram24Egp,
+          ounceUsd: goldOunceUsd,
+          change: goldChange,
+          sub: 'عيار 21: ' + goldGram21Egp.toLocaleString('ar-EG') + ' ج.م'
+        },
+        usd: {
+          title: 'الدولار مقابل الجنيه (USD/EGP)',
+          price: usdEgp,
+          change: usdChange,
+          sub: 'سعر الصرف اللحظي'
+        }
+      };
+
+      // حساب إجمالي سيولة السوق بالجنيه المصري (Total Market Turnover / Liquidity) بتوحيد المصدر مع MarketLiquidityTracker لمنع أي تذبذب وهمي
+      const scannedSum = stocks.reduce((sum, s) => sum + (Number(s.valueTraded) || 0), 0);
+      if (scannedSum > 0 && scannedSum >= MarketLiquidityTracker.totalValueTraded) {
+        MarketLiquidityTracker.totalValueTraded = scannedSum;
+        MarketLiquidityTracker.lastUpdated = Date.now();
+      }
+      const marketLiquidity = Math.max(MarketLiquidityTracker.getLiquidity(), scannedSum);
+      highlightCards.marketLiquidity = marketLiquidity;
+
+      const marketStatus = await HalanBrokerage.getMarketStatus();
+      const fullPayload = {
+        highlightCards,
+        stocks,
+        sectors,
+        top10: { gainers, losers, byVolume, byValue },
+        marketStatus,
+        marketLiquidity,
+        dataFreshness: {
+          receivedAt: Date.now(),
+          status: 'LIVE'
+        }
+      };
+      global._stocksApiCache = { at: Date.now(), payload: fullPayload };
+      sendJsonResponse(req, res, 200, fullPayload);
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: err.message }));
+    }
+    return;
+  }
+
+  // API 2: بيانات الشموع التاريخية بصيغة JSON للشارت بدون قيود والمؤشرات الفنية
+  if (pathname === '/api/candles') {
+    const symbol = reqUrl.searchParams.get('symbol') || 'COMI';
+    const interval = reqUrl.searchParams.get('interval') || 'D';
+    const count = parseInt(reqUrl.searchParams.get('count') || '300', 10);
+
+    try {
+      let candles = await fetchTradingViewCandles(symbol, interval, count);
+      if ((!candles || !candles.length) && (interval === 'D' || interval === '1d')) {
+        candles = await YounitEngine.fetchHistoricalCandles(symbol).catch(() => []);
+      }
+      // دمج بيانات وصفقات حالا اللحظية الحية لكسر تأخير الـ 15 دقيقة
+      candles = await enrichCandlesWithHalanRealtime(symbol, interval, candles);
+      const lastC = candles.length ? candles[candles.length - 1] : null;
+      sendJsonResponse(req, res, 200, {
+        symbol,
+        interval,
+        count: candles.length,
+        candles,
+        dataFreshness: {
+          latestPrice: lastC ? lastC.close : 0,
+          eventTime: lastC ? lastC.time * 1000 : 0,
+          receivedAt: Date.now(),
+          status: 'LIVE'
+        }
+      });
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: err.message }));
+    }
+    return;
+  }
+
+  // API 3: تحميل الشموع كملف إكسيل CSV مع تحديد المدة
+  if (pathname === '/api/export-candles') {
+    const symbol = reqUrl.searchParams.get('symbol') || 'COMI';
+    const interval = reqUrl.searchParams.get('interval') || 'D';
+    const duration = reqUrl.searchParams.get('duration') || 'all'; // 'session', '1w', '1m', '3m', '6m', '1y', 'max', 'custom'
+    let candleCount = 300;
+
+    let durationLabel = 'أقصى مدة';
+    if (duration === 'session') {
+      candleCount = 350;
+      durationLabel = 'أخر جلسة';
+    } else if (duration === '1w') {
+      candleCount = (interval === 'D' || interval === 'W') ? 5 : 250;
+      durationLabel = 'أسبوع';
+    } else if (duration === '1m') {
+      candleCount = (interval === 'D') ? 22 : 450;
+      durationLabel = 'شهر';
+    } else if (duration === '3m') {
+      candleCount = (interval === 'D') ? 66 : 700;
+      durationLabel = '3 أشهر';
+    } else if (duration === '6m') {
+      candleCount = (interval === 'D') ? 132 : 1000;
+      durationLabel = '6 أشهر';
+    } else if (duration === '1y') {
+      candleCount = (interval === 'D') ? 250 : 1500;
+      durationLabel = 'سنة';
+    } else if (duration === 'max' || duration === 'all') {
+      candleCount = 1800;
+      durationLabel = 'أقصى مدة متاحة';
+    } else if (duration === 'custom') {
+      candleCount = Math.min(2500, Math.max(10, parseInt(reqUrl.searchParams.get('count') || '300', 10)));
+      durationLabel = `${candleCount} شمعة`;
+    }
+
+    try {
+      let candles = await fetchTradingViewCandles(symbol, interval, candleCount);
+      candles = await enrichCandlesWithHalanRealtime(symbol, interval, candles);
+
+      // تدقيق فلترة "آخر جلسة": استخراج شموع تاريخ آخر جلسة تداول فقط بدقة بتوقيت القاهرة
+      if (duration === 'session' && candles.length > 0) {
+        const lastCandle = candles[candles.length - 1];
+        const lastDate = lastCandle.dateStr ? lastCandle.dateStr.slice(0, 10) : '';
+        if (lastDate) {
+          candles = candles.filter(c => c.dateStr && c.dateStr.startsWith(lastDate));
+          durationLabel = `أخر جلسة (${lastDate})`;
+        }
+      }
+
+      const csvData = generateCandlesCSV(symbol, interval, durationLabel, candles);
+      const filename = `EGX_${symbol}_${interval}_${duration}.csv`;
+
+      res.writeHead(200, {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': `attachment; filename="${filename}"`
+      });
+      res.end(csvData);
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'text/plain' });
+      res.end('Error generating CSV: ' + err.message);
+    }
+    return;
+  }
+
+  // API 4: قاعدة بيانات المفضلة المشتركة بين الموبايل والكمبيوتر (Watchlist Shared DB)
+  const WATCHLIST_FILE = path.join(__dirname, 'watchlist.json');
+  if (pathname === '/api/watchlist') {
+    if (req.method === 'GET') {
+      if (fs.existsSync(WATCHLIST_FILE)) {
+        try {
+          const content = fs.readFileSync(WATCHLIST_FILE, 'utf8');
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(content);
+          return;
+        } catch (e) {}
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end('[]');
+      return;
+    } else if (req.method === 'POST') {
+      let body = '';
+      req.on('data', chunk => body += chunk);
+      req.on('end', () => {
+        try {
+          const list = JSON.parse(body);
+          if (Array.isArray(list)) {
+            fs.writeFileSync(WATCHLIST_FILE, JSON.stringify(list, null, 2), 'utf8');
+            const syncRes = WatchlistAutoTracker.syncFromList(list, true);
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({
+              success: true,
+              count: list.length,
+              trackedSymbols: syncRes.activeSymbols,
+              added: syncRes.added,
+              removed: syncRes.removed
+            }));
+            return;
+          }
+        } catch (e) {}
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Invalid payload' }));
+      });
+      return;
+    }
+  }
+
+function normalizeDigits(str) {
+  if (str == null) return '';
+  return String(str)
+    .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+    .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
+    .replace(/[\s\u200B-\u200D\uFEFF]/g, '')
+    .trim();
+}
+
+  // رؤوس الحماية الأمنية القياسية لجميع الاستجابات
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+
+  // API 5: التحقق من الرقم السري وإدارته (PIN Security System + Brute-Force Protection)
+  const CONFIG_FILE = path.join(__dirname, 'server_config.json');
+  function getAppPin() {
+    if (process.env.APP_PIN) return normalizeDigits(process.env.APP_PIN);
+    if (fs.existsSync(CONFIG_FILE)) {
+      try {
+        const conf = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
+        if (conf.pin) return normalizeDigits(conf.pin);
+      } catch (e) {}
+    }
+    return '2210';
+  }
+
+  // التحقق من صلاحية التوكن المحفوظ (Session Token Check)
+  if (pathname === '/api/verify-token') {
+    const authHeader = req.headers['authorization'] || '';
+    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+    const correctPin = getAppPin();
+    const expectedToken = 'auth_' + Buffer.from(correctPin).toString('base64');
+    if (token && token === expectedToken) {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ success: true, valid: true }));
+    } else {
+      res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ success: false, valid: false, error: 'غير مصرح - يلزم إدخال الرقم السري' }));
+    }
+    return;
+  }
+
+  if (pathname === '/api/verify-pin' && req.method === 'POST') {
+    const clientIp = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'local').split(',')[0].trim();
+    const limitStatus = checkPinRateLimit(clientIp);
+    if (limitStatus.blocked) {
+      res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ success: false, error: `تم حظر المحاولات مؤقتاً لأسباب أمنية — حاول بعد ${limitStatus.remainingSec} ثانية` }));
+      return;
+    }
+    let body = '';
+    req.on('data', chunk => { if (body.length < 16384) body += chunk; });
+    req.on('end', () => {
+      try {
+        const { pin } = JSON.parse(body || '{}');
+        const inputPin = normalizeDigits(pin);
+        const correctPin = getAppPin();
+        if (inputPin && inputPin === correctPin) {
+          clearPinFailures(clientIp);
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ success: true, token: 'auth_' + Buffer.from(correctPin).toString('base64') }));
+          return;
+        }
+      } catch (e) {}
+      recordPinFailure(clientIp);
+      res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ success: false, error: 'الرقم السري غير صحيح' }));
+    });
+    return;
+  }
+
+  // API 6: تغيير الرقم السري من قبل المستخدم (مع دعم كيبورد الموبايل العربي وتحديث التوكن تلقائياً)
+  if (pathname === '/api/change-pin' && req.method === 'POST') {
+    let body = '';
+    req.on('data', chunk => body += chunk);
+    req.on('end', () => {
+      try {
+        const { oldPin, newPin } = JSON.parse(body);
+        const inputOld = normalizeDigits(oldPin);
+        const inputNew = normalizeDigits(newPin);
+        const currentPin = getAppPin();
+
+        if (inputOld !== currentPin) {
+          res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ success: false, error: 'الرقم السري الحالي غير صحيح' }));
+          return;
+        }
+        if (!inputNew || inputNew.length < 4) {
+          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ success: false, error: 'يجب ألا يقل الرقم الجديد عن 4 أرقام' }));
+          return;
+        }
+        fs.writeFileSync(CONFIG_FILE, JSON.stringify({ pin: inputNew }, null, 2), 'utf8');
+        const newToken = 'auth_' + Buffer.from(inputNew).toString('base64');
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ success: true, token: newToken, message: 'تم تغيير الرقم السري بنجاح' }));
+        return;
+      } catch (e) {}
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'بيانات غير صالحة' }));
+    });
+    return;
+  }
+
+  // API 7: خدمات وبيانات خادم حالا للبورصة اللحظية (Halan Real-Time Endpoints)
+  if (pathname === '/api/halan/status') {
+    try {
+      const status = await HalanBrokerage.getMarketStatus();
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(status));
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: e.message }));
+    }
+    return;
+  }
+
+  // API 7.1: التغذية اللحظية الفورية للسهم المفتوح (Live Feed: Quote + Best Bid/Ask)
+  if (pathname === '/api/halan/live-feed') {
+    const symbol = reqUrl.searchParams.get('symbol') || 'COMI';
+    try {
+      const clean = HalanBrokerage.cleanSymbol(symbol);
+
+      if (isIndexSymbol(clean)) {
+        const quote = await getLiveIndexQuote(clean);
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({
+          success: true,
+          symbol: clean,
+          isIndex: true,
+          price: quote ? quote.price : 0,
+          quote: quote ? {
+            lastTradePrice: quote.price,
+            changePct: quote.change,
+            changeAbs: quote.changeAbs,
+            cumVolume: quote.volume,
+            highPrice: quote.price,
+            lowPrice: quote.price
+          } : null,
+          bbo: null
+        }));
+        return;
+      }
+
+      if (isGlobalOrForexSymbol(clean)) {
+        const globalQ = TVLiveStream.getQuote(clean);
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({
+          success: true,
+          symbol: clean,
+          isGlobal: true,
+          price: globalQ ? globalQ.price : 0,
+          quote: globalQ ? {
+            lastTradePrice: globalQ.price,
+            changePct: globalQ.changePct,
+            changeAbs: globalQ.changeAbs,
+            cumVolume: globalQ.volume || 0,
+            highPrice: globalQ.price,
+            lowPrice: globalQ.price
+          } : null,
+          bbo: null
+        }));
+        return;
+      }
+
+      const isin = await HalanBrokerage.resolveIsin(symbol);
+      // 1. الأولوية الأولى لـ Younit Live Stream (قناة sy{SymbolID} بسرعة 0ms)
+      let younitSummary = null;
+      if (YounitEngine.isTokenValid() && YounitEngine.lsConnected) {
+        await YounitEngine.ensureSubscribed(clean).catch(() => false);
+        let ys = YounitEngine.summaryBySymbol.get(clean);
+        if (!ys || !ys.price) {
+          for (let i = 0; i < 6; i++) {
+            await new Promise(r => setTimeout(r, 100));
+            ys = YounitEngine.summaryBySymbol.get(clean);
+            if (ys && ys.price > 0) break;
+          }
+        }
+        if (ys && ys.price > 0) younitSummary = ys;
+      }
+
+      const [halanQuote, bbo] = await Promise.all([
+        younitSummary ? Promise.resolve(null) : HalanBrokerage.getSharedQuote(isin, 1200, 3500),
+        HalanBrokerage.getSharedBBO(isin, 1200, 3000)
+      ]);
+
+      const quote = younitSummary ? {
+        lastTradePrice: younitSummary.price,
+        highPrice: younitSummary.high,
+        lowPrice: younitSummary.low,
+        cumVolume: younitSummary.volume,
+        cumTradeValue: younitSummary.value,
+        changePct: younitSummary.changePct,
+        source: "YOUNIT_LIVE"
+      } : halanQuote;
+
+      // السعر اللحظي الرسمي المنفذ الحقيقي فقط - منع السقوط على عروض وطلبات الشراء العادية
+      let lastPrice = (quote && quote.lastTradePrice > 0) ? Number(quote.lastTradePrice) : null;
+      if (!lastPrice && HalanBrokerage.lastKnownPrice[isin]) {
+        lastPrice = HalanBrokerage.lastKnownPrice[isin];
+      } else if (lastPrice) {
+        HalanBrokerage.lastKnownPrice[isin] = lastPrice;
+      }
+
+      if (quote && quote.cumTradeValue > 0 && isin) {
+        HalanBrokerage.stockTradeValues[isin] = Number(quote.cumTradeValue);
+      }
+      const liveLiq = MarketLiquidityTracker.getLiquidity();
+
+      const bestBid = (younitSummary && younitSummary.bestBid > 0) ? younitSummary.bestBid : ((bbo && bbo.hasBid) ? Number(bbo.bestBid) : 0);
+      const bestAsk = (younitSummary && younitSummary.bestAsk > 0) ? younitSummary.bestAsk : ((bbo && bbo.hasAsk) ? Number(bbo.bestAsk) : 0);
+      const spread = (bestBid > 0 && bestAsk > 0) ? Number((bestAsk - bestBid).toFixed(2)) : 0;
+      const spreadPct = (bestBid > 0 && spread > 0) ? Number(((spread / bestBid) * 100).toFixed(2)) : 0;
+
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({
+        success: true,
+        symbol: clean,
+        isin,
+        price: lastPrice,
+        quote: quote || null,
+        bestBid,
+        bestAsk,
+        spread,
+        spreadPct,
+        marketLiquidity: liveLiq,
+        serverTime: Date.now()
+      }));
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ success: false, error: e.message }));
+    }
+    return;
+  }
+
+  if (pathname === '/api/halan/quote') {
+    const symbol = reqUrl.searchParams.get('symbol') || 'COMI';
+    try {
+      const clean = HalanBrokerage.cleanSymbol(symbol);
+      if (isIndexSymbol(clean)) {
+        const quote = await getLiveIndexQuote(clean);
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ success: true, symbol: clean, isIndex: true, quote }));
+        return;
+      }
+      const isin = await HalanBrokerage.resolveIsin(symbol);
+      if (YounitEngine.isTokenValid() && YounitEngine.lsConnected) {
+        await YounitEngine.ensureSubscribed(clean).catch(() => false);
+      }
+      const quote = YounitEngine.getLiveQuote(clean) || await HalanBrokerage.getSharedQuote(isin, 1500, 4000);
+      sendJsonResponse(req, res, 200, { success: true, symbol: clean, isin, source: quote?.source || 'HALAN_V39', quote });
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: e.message }));
+    }
+    return;
+  }
+
+  if (pathname === '/api/halan/depth') {
+    const symbol = reqUrl.searchParams.get('symbol') || 'COMI';
+    let isin = null;
+    try {
+      const clean = HalanBrokerage.cleanSymbol(symbol);
+      if (isIndexSymbol(clean) || isGlobalOrForexSymbol(clean)) {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({
+          success: true,
+          symbol: clean,
+          isIndex: isIndexSymbol(clean),
+          isGlobal: isGlobalOrForexSymbol(clean),
+          bestBid: 0,
+          bestAsk: 0,
+          spread: 0,
+          spreadPct: 0,
+          bids: [],
+          asks: [],
+          totalBidQty: 0,
+          totalAskQty: 0,
+          iep: {}
+        }));
+        return;
+      }
+      isin = await HalanBrokerage.resolveIsin(symbol);
+      const [orderBook, bbo] = await Promise.all([
+        HalanBrokerage.callTool('get_active_orders', { isin }, 4500).catch(() => null),
+        HalanBrokerage.getSharedBBO(isin, 1200, 3000)
+      ]);
+
+      const rawBids = (orderBook && orderBook.bids) ? orderBook.bids : [];
+      const rawAsks = (orderBook && orderBook.asks) ? orderBook.asks : [];
+
+      // إذا فشل الطلب أو تأخر وكانت الذاكرة تحتوي على عمق سابق صحيح لنفس السهم، نعيده فوراً لمنع الوميض ورجوع 50/50
+      if (!rawBids.length && !rawAsks.length && isin && HalanBrokerage.depthCache[isin]) {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(HalanBrokerage.depthCache[isin].data));
+        return;
+      }
+
+      rawBids.sort((a, b) => b.price - a.price);
+      rawAsks.sort((a, b) => a.price - b.price);
+
+      const aggBids = HalanBrokerage.aggregateOrders(rawBids, true);
+      const aggAsks = HalanBrokerage.aggregateOrders(rawAsks, false);
+
+      const totalBidQty = rawBids.reduce((s, b) => s + Number(b.qty), 0);
+      const totalAskQty = rawAsks.reduce((s, a) => s + Number(a.qty), 0);
+
+      const yLiveQ = YounitEngine.getLiveQuote(clean);
+      const bestBid = (yLiveQ && yLiveQ.bestBid > 0) ? yLiveQ.bestBid : ((bbo && bbo.hasBid) ? bbo.bestBid : (aggBids[0] ? aggBids[0].price : 0));
+      const bestAsk = (yLiveQ && yLiveQ.bestAsk > 0) ? yLiveQ.bestAsk : ((bbo && bbo.hasAsk) ? bbo.bestAsk : (aggAsks[0] ? aggAsks[0].price : 0));
+      const spread = (bestBid && bestAsk) ? Number((bestAsk - bestBid).toFixed(2)) : 0;
+      const spreadPct = (bestBid && spread) ? Number(((spread / bestBid) * 100).toFixed(2)) : 0;
+
+      const iep = HalanBrokerage.calculateIEP(rawBids, rawAsks, bestBid || bestAsk);
+
+      const payload = {
+        success: true,
+        symbol: HalanBrokerage.cleanSymbol(symbol),
+        isin,
+        bestBid,
+        bestAsk,
+        spread,
+        spreadPct,
+        totalBidQty,
+        totalAskQty,
+        aggBids,
+        aggAsks,
+        rawBids: rawBids.slice(0, 150),
+        rawAsks: rawAsks.slice(0, 150),
+        iep
+      };
+
+      if (rawBids.length > 0 || rawAsks.length > 0) {
+        if (isin) HalanBrokerage.depthCache[isin] = { data: payload, cachedAt: Date.now() };
+        SessionRamStore.recordDepthSnapshot(HalanBrokerage.cleanSymbol(symbol), payload);
+      }
+
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(payload));
+    } catch (e) {
+      if (isin && HalanBrokerage.depthCache[isin]) {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(HalanBrokerage.depthCache[isin].data));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({
+        success: true,
+        symbol: HalanBrokerage.cleanSymbol(symbol),
+        isin: isin || '',
+        bestBid: 0,
+        bestAsk: 0,
+        spread: 0,
+        spreadPct: 0,
+        totalBidQty: 0,
+        totalAskQty: 0,
+        aggBids: [],
+        aggAsks: [],
+        rawBids: [],
+        rawAsks: [],
+        iep: {}
+      }));
+    }
+    return;
+  }
+
+  // API 7.4: بث مباشر فائق السرعة لأسعار قائمة المراقبة المفضلة (MDF Watchlist Live Quotes)
+  if (pathname === '/api/halan/watchlist-quotes') {
+    const rawSymbols = (reqUrl.searchParams.get('symbols') || '').split(',').map(s => s.trim()).filter(Boolean);
+    if (rawSymbols.length > 0) WatchlistAutoTracker.seedFromBrowserIfEmpty(rawSymbols);
+    try {
+      const quotes = {};
+      const now = Date.now();
+
+      await Promise.all(rawSymbols.slice(0, 30).map(async (rawSym) => {
+        try {
+          const clean = HalanBrokerage.cleanSymbol(rawSym);
+
+          if (isIndexSymbol(clean)) {
+            const idxQ = TVLiveStream.getQuote(clean);
+            if (idxQ && idxQ.price > 0) {
+              quotes[clean] = {
+                symbol: clean,
+                price: idxQ.price,
+                lastTradePrice: idxQ.price,
+                changePct: idxQ.changePct || 0,
+                changeAbs: idxQ.changeAbs || 0,
+                volume: idxQ.volume || 0
+              };
+            }
+            return;
+          }
+
+          if (isGlobalOrForexSymbol(clean)) {
+            const globQ = TVLiveStream.getQuote(clean);
+            if (globQ && globQ.price > 0) {
+              quotes[clean] = {
+                symbol: clean,
+                price: globQ.price,
+                lastTradePrice: globQ.price,
+                changePct: globQ.changePct || 0,
+                changeAbs: globQ.changeAbs || 0,
+                volume: globQ.volume || 0
+              };
+            }
+            return;
+          }
+
+          if (YounitEngine.isTokenValid() && YounitEngine.lsConnected) {
+            YounitEngine.ensureSubscribed(clean).catch(() => false);
+            const yq = YounitEngine.getLiveQuote(clean);
+            if (yq && yq.lastTradePrice > 0) {
+              quotes[clean] = {
+                symbol: clean,
+                price: yq.lastTradePrice,
+                lastTradePrice: yq.lastTradePrice,
+                changePct: yq.changePct || 0,
+                changeAbs: 0,
+                high: yq.highPrice || null,
+                low: yq.lowPrice || null,
+                volume: yq.cumVolume || 0,
+                valueTraded: yq.cumTradeValue || 0,
+                source: 'YOUNIT_LIVE'
+              };
+              return;
+            }
+          }
+
+          const isin = await HalanBrokerage.resolveIsin(clean);
+          if (!isin) return;
+
+          if (HalanBrokerage.watchlistQuotesCache[isin] && (now - HalanBrokerage.watchlistQuotesCache[isin].cachedAt < 2500)) {
+            quotes[clean] = HalanBrokerage.watchlistQuotesCache[isin].data;
+            return;
+          }
+
+          const quote = await HalanBrokerage.getSharedQuote(isin, 2200, 3500);
+          if (quote) {
+            const lastP = Number(quote.lastTradePrice || quote.closePrice || 0);
+            const refP = Number(quote.refPrice || 0);
+            let chgPct = 0;
+            let chgAbs = 0;
+            if (refP > 0 && lastP > 0) {
+              chgAbs = Number((lastP - refP).toFixed(2));
+              chgPct = Number(((chgAbs / refP) * 100).toFixed(2));
+            }
+            if (quote.cumTradeValue > 0) {
+              HalanBrokerage.stockTradeValues[isin] = Number(quote.cumTradeValue);
+            }
+            const qData = {
+              symbol: clean,
+              isin,
+              price: lastP,
+              lastTradePrice: lastP,
+              changePct: chgPct,
+              changeAbs: chgAbs,
+              high: quote.highPrice || null,
+              low: quote.lowPrice || null,
+              volume: quote.cumVolume || 0,
+              valueTraded: quote.cumTradeValue || 0,
+              refPrice: refP
+            };
+            HalanBrokerage.watchlistQuotesCache[isin] = { data: qData, cachedAt: now };
+            if (lastP > 0) HalanBrokerage.lastKnownPrice[isin] = lastP;
+            quotes[clean] = qData;
+          }
+        } catch (e) {}
+      }));
+
+      const liveLiq = MarketLiquidityTracker.getLiquidity();
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ success: true, quotes, marketLiquidity: liveLiq }));
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ success: false, error: e.message }));
+    }
+    return;
+  }
+
+  if (pathname === '/api/halan/trades') {
+    const symbol = reqUrl.searchParams.get('symbol') || 'COMI';
+    try {
+      const clean = HalanBrokerage.cleanSymbol(symbol);
+      if (isIndexSymbol(clean) || isGlobalOrForexSymbol(clean)) {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({
+          success: true,
+          symbol: clean,
+          isIndex: isIndexSymbol(clean),
+          isGlobal: isGlobalOrForexSymbol(clean),
+          totalTrades: 0,
+          trades: []
+        }));
+        return;
+      }
+      const isin = await HalanBrokerage.resolveIsin(clean);
+      const hybrid = await YounitEngine.getTradesWithFailover(clean, isin, () => HalanBrokerage.getTrades(isin, clean));
+
+      sendJsonResponse(req, res, 200, {
+        success: true,
+        symbol: clean,
+        isin,
+        streamSource: hybrid.source,
+        latencyMs: hybrid.latencyMs,
+        fallbackReason: hybrid.fallbackReason,
+        totalTrades: hybrid.totalTrades,
+        trades: hybrid.trades,
+        younitStatus: YounitEngine.getStatus()
+      });
+    } catch (e) {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ success: false, trades: [], error: e.message }));
+    }
+    return;
+  }
+
+  if (pathname === '/api/halan/insider-news') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ success: true, count: 0, news: [] }));
+    return;
+  }
+
+  if (pathname === '/api/halan/symbol-info') {
+    const symbol = reqUrl.searchParams.get('symbol') || 'COMI';
+    try {
+      const clean = HalanBrokerage.cleanSymbol(symbol);
+      if (isIndexSymbol(clean) || isGlobalOrForexSymbol(clean)) {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({
+          success: true,
+          symbol: clean,
+          isIndex: isIndexSymbol(clean),
+          isGlobal: isGlobalOrForexSymbol(clean),
+          isin: '',
+          fundamentals: null
+        }));
+        return;
+      }
+      const isin = await HalanBrokerage.resolveIsin(clean);
+      let fundamentals = (HalanBrokerage.fundamentalsCache[isin] && HalanBrokerage.fundamentalsCache[isin].data) || null;
+      if (!fundamentals) {
+        const searchRes = await HalanBrokerage.callTool('search_symbols', { query: clean });
+        if (searchRes && searchRes.items && searchRes.items.length) {
+          fundamentals = searchRes.items[0];
+          HalanBrokerage.fundamentalsCache[isin] = { data: fundamentals, cachedAt: Date.now() };
+        }
+      }
+      const cats = await HalanBrokerage.getCategories();
+      const isCatA = (cats.catA && cats.catA.has(isin)) || EGX30_SYMBOLS.has(clean);
+      const isCatB = cats.catB && cats.catB.has(isin);
+      const settlement = isCatA ? 'T0' : (isCatB ? 'T1' : 'T2');
+
+      const younitMeta = await YounitEngine.getTradingInfo(clean).catch(() => null);
+      const finalT0 = younitMeta ? Boolean(younitMeta.allowIntraDay || isCatA) : isCatA;
+      const finalT1 = younitMeta ? Boolean(younitMeta.allowTPlus1 || isCatB) : isCatB;
+      const finalSettlement = finalT0 ? 'T0' : (finalT1 ? 'T1' : 'T2');
+
+      sendJsonResponse(req, res, 200, {
+        success: true,
+        symbol: clean,
+        isin,
+        fundamentals,
+        category: finalSettlement,
+        settlement: finalSettlement,
+        t0Eligible: finalT0,
+        t1Eligible: finalT1,
+        t2Eligible: !finalT0 && !finalT1,
+        marginEligible: finalT0,
+        minPrice: younitMeta ? younitMeta.minPrice : 0,
+        maxPrice: younitMeta ? younitMeta.maxPrice : 0,
+        younitSecurityId: younitMeta ? younitMeta.securityId : null
+      });
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: e.message }));
+    }
+    return;
+  }
+
+  // API 8: فحص صحة السيرفر والذاكرة (Render Keep-Alive & Health Check)
+  if (pathname === '/api/health') {
+    const mem = process.memoryUsage();
+    const cairo = getCairoNow();
+    sendJsonResponse(req, res, 200, {
+      success: true,
+      ok: true,
+      phase: 'phase1-ready',
+      uptimeSec: Math.round(process.uptime()),
+      memoryMB: {
+        rss: Math.round(mem.rss / 1048576),
+        heapUsed: Math.round(mem.heapUsed / 1048576)
+      },
+      cairoDate: cairo.dateStr,
+      isAwakeWindow: isEgxAwakeWindow(),
+      isTradingSession: isEgxTradingSessionNow(),
+      trackedStocksInRam: SessionRamStore.stocks.size,
+      watchlistAutoTracker: WatchlistAutoTracker.getStatus(),
+      activeSignalsCount: TrackRecordStore.getAllActiveSignals().length,
+      geminiKeyConfigured: Boolean(resolveGeminiApiKey()),
+      halanTokenConfigured: Boolean(HalanBrokerage.getToken()),
+      younitStatus: YounitEngine.getStatus(),
+      githubSyncConfigured: GitHubSync.isConfigured(),
+      stabilityMetrics: SERVER_STABILITY_METRICS
+    });
+    return;
+  }
+
+  // API 8.1: فحص صلاحية توكن حالا
+  if (pathname === '/api/ai/token-health') {
+    try {
+      const status = await HalanBrokerage.callTool('is_market_open', {}, 5000);
+      SessionRamStore.lastTokenCheck = { valid: true, checkedAt: Date.now(), error: null };
+      sendJsonResponse(req, res, 200, { success: true, valid: true, status, checkedAt: SessionRamStore.lastTokenCheck.checkedAt });
+    } catch (e) {
+      SessionRamStore.lastTokenCheck = { valid: false, checkedAt: Date.now(), error: e.message };
+      sendJsonResponse(req, res, 200, { success: false, valid: false, error: e.message, checkedAt: SessionRamStore.lastTokenCheck.checkedAt });
+    }
+    return;
+  }
+
+  // API 8.2: إحصائيات تدفق الأوامر ونسب التنفيذ والتلاعب للسهم
+  if (pathname === '/api/ai/order-flow') {
+    const symbol = HalanBrokerage.cleanSymbol(reqUrl.searchParams.get('symbol') || 'COMI');
+    const entry = SessionRamStore.stocks.get(symbol);
+    sendJsonResponse(req, res, 200, {
+      success: true,
+      symbol,
+      sessionDate: SessionRamStore.sessionDate,
+      orderFlow: entry ? entry.orderFlow : null,
+      depthSnapshotsCount: entry ? entry.depthSnapshots.length : 0
+    });
+    return;
+  }
+
+  // API 8.3: تهيئة ما قبل الجلسة (09:15 ص)
+  if (pathname === '/api/ai/pre-session-init') {
+    const expectedSecret = (process.env.CRON_SECRET || '').trim();
+    const gotSecret = (req.headers['x-cron-secret'] || reqUrl.searchParams.get('secret') || '').trim();
+    if (expectedSecret && gotSecret !== expectedSecret) {
+      sendJsonResponse(req, res, 401, { success: false, error: 'Unauthorized cron call' });
+      return;
+    }
+
+    SessionRamStore.ensureSessionDate();
+    let tokenValid = false;
+    let tokenError = null;
+    try {
+      await HalanBrokerage.callTool('is_market_open', {}, 5000);
+      tokenValid = true;
+    } catch (e) {
+      tokenError = e.message;
+    }
+
+    let restoredFromGitHub = false;
+    let dnaLoadedCount = 0;
+    if (GitHubSync.isConfigured()) {
+      try {
+        const gh = await GitHubSync.readJson(`data/sessions/${SessionRamStore.sessionDate}.json`);
+        if (gh.exists && gh.data) {
+          restoredFromGitHub = SessionRamStore.restoreFromSummary(gh.data);
+        }
+      } catch (e) {}
+      try {
+        const ghDna = await GitHubSync.readJson('data/stock_dna.json');
+        if (ghDna.exists && ghDna.data) {
+          dnaLoadedCount = StockDnaStore.importAll(ghDna.data);
+        }
+      } catch (e) {}
+      try {
+        const ghTr = await GitHubSync.readJson('data/track_record.json');
+        if (ghTr.exists && ghTr.data) TrackRecordStore.importAll(ghTr.data);
+      } catch (e) {}
+      try {
+        const ghWl = await GitHubSync.readJson('data/watchlist.json');
+        if (ghWl && ghWl.exists && Array.isArray(ghWl.data) && ghWl.data.length > 0) {
+          fs.writeFileSync(WatchlistAutoTracker.watchlistFile, JSON.stringify(ghWl.data, null, 2), 'utf8');
+          WatchlistAutoTracker.syncFromList(ghWl.data, false);
+        }
+      } catch (e) {}
+    }
+    if (!tokenValid && TelegramBot.isConfigured()) {
+      TelegramBot.sendTokenHealthAlert(tokenError).catch(() => {});
+    }
+
+    sendJsonResponse(req, res, 200, {
+      success: true,
+      action: 'pre-session-init',
+      sessionDate: SessionRamStore.sessionDate,
+      tokenValid,
+      tokenError,
+      restoredFromGitHub
+    });
+    return;
+  }
+
+  // API 8.4: نبضة الجلسة التلقائية وحفظ نقطة استعادة كل 30 دقيقة
+  if (pathname === '/api/ai/session-pulse') {
+    const expectedSecret = (process.env.CRON_SECRET || '').trim();
+    const gotSecret = (req.headers['x-cron-secret'] || reqUrl.searchParams.get('secret') || '').trim();
+    if (expectedSecret && gotSecret !== expectedSecret) {
+      sendJsonResponse(req, res, 401, { success: false, error: 'Unauthorized cron call' });
+      return;
+    }
+
+    SessionRamStore.ensureSessionDate();
+    const watchlistPath = path.join(__dirname, 'watchlist.json');
+    let wlSymbols = [];
+    if (fs.existsSync(watchlistPath)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(watchlistPath, 'utf8'));
+        if (Array.isArray(parsed)) wlSymbols = parsed.slice(0, 10);
+      } catch (e) {}
+    }
+
+    // دمج أسهم المفضلة مع أنشط 20 سهم سيولة في البورصة للمسح التلقائي في الخلفية
+    const prioritySet = new Set(wlSymbols.map(s => HalanBrokerage.cleanSymbol(s)));
+    try {
+      const topLiqRes = await fetchTradingViewScanner('https://scanner.tradingview.com/egypt/scan', {
+        filter: [{ left: 'type', operation: 'equal', right: 'stock' }],
+        columns: ['name', 'Value.Traded'],
+        sort: { sortBy: 'Value.Traded', sortOrder: 'desc' },
+        range: [0, 20]
+      }).catch(() => null);
+      if (topLiqRes && Array.isArray(topLiqRes.data)) {
+        topLiqRes.data.forEach(item => {
+          if (item.d && item.d[0]) prioritySet.add(HalanBrokerage.cleanSymbol(item.d[0]));
+        });
+      }
+    } catch (e) {}
+
+    const prioritySymbols = Array.from(prioritySet).slice(0, 25);
+    const pulsed = [];
+    const alertsTriggered = [];
+    const egx30Q = TVLiveStream.getQuote('EGX:EGX30');
+    const egx30Chg = egx30Q ? (egx30Q.changePct || 0) : 0;
+
+    if (HalanBrokerage.getToken() && isEgxTradingSessionNow()) {
+      for (const sym of prioritySymbols) {
+        try {
+          const isin = await HalanBrokerage.resolveIsin(sym);
+          if (!isin) continue;
+          const [trades, orderBook] = await Promise.all([
+            HalanBrokerage.getTrades(isin, sym).catch(() => []),
+            HalanBrokerage.callTool('get_active_orders', { isin }, 4000).catch(() => null)
+          ]);
+
+          let depthPayload = HalanBrokerage.depthCache[isin]?.data || null;
+          if (orderBook && (orderBook.bids || orderBook.asks)) {
+            const rawBids = (orderBook.bids || []).sort((a, b) => b.price - a.price);
+            const rawAsks = (orderBook.asks || []).sort((a, b) => a.price - b.price);
+            if (rawBids.length > 0 || rawAsks.length > 0) {
+              const aggBids = HalanBrokerage.aggregateOrders(rawBids, true);
+              const aggAsks = HalanBrokerage.aggregateOrders(rawAsks, false);
+              const bestBid = aggBids[0]?.price || 0;
+              const bestAsk = aggAsks[0]?.price || 0;
+              const spread = (bestBid && bestAsk) ? Number((bestAsk - bestBid).toFixed(2)) : 0;
+              const spreadPct = (bestBid && spread) ? Number(((spread / bestBid) * 100).toFixed(2)) : 0;
+              const iep = HalanBrokerage.calculateIEP(rawBids, rawAsks, bestBid || bestAsk);
+              depthPayload = {
+                success: true,
+                symbol: sym,
+                isin,
+                bestBid,
+                bestAsk,
+                spread,
+                spreadPct,
+                totalBidQty: rawBids.reduce((s, b) => s + Number(b.qty), 0),
+                totalAskQty: rawAsks.reduce((s, a) => s + Number(a.qty), 0),
+                aggBids,
+                aggAsks,
+                rawBids: rawBids.slice(0, 150),
+                rawAsks: rawAsks.slice(0, 150),
+                iep
+              };
+              HalanBrokerage.depthCache[isin] = { data: depthPayload, cachedAt: Date.now() };
+              SessionRamStore.recordDepthSnapshot(sym, depthPayload);
+            }
+          }
+
+          const ramEntry = SessionRamStore.stocks.get(sym);
+          const dna = StockDnaStore.getProfile(sym);
+          const wq = HalanBrokerage.watchlistQuotesCache[isin]?.data;
+          const analysis = runQuantAnalysis({
+            symbol: sym,
+            stockMeta: {
+              price: HalanBrokerage.lastKnownPrice[isin] || (trades[0]?.price || 0),
+              volume: wq?.volume || 0,
+              change: wq?.changePct || 0
+            },
+            depthData: depthPayload,
+            depthSnapshots: ramEntry ? ramEntry.depthSnapshots.getAll() : [],
+            trades,
+            orderFlowStats: ramEntry ? ramEntry.orderFlow : null,
+            stockDna: dna,
+            egx30ChangePct: egx30Chg
+          });
+
+          if (analysis.price > 0) {
+            TrackRecordStore.manageActiveTrades(sym, analysis.price, analysis);
+          }
+          if (analysis.tradeSetup && analysis.score >= 75) {
+            const recSig = TrackRecordStore.recordSignal(analysis, SessionRamStore.sessionDate);
+            if (recSig && recSig._isNew && TelegramBot.isConfigured()) {
+              const aiSum = await generateAutoSignalSummary(analysis, dna, egx30Q).catch(() => null);
+              await TelegramBot.sendSignalAlert(analysis, aiSum ? aiSum.text : '', recSig).catch(() => {});
+              alertsTriggered.push(sym);
+            }
+          }
+          pulsed.push(sym);
+        } catch (e) {}
+      }
+    }
+
+    let checkpointSaved = false;
+    const nowMs = Date.now();
+    if (GitHubSync.isConfigured() && (nowMs - SessionRamStore.lastCheckpointAt >= 30 * 60 * 1000)) {
+      try {
+        await GitHubSync.writeJson(
+          `data/sessions/${SessionRamStore.sessionDate}.json`,
+          SessionRamStore.getExportSummary(),
+          `chore: mid-session checkpoint ${SessionRamStore.sessionDate}`
+        );
+        SessionRamStore.lastCheckpointAt = nowMs;
+        checkpointSaved = true;
+      } catch (e) {}
+    }
+
+    sendJsonResponse(req, res, 200, {
+      success: true,
+      action: 'session-pulse',
+      sessionDate: SessionRamStore.sessionDate,
+      pulsedSymbols: pulsed,
+      alertsTriggered,
+      trackedStocksInRam: SessionRamStore.stocks.size,
+      checkpointSaved
+    });
+    return;
+  }
+
+  // API 8.5: أرشفة نهاية الجلسة إلى GitHub
+  if (pathname === '/api/ai/post-session-archive') {
+    const expectedSecret = (process.env.CRON_SECRET || '').trim();
+    const gotSecret = (req.headers['x-cron-secret'] || reqUrl.searchParams.get('secret') || '').trim();
+    if (expectedSecret && gotSecret !== expectedSecret) {
+      sendJsonResponse(req, res, 401, { success: false, error: 'Unauthorized cron call' });
+      return;
+    }
+
+    const summary = SessionRamStore.getExportSummary();
+    for (const [sym, data] of Object.entries(summary.stocks || {})) {
+      if (data.orderFlow) {
+        StockDnaStore.appendSessionOrderFlow(sym, summary.sessionDate, data.orderFlow);
+      }
+    }
+    let githubResult = { skipped: true };
+    let dnaGithubResult = { skipped: true };
+    if (GitHubSync.isConfigured()) {
+      try {
+        githubResult = await GitHubSync.writeJson(
+          `data/sessions/${summary.sessionDate}.json`,
+          summary,
+          `chore: archive EGX session ${summary.sessionDate}`
+        );
+      } catch (e) {
+        githubResult = { error: e.message };
+      }
+      try {
+        dnaGithubResult = await GitHubSync.writeJson(
+          'data/stock_dna.json',
+          StockDnaStore.exportAll(),
+          `chore: update Stock DNA profiles ${summary.sessionDate}`
+        );
+      } catch (e) {
+        dnaGithubResult = { error: e.message };
+      }
+    }
+
+    if (GitHubSync.isConfigured()) {
+      try {
+        await GitHubSync.writeJson(
+          'data/track_record.json',
+          TrackRecordStore.exportAll(),
+          `chore: archive AI track record ${summary.sessionDate}`
+        );
+      } catch (e) {}
+    }
+    sendJsonResponse(req, res, 200, {
+      success: true,
+      action: 'post-session-archive',
+      sessionDate: summary.sessionDate,
+      trackedCount: summary.trackedCount,
+      trackStats: TrackRecordStore.getStats(),
+      githubResult
+    });
+    return;
+  }
+
+  // API 8.6: التحليل الكمي اللحظي الكامل ومؤشرات VIP وتثبيت دورة حياة التوصيات (Stateful Signal Lifecycle)
+  if (pathname === '/api/ai/quant-analysis') {
+    const symbol = HalanBrokerage.cleanSymbol(reqUrl.searchParams.get('symbol') || 'COMI');
+    try {
+      const isin = await HalanBrokerage.resolveIsin(symbol).catch(() => null);
+      const ramEntry = SessionRamStore.stocks.get(symbol);
+      const depthData = (isin && HalanBrokerage.depthCache[isin]?.data) || null;
+      const trades = (isin && HalanBrokerage.tradesCache[isin]?.trades) || [];
+
+      let candlesIntraday = [];
+      let candlesDaily = [];
+      try {
+        const [rawIntra, rawDaily] = await Promise.all([
+          fetchTradingViewCandles(symbol, '15', 600).catch(() => []),
+          fetchTradingViewCandles(symbol, 'D', 300).catch(() => [])
+        ]);
+        [candlesIntraday, candlesDaily] = await Promise.all([
+          enrichCandlesWithHalanRealtime(symbol, '15', rawIntra).catch(() => rawIntra),
+          enrichCandlesWithHalanRealtime(symbol, 'D', rawDaily).catch(() => rawDaily)
+        ]);
+      } catch (e) {}
+
+      let dna = StockDnaStore.getProfile(symbol);
+      if (!dna && (candlesIntraday.length > 10 || candlesDaily.length > 10)) {
+        dna = StockDnaStore.buildFromCandles(symbol, candlesIntraday, candlesDaily, null);
+      }
+
+      const cats = HalanBrokerage.categoriesCache;
+      const isCatA = (isin && cats.catA && cats.catA.has(isin)) || EGX30_SYMBOLS.has('EGX:' + symbol) || EGX30_SYMBOLS.has(symbol);
+      const isCatB = (isin && cats.catB && cats.catB.has(isin)) || EGX70_SYMBOLS.has('EGX:' + symbol) || EGX70_SYMBOLS.has(symbol);
+      const settlement = isCatA ? 'T0' : (isCatB ? 'T1' : 'T2');
+      const egx30Q = TVLiveStream.getQuote('EGX:EGX30');
+
+      const wq = isin ? HalanBrokerage.watchlistQuotesCache[isin]?.data : null;
+      const lastD = candlesDaily.length ? candlesDaily[candlesDaily.length - 1] : null;
+      const prevD = candlesDaily.length >= 2 ? candlesDaily[candlesDaily.length - 2] : null;
+      const fallbackChg = (lastD && prevD && prevD.close > 0) ? Number((((lastD.close - prevD.close) / prevD.close) * 100).toFixed(2)) : 0;
+
+      const analysis = runQuantAnalysis({
+        symbol,
+        stockMeta: {
+          price: (isin && HalanBrokerage.lastKnownPrice[isin]) || (lastD ? lastD.close : 0),
+          volume: (wq && wq.volume) || (lastD ? lastD.volume : 0),
+          change: (wq && wq.changePct != null) ? wq.changePct : fallbackChg,
+          settlement
+        },
+        candlesIntraday,
+        candlesDaily,
+        depthData,
+        depthSnapshots: ramEntry ? ramEntry.depthSnapshots.getAll() : [],
+        trades,
+        orderFlowStats: ramEntry ? ramEntry.orderFlow : null,
+        stockDna: dna,
+        egx30ChangePct: egx30Q ? (egx30Q.changePct || 0) : 0
+      });
+
+      // 1. إدارة التوصيات النشطة أولاً لتحديث حالتها (Active -> TP1 -> TP2 / SL / Closed)
+      if (analysis.price > 0) {
+        TrackRecordStore.manageActiveTrades(symbol, analysis.price, analysis);
+      }
+
+      // 2. إصدار وتثبيت توصية جديدة فقط عند استيفاء الشروط بالكامل وعدم وجود توصية نشطة للسهم
+      let newlyIssued = false;
+      if (analysis.tradeSetup && analysis.score >= 75 && analysis.signalAction === 'BUY') {
+        const recSig = TrackRecordStore.recordSignal(analysis, getCairoNow().dateStr);
+        if (recSig && recSig._isNew) {
+          newlyIssued = true;
+          if (GitHubSync.isConfigured()) {
+            GitHubSync.writeJson('data/track_record.json', TrackRecordStore.exportAll(), `chore: issue signal ${symbol}`).catch(() => {});
+          }
+        }
+      }
+
+      // 3. تثبيت التوصية النشطة على الشارت والرادار حتى لو تراجعت النتيجة اللحظية في التحديثات التالية
+      const pinnedActiveSignal = TrackRecordStore.getActiveSignalForSymbol(symbol);
+      if (pinnedActiveSignal) {
+        analysis.tradeSetup = TrackRecordStore.toTradeSetupPayload(pinnedActiveSignal);
+        analysis.activeSignal = pinnedActiveSignal;
+      }
+
+      if (!global._aiSummaryCache) global._aiSummaryCache = new Map();
+      const cachedSum = global._aiSummaryCache.get(symbol);
+      let aiSummary = (cachedSum && (Date.now() - cachedSum.at < 120000)) ? cachedSum.summary : null;
+
+      if ((analysis.score >= 80 || newlyIssued) && (!cachedSum || (Date.now() - cachedSum.at >= 60000) || newlyIssued)) {
+        generateAutoSignalSummary(analysis, dna, egx30Q)
+          .then(sum => {
+            if (sum) global._aiSummaryCache.set(symbol, { summary: sum, at: Date.now() });
+            if (newlyIssued && pinnedActiveSignal && TelegramBot.isConfigured()) {
+              TelegramBot.sendSignalAlert(analysis, sum ? sum.text : '', pinnedActiveSignal).catch(() => {});
+            }
+          })
+          .catch(() => {});
+      }
+
+      const lastTradeTs = trades.length ? Number(trades[0].time || 0) : 0;
+      sendJsonResponse(req, res, 200, {
+        success: true,
+        analysis,
+        activeSignal: pinnedActiveSignal || null,
+        stockDna: dna,
+        aiSummary,
+        dataFreshness: {
+          latestPrice: analysis.price || 0,
+          eventTime: lastTradeTs || (candlesIntraday.length ? candlesIntraday[candlesIntraday.length - 1].time * 1000 : Date.now()),
+          receivedAt: Date.now(),
+          stalenessMs: lastTradeTs > 0 ? Math.max(0, Date.now() - lastTradeTs) : 0,
+          status: (isin && HalanBrokerage.lastKnownPrice[isin]) ? 'LIVE' : 'RECENT_CACHE'
+        }
+      });
+    } catch (e) {
+      sendJsonResponse(req, res, 500, { success: false, error: e.message });
+    }
+    return;
+  }
+
+  // API 8.65: جلب جميع التوصيات النشطة وسجلها الدائم (Active Signals & Lifecycle State)
+  if (pathname === '/api/ai/active-signals') {
+    const symbol = reqUrl.searchParams.get('symbol') ? HalanBrokerage.cleanSymbol(reqUrl.searchParams.get('symbol')) : null;
+    if (symbol) {
+      const sig = TrackRecordStore.getActiveSignalForSymbol(symbol);
+      sendJsonResponse(req, res, 200, {
+        success: true,
+        symbol,
+        activeSignal: sig,
+        tradeSetup: sig ? TrackRecordStore.toTradeSetupPayload(sig) : null
+      });
+    } else {
+      sendJsonResponse(req, res, 200, {
+        success: true,
+        activeSignals: TrackRecordStore.getAllActiveSignals(),
+        stats: TrackRecordStore.getStats()
+      });
+    }
+    return;
+  }
+
+  // API 8.7: بطاقة بصمة السهم التاريخية والسلوكية (Stock DNA)
+  if (pathname === '/api/ai/stock-dna') {
+    const symbol = HalanBrokerage.cleanSymbol(reqUrl.searchParams.get('symbol') || 'COMI');
+    let dna = StockDnaStore.getProfile(symbol);
+    if (!dna) {
+      try {
+        const [c15, cD] = await Promise.all([
+          fetchTradingViewCandles(symbol, '15', 1800).catch(() => []),
+          fetchTradingViewCandles(symbol, 'D', 500).catch(() => [])
+        ]);
+        if (c15.length || cD.length) {
+          dna = StockDnaStore.buildFromCandles(symbol, c15, cD, null);
+        }
+      } catch (e) {}
+    }
+    sendJsonResponse(req, res, 200, { success: true, symbol, profile: dna });
+    return;
+  }
+
+  // API 8.8: ماسح الفرص الحية الشامل (Live AI Alpha Scanner)
+  if (pathname === '/api/ai/alpha-scanner') {
+    const results = [];
+    const egx30Q = TVLiveStream.getQuote('EGX:EGX30');
+    const egx30Chg = egx30Q ? (egx30Q.changePct || 0) : 0;
+
+    for (const [sym, entry] of SessionRamStore.stocks.entries()) {
+      const isin = HalanBrokerage.symbolToIsin[sym];
+      const depthData = (isin && HalanBrokerage.depthCache[isin]?.data) || null;
+      const trades = (isin && HalanBrokerage.tradesCache[isin]?.trades) || [];
+      const wq = isin ? HalanBrokerage.watchlistQuotesCache[isin]?.data : null;
+      const dna = StockDnaStore.getProfile(sym);
+      const q = runQuantAnalysis({
+        symbol: sym,
+        stockMeta: {
+          price: (isin && HalanBrokerage.lastKnownPrice[isin]) || (wq?.price || 0),
+          volume: wq?.volume || 0,
+          change: wq?.changePct || 0
+        },
+        depthData,
+        depthSnapshots: entry.depthSnapshots.getAll(),
+        trades,
+        orderFlowStats: entry.orderFlow,
+        stockDna: dna,
+        egx30ChangePct: egx30Chg
+      });
+      const pinned = TrackRecordStore.getActiveSignalForSymbol(sym);
+      results.push({
+        symbol: sym,
+        price: q.price,
+        score: q.score,
+        grade: q.grade,
+        signalAction: q.signalAction,
+        verdict: q.verdict,
+        tradeSetup: pinned ? TrackRecordStore.toTradeSetupPayload(pinned) : q.tradeSetup,
+        activeSignal: pinned || null,
+        reasons: q.reasons.slice(0, 3)
+      });
+    }
+    results.sort((a, b) => b.score - a.score);
+    sendJsonResponse(req, res, 200, { success: true, count: results.length, opportunities: results });
+    return;
+  }
+
+  // API 9: المساعد الذكي المدمج لتحليل الأسهم (Gemini 2.5 Pro / Flash) مع تغذية كاملة بالشموع والدفتر والصفقات
+  if (pathname === '/api/ai/chat' && req.method === 'POST') {
+    let body = '';
+    req.on('data', chunk => body += chunk);
+    req.on('end', async () => {
+      try {
+        const { symbol = 'COMI', message = '', mode = 'pro', geminiApiKey = '' } = JSON.parse(body || '{}');
+        if (geminiApiKey && String(geminiApiKey).trim().length > 15) {
+          setRuntimeGeminiKey(geminiApiKey);
+        }
+        const clean = HalanBrokerage.cleanSymbol(symbol);
+        const isin = await HalanBrokerage.resolveIsin(clean).catch(() => null);
+        const ramEntry = SessionRamStore.stocks.get(clean);
+
+        // جلب متكامل للشموع اللحظية واليومية وعمق السوق والصفقات لضمان تحليل حقيقي 100% غير روتيني
+        const [rawIntra, rawDaily] = await Promise.all([
+          fetchTradingViewCandles(clean, '15', 600).catch(() => []),
+          fetchTradingViewCandles(clean, 'D', 260).catch(() => [])
+        ]);
+        const [candlesIntraday, candlesDaily] = await Promise.all([
+          enrichCandlesWithHalanRealtime(clean, '15', rawIntra).catch(() => rawIntra),
+          enrichCandlesWithHalanRealtime(clean, 'D', rawDaily).catch(() => rawDaily)
+        ]);
+
+        let depthData = (isin && HalanBrokerage.depthCache[isin]?.data) || null;
+        let trades = (isin && HalanBrokerage.tradesCache[isin]?.trades) || [];
+
+        let dna = StockDnaStore.getProfile(clean);
+        if (!dna && (candlesIntraday.length > 10 || candlesDaily.length > 10)) {
+          dna = StockDnaStore.buildFromCandles(clean, candlesIntraday, candlesDaily, null);
+        }
+
+        const cats = HalanBrokerage.categoriesCache;
+        const isCatA = (isin && cats.catA && cats.catA.has(isin)) || EGX30_SYMBOLS.has('EGX:' + clean) || EGX30_SYMBOLS.has(clean);
+        const isCatB = (isin && cats.catB && cats.catB.has(isin)) || EGX70_SYMBOLS.has('EGX:' + clean) || EGX70_SYMBOLS.has(clean);
+        const settlement = isCatA ? 'T0' : (isCatB ? 'T1' : 'T2');
+        const egx30Q = TVLiveStream.getQuote('EGX:EGX30');
+        const wq = isin ? HalanBrokerage.watchlistQuotesCache[isin]?.data : null;
+        const lastD = candlesDaily.length ? candlesDaily[candlesDaily.length - 1] : null;
+        const prevD = candlesDaily.length >= 2 ? candlesDaily[candlesDaily.length - 2] : null;
+        const fallbackChg = (lastD && prevD && prevD.close > 0) ? Number((((lastD.close - prevD.close) / prevD.close) * 100).toFixed(2)) : 0;
+
+        const quant = runQuantAnalysis({
+          symbol: clean,
+          stockMeta: {
+            price: (isin && HalanBrokerage.lastKnownPrice[isin]) || (lastD ? lastD.close : 0),
+            volume: (wq && wq.volume) || (lastD ? lastD.volume : 0),
+            change: (wq && wq.changePct != null) ? wq.changePct : fallbackChg,
+            settlement
+          },
+          candlesIntraday,
+          candlesDaily,
+          depthData,
+          depthSnapshots: ramEntry ? ramEntry.depthSnapshots.getAll() : [],
+          trades,
+          orderFlowStats: ramEntry ? ramEntry.orderFlow : null,
+          stockDna: dna,
+          egx30ChangePct: egx30Q ? (egx30Q.changePct || 0) : 0
+        });
+
+        const pinned = TrackRecordStore.getActiveSignalForSymbol(clean);
+        if (pinned) {
+          quant.tradeSetup = TrackRecordStore.toTradeSetupPayload(pinned);
+          quant.activeSignal = pinned;
+        }
+
+        const reply = await answerCopilotQuestion(
+          String(message || 'اعطني ملخص سكالبينج وقصير الأجل للسهم الآن'),
+          quant,
+          dna,
+          egx30Q,
+          mode !== 'flash'
+        );
+        sendJsonResponse(req, res, 200, {
+          success: true,
+          symbol: clean,
+          geminiKeyConfigured: Boolean(resolveGeminiApiKey()),
+          ...reply
+        });
+      } catch (e) {
+        sendJsonResponse(req, res, 400, { success: false, error: e.message });
+      }
+    });
+    return;
+  }
+
+  // API 9.1: لوحة كشف حساب أداء الـ AI الحية (Verified Track Record)
+  if (pathname === '/api/ai/track-record') {
+    sendJsonResponse(req, res, 200, { success: true, ...TrackRecordStore.getStats() });
+    return;
+  }
+
+  // API 9.3: حالة نظام Younit API الهجين (Live Stream + Expiry Status)
+  if (pathname === '/api/younit/status') {
+    sendJsonResponse(req, res, 200, { success: true, ...YounitEngine.getStatus() });
+    return;
+  }
+
+  // API 9.4: تحديث مفاتيح وتوكن Younit API من داخل المنصة المحمية بالـ PIN وحفظها + مزامنة GitHub
+  if (pathname === '/api/younit/update-credentials' && req.method === 'POST') {
+    const authHeader = req.headers['authorization'] || '';
+    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+    const expectedToken = 'auth_' + Buffer.from(getAppPin()).toString('base64');
+    if (!token || token !== expectedToken) {
+      sendJsonResponse(req, res, 401, { success: false, error: 'غير مصرح — يرجى تسجيل الدخول بالرقم السري' });
+      return;
+    }
+    let body = '';
+    req.on('data', chunk => { if (body.length < 32768) body += chunk; });
+    req.on('end', async () => {
+      try {
+        const { tradingId, apiKey, accessToken } = JSON.parse(body || '{}');
+        if (!tradingId && !apiKey && !accessToken) {
+          sendJsonResponse(req, res, 400, { success: false, error: 'يرجى إدخال Trading ID و API Key أو Access Token' });
+          return;
+        }
+        const status = await YounitEngine.saveCredentials({ tradingId, apiKey, accessToken }, true);
+        sendJsonResponse(req, res, 200, {
+          success: true,
+          message: status.tokenValid
+            ? 'تم حفظ مفاتيح Younit وتفعيل الاتصال بنجاح!'
+            : 'تم حفظ البيانات، وفي انتظار نجاح المصادقة مع خادم هيرميس (يعمل خط Halan V39 تلقائياً)',
+          younitStatus: status
+        });
+      } catch (e) {
+        sendJsonResponse(req, res, 400, { success: false, error: e.message });
+      }
+    });
+    return;
+  }
+
+  // API 9.2: تحديث توكن حالا من داخل المنصة المحمية (بدون تعديل ملفات)
+  if (pathname === '/api/ai/update-halan-token' && req.method === 'POST') {
+    const authHeader = req.headers['authorization'] || '';
+    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+    const expectedToken = 'auth_' + Buffer.from(getAppPin()).toString('base64');
+    if (!token || token !== expectedToken) {
+      sendJsonResponse(req, res, 401, { success: false, error: 'غير مصرح — يرجى تسجيل الدخول بالرقم السري' });
+      return;
+    }
+    let body = '';
+    req.on('data', chunk => body += chunk);
+    req.on('end', async () => {
+      try {
+        const { accessToken } = JSON.parse(body || '{}');
+        const cleanTok = String(accessToken || '').trim();
+        if (!cleanTok || cleanTok.length < 20) {
+          sendJsonResponse(req, res, 400, { success: false, error: 'التوكن غير صالح' });
+          return;
+        }
+        HalanBrokerage.runtimeTokenOverride = cleanTok;
+        sendJsonResponse(req, res, 200, { success: true, message: 'تم تحديث توكن حالا في الذاكرة الحية بنجاح' });
+      } catch (e) {
+        sendJsonResponse(req, res, 400, { success: false, error: e.message });
+      }
+    });
+    return;
+  }
+
+  // خدمة الملفات الثابتة من مجلد public (مع حماية صارمة ضد Path Traversal)
+  const decodedPath = decodeURIComponent(pathname === '/' ? '/index.html' : pathname).replace(/^[/\\]+/, '');
+  const resolvedPublicRoot = path.resolve(PUBLIC_DIR);
+  const filePath = path.resolve(resolvedPublicRoot, decodedPath);
+  if (!filePath.startsWith(resolvedPublicRoot + path.sep) && filePath !== path.join(resolvedPublicRoot, 'index.html')) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('403 Forbidden');
+    return;
+  }
+  const ext = path.extname(filePath).toLowerCase();
+  const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+
+  fs.readFile(filePath, (err, content) => {
+    if (err) {
+      if (err.code === 'ENOENT') {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('404 Not Found');
+      } else {
+        res.writeHead(500);
+        res.end('500 Server Error: ' + err.code);
+      }
+    } else {
+      res.writeHead(200, {
+        'Content-Type': contentType,
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        'Pragma': 'no-cache',
+        'Expires': '0'
+      });
+      res.end(content);
+    }
+  });
+});
+
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`====================================================`);
+  console.log(`⚡ منصة EGX PRO تعمل بنجاح!`);
+  console.log(`🌐 الرابط على جهازك: http://localhost:${PORT}`);
+  console.log(`📱 من شبكة الإنترنت / الموبايل: استخدم الاستضافة السحابية أو ngrok/Vercel`);
+  console.log(`====================================================`);
+  // تجهيز كاش حالا في الخلفية
+  HalanBrokerage.getCategories().catch(() => {});
+  HalanBrokerage.getInsiderNews().catch(() => {});
+  SelfPingManager.start();
+  WatchlistAutoTracker.start();
+  YounitEngine.start();
+  TrackRecordStore.ensureLoaded();
+  NotificationLedger.load();
+  if (GitHubSync.isConfigured()) {
+    GitHubSync.readJson(`data/sessions/${getCairoNow().dateStr}.json`)
+      .then(gh => { if (gh.exists && gh.data) SessionRamStore.restoreFromSummary(gh.data); })
+      .catch(() => {});
+    GitHubSync.readJson('data/track_record.json')
+      .then(gh => { if (gh && gh.exists && gh.data) TrackRecordStore.importAll(gh.data); })
+      .catch(() => {});
+  }
+  if (process.platform === 'win32' && !process.env.RENDER && !process.env.NO_OPEN_BROWSER) {
+    exec(`start http://localhost:${PORT}`);
+  }
+});
+
+// إدارة الذاكرة الذكية ومنع استنزاف 512MB RAM على Render + الإغلاق الآمن (Graceful Shutdown)
+const memoryGuardTimer = setInterval(() => {
+  try {
+    const now = Date.now();
+    for (const [ip, rec] of PIN_ATTEMPTS_MAP.entries()) {
+      if (now > rec.resetAt) PIN_ATTEMPTS_MAP.delete(ip);
+    }
+    const mem = process.memoryUsage();
+    const rssMB = Math.round(mem.rss / 1048576);
+    // تنظيف دوري للكاش منتهي الصلاحية لمنع تضخم الذاكرة على Render (512MB)
+    for (const [k, v] of Object.entries(HalanBrokerage.rawQuoteCache)) {
+      if (v && !v.inFlight && (now - v.fetchedAt > 300000)) delete HalanBrokerage.rawQuoteCache[k];
+    }
+    for (const [k, v] of Object.entries(HalanBrokerage.bboCache)) {
+      if (v && !v.inFlight && (now - v.fetchedAt > 300000)) delete HalanBrokerage.bboCache[k];
+    }
+    if (global._aiSummaryCache && global._aiSummaryCache.size > 40) {
+      for (const [k, v] of global._aiSummaryCache.entries()) {
+        if (now - v.at > 600000) global._aiSummaryCache.delete(k);
+      }
+    }
+    if (rssMB > 320) {
+      SERVER_STABILITY_METRICS.memoryPrunesCount += 1;
+      for (const isin of Object.keys(HalanBrokerage.tradesCache)) {
+        const tc = HalanBrokerage.tradesCache[isin];
+        if (tc && (now - tc.lastFetched > 600000)) {
+          delete HalanBrokerage.tradesCache[isin];
+        }
+      }
+      for (const isin of Object.keys(HalanBrokerage.depthCache)) {
+        const dc = HalanBrokerage.depthCache[isin];
+        if (dc && (now - dc.cachedAt > 600000)) delete HalanBrokerage.depthCache[isin];
+      }
+      if (TV_CANDLES_CACHE.size > 25) TV_CANDLES_CACHE.clear();
+      if (YounitEngine.tradesBySymbol.size > 15) {
+        const firstSym = YounitEngine.tradesBySymbol.keys().next().value;
+        if (firstSym) YounitEngine.tradesBySymbol.delete(firstSym);
+      }
+    }
+  } catch (e) {}
+}, 60000);
+if (memoryGuardTimer.unref) memoryGuardTimer.unref();
+
+function gracefulShutdown(signal) {
+  console.log(`[StabilityGuard] Received ${signal} — saving active state before exit...`);
+  try { TrackRecordStore.saveToDisk(); } catch (e) {}
+  try { NotificationLedger.save(); } catch (e) {}
+  try {
+    const todayStr = getCairoNow().dateStr;
+    if (HalanBrokerage._diskSlicesCache) {
+      fs.writeFileSync(path.join(__dirname, `halan_live_slices_${todayStr}.json`), JSON.stringify(HalanBrokerage._diskSlicesCache), 'utf8');
+    }
+  } catch (e) {}
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 2500).unref();
+}
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));

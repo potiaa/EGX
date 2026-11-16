@@ -1,0 +1,1705 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#060a12">
+  <title>EGX PRO — منصة البورصة المصرية اللحظية المتطورة</title>
+  
+  <!-- خط كايرو الرسمي وتنسيق الواجهة -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap">
+  
+  <!-- مكتبة Lightweight Charts للشارت المفتوح بدون قيود -->
+  <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+  
+  <link rel="stylesheet" href="/style.css?v=3.0">
+</head>
+<body>
+
+  <!-- شريط المؤشرات المثبت بأعلى الشاشة (Fixed Top Ticker Bar) للكمبيوتر والموبايل -->
+  <div class="global-pinned-top-bar" id="globalPinnedTopBar">
+    <div class="gpt-inner">
+      <div class="gpt-indices-group">
+        <div class="gpt-stat-item" onclick="selectStockForChart('EGX:EGX30')" title="عرض شارت مؤشر EGX30">
+          <span class="gpt-live-dot">●</span>
+          <span class="gpt-stat-lbl">EGX 30</span>
+          <span class="gpt-stat-val" id="mEgx30">--</span>
+          <span class="gpt-stat-chg" id="mEgx30Chg">--</span>
+        </div>
+        <div class="gpt-stat-divider"></div>
+        <div class="gpt-stat-item" onclick="selectStockForChart('EGX:EGX70EWI')" title="عرض شارت مؤشر EGX70">
+          <span class="gpt-live-dot">●</span>
+          <span class="gpt-stat-lbl">EGX 70</span>
+          <span class="gpt-stat-val" id="mEgx70">--</span>
+          <span class="gpt-stat-chg" id="mEgx70Chg">--</span>
+        </div>
+
+        <div class="gpt-stat-divider"></div>
+        <div class="gpt-stat-item gpt-stat-liquidity" title="إجمالي حجم التداول بالجنيه في السوق المصري">
+          <span class="gpt-stat-icon">💧</span>
+          <span class="gpt-stat-lbl">السيولة</span>
+          <span class="gpt-stat-val" id="mMarketLiquidity">--</span>
+        </div>
+
+
+      </div>
+      
+      <div class="gpt-actions-group">
+        <button type="button" id="liveStreamBadge" class="live-stream-badge is-fallback" onclick="openYounitModal()" title="اضغط لعرض حالة البث وتحديث مفاتيح Younit API">
+          <span class="lsb-dot"></span>
+          <span class="lsb-text">Halan V39</span>
+        </button>
+        <button class="btn-gpt-refresh" onclick="fetchMarketData()" title="تحديث فوري للبيانات">⟳ <span class="gpt-btn-text">تحديث فوري</span></button>
+      </div>
+
+    </div>
+
+
+  </div>
+
+  <!-- شريط التنبيه الاستباقي لانتهاء صلاحية Younit API -->
+  <div id="younitExpiryBanner" class="younit-expiry-banner hidden">
+    <div class="yeb-content">
+      <span class="yeb-icon">⚠️</span>
+      <span id="younitExpiryText" class="yeb-text">تنبيه: صلاحية Younit API على وشك الانتهاء — تعمل المنصة الآن بخط Halan V39 الاحتياطي.</span>
+    </div>
+    <div class="yeb-actions">
+      <button type="button" class="yeb-btn-renew" onclick="openYounitModal()">🔑 تجديد بيانات Younit الآن</button>
+      <button type="button" class="yeb-btn-close" onclick="dismissYounitBanner()" title="إخفاء مؤقت">✕</button>
+    </div>
+  </div>
+
+  <!-- بوابة الأمان والرقم السري الإلزامية (Mandatory PIN Gate) -->
+  <div id="mandatoryPinGate" class="pin-gate-backdrop">
+    <div class="pin-gate-card">
+      <div class="pin-gate-header">
+        <div class="pin-gate-shield">🔒</div>
+        <h2>منصة EGX <span>PRO</span> الرسمية</h2>
+        <p>المنصة محمية برقم سري — يرجى تسجيل الدخول للوصول لكافة البيانات والأسعار اللحظية</p>
+      </div>
+
+      <div class="pin-gate-form">
+        <div class="pin-input-group">
+          <input type="password" id="gatePinInput" maxlength="12" placeholder="••••" autocomplete="off" onkeydown="if(event.key==='Enter') submitGatePin()">
+        </div>
+
+
+        <div class="pin-gate-options">
+          <label>
+            <input type="checkbox" id="gateRememberMe" checked>
+            <span>تذكر هذا الجهاز (عدم طلب الـ PIN مجدداً على هذا المتصفح)</span>
+          </label>
+        </div>
+        <div id="gatePinError" class="pin-gate-error-text"></div>
+        <button type="button" class="btn-gate-submit" onclick="submitGatePin()">دخول المنصة وتأكيد الهوية 🔓</button>
+      </div>
+
+    </div>
+
+
+  </div>
+
+  <!-- شريط التنقل العلوي -->
+  <nav class="navbar">
+    <div class="brand-box">
+      <div class="terminal-brand-mark">
+        <svg class="brand-mark-svg" width="32" height="32" viewBox="0 0 32 32" fill="none">
+          <rect width="32" height="32" rx="8" fill="url(#brandGrad)" />
+          <path d="M7 23L13 15L18 20L25 9" stroke="#00F0FF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="25" cy="9" r="2.5" fill="#00E676" />
+          <defs>
+            <linearGradient id="brandGrad" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#0E1726"/>
+              <stop offset="1" stop-color="#050811"/>
+            </linearGradient>
+          </defs>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <div class="brand-title-row">
+          <span class="brand-egx">EGX</span>
+          <span class="brand-pro">PRO</span>
+          <span class="brand-badge-term">TERMINAL</span>
+        </div>
+        <span class="brand-sub">Egyptian Financial Markets Intelligence</span>
+      </div>
+    </div>
+
+
+
+    <!-- مؤشر حالة السوق الرسمي (مفتوح / مغلق / مزاد) مع العداد التنازلي -->
+    <div class="market-status-pill" id="globalMarketStatusBadge">
+      <span class="dot-status"></span>
+      <span id="marketStatusText">جاري فحص الجلسة...</span>
+    </div>
+
+    <!-- شريط إحصائيات السوق السريعة -->
+    <div class="market-summary-bar">
+      <div class="stat-pill"><span class="live-dot"></span> مباشر</div>
+      <div class="stat-pill">الشركات: <strong id="totalCountDisplay">0</strong></div>
+      <div class="stat-pill up">صاعد: <strong id="gainersCount">0</strong></div>
+      <div class="stat-pill down">هابط: <strong id="losersCount">0</strong></div>
+      <div class="stat-pill neutral">مستقر: <strong id="unchangedCount">0</strong></div>
+    </div>
+
+
+    <div class="nav-actions">
+      <button class="btn-refresh" onclick="fetchMarketData()">⟳ تحديث فوري</button>
+      
+      <button class="btn-pin-lock" onclick="openPinModal()" title="إدارة الرقم السري">🔑 إدارة PIN</button>
+      <button class="btn-logout-lock" onclick="lockPlatformNow()" title="قفل المنصة والخروج">🔒 قفل المنصة</button>
+    </div>
+
+
+  </nav>
+
+  <div class="container">
+
+    <!-- المربعات العلوية الستة المطلوبة حصراً:
+         EGX 30 | EGX 70 | EGX 100 | خارج المؤشرات | الذهب اللحظي بالجنيه | الدولار بالجنيه -->
+    <div class="top-indices-row" id="topIndicesRow">
+      <!-- يتم ملؤها ديناميكياً من app.js -->
+    </div>
+
+    <!-- شريط الوصول السريع التفاعلي للمفضلة والمتصدرين أعلى الشارت ( للكمبيوتر والموبايل ) -->
+    <div class="quick-market-switcher" id="quickMarketSwitcher">
+      <div class="qms-tabs">
+        <button class="qms-tab active" data-qms="watchlist" onclick="switchQuickStripMode('watchlist')">⭐ المفضلة (<span id="qmsWlCount">0</span>)</button>
+        <button class="qms-tab" data-qms="gainers" onclick="switchQuickStripMode('gainers')">▲ الرابحة</button>
+        <button class="qms-tab" data-qms="losers" onclick="switchQuickStripMode('losers')">▼ الخاسرة</button>
+        <button class="qms-tab" data-qms="value" onclick="switchQuickStripMode('value')">💰 السيولة</button>
+        <button class="qms-tab" data-qms="volume" onclick="switchQuickStripMode('volume')">📊 الكمية</button>
+      </div>
+      <div class="qms-tickers-track" id="qmsTickersTrack">
+        <!-- تملأ تلقائياً ببطاقات مصغرة تفاعلية للأسهم -->
+      </div>
+    </div>
+
+    <!-- بيئة العمل الرئيسية (الشارت المزدوج + لوحة التداول اللحظي + المراقبة والمتصدرين) -->
+    <div class="workstation">
+
+      <!-- استوديو الشارت المتطور -->
+      <div class="chart-studio" id="chartStudioContainer">
+        
+        <!-- شريط البحث السريع عن الأسهم وحالة السوق -->
+        <div class="chart-integrated-header" id="chartIntegratedHeader" style="display: none !important;">
+          
+          <!-- محدد السهم المدمج مع البحث -->
+          <div class="combobox-wrapper" id="stockComboboxWrapper">
+            <div class="combobox-input-box">
+              <span class="search-icon">🔍</span>
+              <input type="text" id="stockSearchInput" placeholder="ابحث باسم أو رمز السهم (CIB، فوري)..." autocomplete="off">
+              <span class="combobox-arrow">▼</span>
+            </div>
+
+            <div class="combobox-dropdown" id="stockComboboxDropdown"></div>
+          </div>
+
+          <!-- أزرار تبديل الشارت والمؤشرات والإكسيل الأساسية المثبتة -->
+          <div class="header-main-actions" id="headerMainActions">
+            <div class="engine-toggle-group">
+              <button class="engine-btn active" id="btnCustomEngineMain" onclick="switchChartEngine('custom')" title="شارت لحظي متطور بدون قيود">⚡ لحظي</button>
+              <button class="engine-btn" id="btnTvEngineMain" onclick="switchChartEngine('tv')" title="شارت TradingView الرسمي">TradingView</button>
+            </div>
+            <button class="btn-hdr-action" onclick="openIndicatorsModal()" title="المؤشرات الفنية المتقدمة">
+              <span class="tv-fx-symbol">𝑓(𝑥)</span> المؤشرات
+            </button>
+            <button class="btn-hdr-action" onclick="openExcelModal()" title="تحميل بيانات الشموع كملف Excel / CSV">
+              📥 إكسيل
+            </button>
+          </div>
+
+          <!-- شارة حالة السوق على الشارت -->
+          <div class="chart-status-badge" id="chartMarketStatusBadge">
+            <span class="dot-status"></span>
+            <span id="chartStatusText">السوق</span>
+          </div>
+
+        </div>
+
+        <!-- منطقة الشارت مع لوحة التداول المتطورة المزدوجة -->
+        
+        <!-- شريط جلسة المزاد والاستكشاف وسعر التوازن التقديري -->
+        <div class="auction-iep-ribbon" id="auctionIepRibbon">
+          <div class="a-ribbon-left">
+            <div class="a-ribbon-title-group">
+              <span class="a-pulse-dot">🎯</span>
+              <span class="a-ribbon-title">جلسة المزاد والاستكشاف</span>
+              <span class="a-ribbon-phase" id="auctionPhaseTag">الجلسة العادية</span>
+            </div>
+            <span class="a-clock" id="auctionClockDisplay">--:--:--</span>
+          </div>
+          <div class="a-ribbon-metrics">
+            <div class="a-metric-item">
+              <span class="a-lbl">السعر المتوقع</span>
+              <div class="a-val-wrap">
+                <span class="a-val a-price" id="iepMainPrice">--</span>
+                <span class="a-chg" id="iepDiff">--</span>
+              </div>
+            </div>
+            <div class="a-metric-divider"></div>
+            <div class="a-metric-item">
+              <span class="a-lbl">الحجم المتوقع</span>
+              <span class="a-val" id="astatVol">--</span>
+            </div>
+            <div class="a-metric-divider"></div>
+            <div class="a-metric-item">
+              <span class="a-lbl">ميزان السيولة</span>
+              <span class="a-val" id="astatImbalance">--</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="chart-pro-layout" id="chartProLayout">
+          
+          <!-- مساحة الشارت -->
+          <div class="chart-canvas-column">
+            <!-- حاوية شارت Lightweight Charts المفتوح بدون قيود (الافتراضي اللحظي) -->
+            <div class="chart-unified-tv-header" id="chartUnifiedHeader">
+                <!-- المجموعة اليمنى (RTL): السهم، الفريم، نوع الشموع، المؤشرات، التراجع -->
+                <div class="tv-bar-right-group">
+                  <div class="chart-inline-sym-search" id="chartInlineSymSearch">
+                    <input type="text" id="chartBarSearchInput" class="chart-bar-search-input" value="COMI" placeholder="بحث عن سهم..." autocomplete="off">
+                    <span class="chart-bar-search-icon">🔍</span>
+                    <div class="chart-bar-search-dropdown hidden" id="chartBarSearchDropdown"></div>
+                  </div>
+
+                  <div class="tv-bar-sep"></div>
+
+                  <!-- زر اختيار الفريم الفردي المنسدل المدمج (Hover للكمبيوتر / Click للموبايل) -->
+                  <div class="tv-tf-dropdown-wrap" id="tvTfDropdownWrap">
+                    <button class="tv-tf-current-btn" id="tvCurrentTfBtn" title="الفريم الزمني">
+                      <span id="tvCurrentTfLabel">يومي</span>
+                      <span class="tv-tf-arrow">▾</span>
+                    </button>
+                    <div class="tv-tf-dropdown-menu hidden" id="tvTfDropdownMenu">
+                      <div class="tv-tf-menu-item" data-tf="1" onclick="switchTimeframe('1')">1د — دقيقة (1m)</div>
+                      <div class="tv-tf-menu-item" data-tf="5" onclick="switchTimeframe('5')">5د — 5 دقائق (5m)</div>
+                      <div class="tv-tf-menu-item" data-tf="15" onclick="switchTimeframe('15')">15د — 15 دقيقة (15m)</div>
+                      <div class="tv-tf-menu-item" data-tf="60" onclick="switchTimeframe('60')">1س — ساعة (60m)</div>
+                      <div class="tv-tf-menu-item active" data-tf="D" onclick="switchTimeframe('D')">يومي — Daily (D)</div>
+                      <div class="tv-tf-menu-item" data-tf="W" onclick="switchTimeframe('W')">أسبوعي — Weekly (W)</div>
+                      <div class="tv-tf-menu-item" data-tf="M" onclick="switchTimeframe('M')">شهري — Monthly (M)</div>
+                    </div>
+                  </div>
+
+                  <div class="tv-bar-sep"></div>
+
+                  <!-- محدد نوع الشموع المدمج المنسدل الأنيق -->
+                  <div class="tv-candle-dropdown-wrap" id="tvCandleDropdownWrap">
+                    <button class="tv-tf-current-btn" id="tvCandleCurrentBtn" title="نوع الشموع">
+                      <span id="tvCandleCurrentLabel">🕯️ ▾</span>
+                    </button>
+                    <div class="tv-tf-dropdown-menu hidden" id="tvCandleDropdownMenu">
+                      <div class="tv-tf-menu-item active" onclick="CustomChartEngine.setCandleType('candles')">🕯️ شموع عادية</div>
+                      <div class="tv-tf-menu-item" onclick="CustomChartEngine.setCandleType('heikin_ashi')">📊 هيكن آشي</div>
+                    </div>
+                  </div>
+
+                  <div class="tv-bar-sep"></div>
+
+                  <!-- زر وقائمة المؤشرات المنسدلة الاحترافية fx -->
+                  <div class="tv-ind-dropdown-wrap" id="tvIndDropdownWrap">
+                    <button class="tv-bar-btn" id="btnChartIndicatorsModal" onclick="toggleIndicatorsDropdown(event)" title="المؤشرات الفنية">
+                      <span class="tv-fx-symbol">𝑓(𝑥)</span>
+                      <span class="tv-tf-arrow">▾</span>
+                    </button>
+                    <div class="tv-ind-dropdown-menu hidden" id="tvIndDropdownMenu">
+                      <div class="ind-drop-header">
+                        <div class="ind-drop-top-row">
+                          <span class="ind-drop-title"><span class="tv-fx-symbol" style="color:#38bdf8; font-weight:bold;">𝑓(𝑥)</span> المؤشرات الفنية</span>
+                          <button class="ind-drop-close-btn" onclick="closeIndicatorsDropdown(event)">✕</button>
+                        </div>
+                        <div class="ind-drop-search-wrap">
+                          <input type="text" id="indDropSearchInput" class="ind-drop-search-input" placeholder="بحث سريع في المؤشرات..." oninput="filterIndDropdown(this.value)" autocomplete="off">
+                          <span class="ind-drop-search-icon">🔍</span>
+                        </div>
+                        <div class="ind-drop-tabs">
+                          <button class="ind-drop-tab active" id="tabDropAll" onclick="switchIndDropTab('all')">الكل (19)</button>
+                          <button class="ind-drop-tab" id="tabDropStd" onclick="switchIndDropTab('std')">فنية (10)</button>
+                          <button class="ind-drop-tab" id="tabDropVip" onclick="switchIndDropTab('vip')">👑 VIP (9)</button>
+                        </div>
+                      </div>
+                      <div class="ind-drop-list" id="indDropList"></div>
+                    </div>
+                  </div>
+
+                  <div class="tv-bar-sep"></div>
+
+                  <!-- التراجع والإعادة للرسومات -->
+                  <button class="tv-bar-icon-btn" onclick="CustomChartEngine.undoDrawing()" title="تراجع (Ctrl+Z)">↩</button>
+                  <button class="tv-bar-icon-btn" onclick="CustomChartEngine.redoDrawing()" title="إعادة (Ctrl+Y)">↪</button>
+                </div>
+
+                <!-- المجموعة اليسرى (RTL): الأدوات الاحترافية، الكاميرا، وضع TV، ملء الشاشة -->
+                <div class="tv-bar-left-group">
+                  <!-- زر تحويل الشارت مقسوم نصين لحظي و TV مع تمييز الزر المفعل -->
+                  <div class="engine-toggle-group">
+                    <button class="engine-btn active" id="btnCustomEngine" onclick="switchChartEngine('custom')" title="شارت لحظي متطور بدون قيود">⚡ لحظي</button>
+                    <button class="engine-btn" id="btnTvEngine" onclick="switchChartEngine('tv')" title="شارت TradingView الرسمي">TV</button>
+                  </div>
+
+                  <div class="tv-bar-sep"></div>
+
+                  <button class="tv-bar-icon-btn" id="btnToggleVolProfile" onclick="CustomChartEngine.toggleVolumeProfile()" title="بروفايل الحجم POC">📊</button>
+                  <button class="tv-bar-icon-btn tv-camera-btn" onclick="CustomChartEngine.takeChartSnapshot()" title="لقطة شاشة عالية الدقة للشارت">📷</button>
+                  <button class="tv-bar-icon-btn" onclick="openExcelModal()" title="تحميل الشموع إكسيل CSV">📥</button>
+                  <button class="tv-bar-icon-btn" onclick="toggleChartFullscreen()" title="ملء الشاشة">⛶</button>
+                  <button class="tv-bar-icon-btn" id="btnToggleTradingDock" onclick="toggleProPanel()" title="لوحة الأوامر وعمق السوق">◀</button>
+                </div>
+              </div>
+
+            <div id="customChartWrapper" class="chart-view-box">
+              
+              <!-- شريط TradingView العلوي الموحد فائق النحافة (34px) مدمج مباشرة بحافة الشارت العليا -->
+              <!-- شريط أدوات الرسم والتحليل الرأسي على يسار الشارت (قابل للطي مع قوائم فرعية منبثقة) -->
+              <div class="clt-side-tab" id="cltSideTab" onclick="CustomChartEngine.toggleLeftToolbar()" title="طي / إظهار شريط أدوات الرسم">›</div>
+              <div class="chart-left-toolbar" id="chartLeftToolbar">
+                <button class="clt-toggle-btn" id="cltToggleBtn" onclick="CustomChartEngine.toggleLeftToolbar()" title="طي / إظهار شريط الرسم">◀</button>
+                <div class="clt-items-box">
+                  <!-- المغناطيس الذكي -->
+                  <button class="clt-tool-btn" data-tool="magnet" onclick="CustomChartEngine.toggleMagnet()" title="المغناطيس الذكي (Snap to OHLC)">🧲</button>
+                  <div class="clt-divider"></div>
+
+                  <!-- مجموعة أدوات الخطوط مع قائمة فرعية منبثقة -->
+                  <div class="clt-group-wrap">
+                    <button class="clt-tool-btn" data-tool="trendline" onclick="CustomChartEngine.setTool('trendline')" title="أدوات الخطوط">
+                      <span class="clt-icon">📈</span>
+                      <span class="clt-arrow">›</span>
+                    </button>
+                    <div class="clt-flyout-menu">
+                      <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('lines', 'trendline')">📈 خط اتجاه (Trendline)</div>
+                      <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('lines', 'ray')">↗️ شعاع ممتد (Ray)</div>
+                      <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('lines', 'hline')">➖ خط أفقي (Horizontal Line)</div>
+                      <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('lines', 'vline')">│ خط رأسي (Vertical Line)</div>
+                      <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('lines', 'channel')">⫽ قناة متوازية (Channel)</div>
+                    </div>
+                  </div>
+
+                  <!-- مجموعة أدوات فيبوناتشي مع قائمة فرعية منبثقة -->
+                  <div class="clt-group-wrap">
+                    <button class="clt-tool-btn" data-tool="fibonacci" onclick="CustomChartEngine.setTool('fibonacci')" title="أدوات فيبوناتشي">
+                      <span class="clt-icon">📊</span>
+                      <span class="clt-arrow">›</span>
+                    </button>
+                    <div class="clt-flyout-menu">
+                      <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('fib', 'fibonacci')">📊 تصحيح فيبوناتشي (Retracement)</div>
+                      <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('fib', 'fib_ext')">📈 امتداد فيبوناتشي (Extension)</div>
+                    </div>
+                  </div>
+
+                  <!-- مجموعة الأشكال والمناطق مع قائمة فرعية منبثقة -->
+                  <div class="clt-group-wrap">
+                    <button class="clt-tool-btn" data-tool="box" onclick="CustomChartEngine.setTool('box')" title="الأشكال والمناطق">
+                      <span class="clt-icon">⏹️</span>
+                      <span class="clt-arrow">›</span>
+                    </button>
+                    <div class="clt-flyout-menu">
+                      <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('shapes', 'box')">⏹️ منطقة دعم/مقاومة (Zone Box)</div>
+                      <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('shapes', 'circle')">⭕ دائرة / بيضاوي (Circle)</div>
+                      <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('shapes', 'measure')">📐 مسطرة قياس التغير (Measure)</div>
+                    </div>
+                  </div>
+
+                  <div class="clt-divider"></div>
+                  <!-- مسح جميع الرسومات -->
+                  <button class="clt-tool-btn clt-btn-danger" onclick="CustomChartEngine.clearAllDrawings()" title="مسح جميع الرسومات">🗑️</button>
+                </div>
+              </div>
+
+              <!-- كانفاس الرسم التفاعلي المدمج فوق الشارت -->
+              <canvas id="chartDrawingCanvas" class="chart-drawing-canvas"></canvas>
+
+              <!-- شارة السعر الحالي الاحترافية المميزة على عمود الأسعار -->
+              <div id="livePriceScaleBadge" class="live-price-scale-badge hidden">
+                <span class="lps-icon" id="livePriceScaleIcon">⚡</span>
+                <span class="lps-val" id="livePriceScaleVal">--</span>
+              </div>
+
+              <!-- زر العودة الفورية للشمعة اللحظية عند سحب الشارت للخلف -->
+              <button id="btnScrollRealTime" class="btn-scroll-realtime hidden" onclick="CustomChartEngine.scrollToRealTimeNow()" title="العودة إلى آخر شمعة لحظية">
+                <span class="bsrt-icon">⚡</span>
+                <span>للحظي</span>
+                <span class="bsrt-arrow">⏭</span>
+              </button>
+
+              <!-- زر التنبيه (+) التفاعلي على مقياس الأسعار الرأسي -->
+              <button id="chartScalePlusBadge" class="chart-scale-plus-badge hidden" title="إضافة تنبيه سعر">+</button>
+
+              <!-- فقاعة تنبيه السعر السريع التفاعلية باللمس / النقر (+) -->
+              <div id="tvAlertQuickBubble" class="tv-alert-popup hidden">
+                <div class="tv-alert-bubble-content" id="tvAlertBubbleStep1">
+                  <div class="tv-alert-title" id="tvAlertTitleText">COMI عند 100.50 ج.م</div>
+                  <button class="tv-alert-main-btn" onclick="CustomChartEngine.proceedToAlertSetup()">إضافة تنبيه سعر</button>
+                </div>
+                <div class="tv-alert-bubble-content hidden" id="tvAlertBubbleStep2">
+                  <div class="tv-alert-title" id="tvAlertConfirmText">تنبيه سعر جديد</div>
+                  <div class="tv-alert-price-edit-box">
+                    <span class="tv-alert-edit-lbl">سعر التنبيه:</span>
+                    <input type="number" step="0.01" class="tv-alert-price-input" id="tvAlertCustomPriceInput" placeholder="0.00">
+                    <span class="tv-alert-curr">ج.م</span>
+                  </div>
+                  <div class="tv-alert-type-toggle">
+                    <button class="tv-type-btn active" id="tvTypeOnce" onclick="CustomChartEngine.selectAlertType('once')">مرة واحدة</button>
+                    <button class="tv-type-btn" id="tvTypeRecur" onclick="CustomChartEngine.selectAlertType('recur')">متكرر</button>
+                  </div>
+                  <div class="tv-alert-actions-row">
+                    <button class="tv-alert-confirm-btn" onclick="CustomChartEngine.executeCreateAlert()">تأكيد 🚨</button>
+                    <button class="tv-alert-cancel-btn" onclick="CustomChartEngine.closeAlertBubble()">إلغاء</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- فقاعة تأكيد حذف تنبيه السعر عند الضغط على خط التنبيه -->
+              <div id="tvAlertDeleteBubble" class="tv-alert-popup hidden">
+                <div class="tv-alert-bubble-content">
+                  <div class="tv-alert-title" id="tvAlertDeleteTitle">حذف تنبيه السعر لـ COMI عند 100.50 ج.م؟</div>
+                  <button class="tv-alert-delete-btn" onclick="CustomChartEngine.executeDeleteAlert()">تأكيد 🗑️</button>
+                </div>
+              </div>
+
+              <!-- الشريط العائم القابل للتحريك لأدوات تعديل الرسم (Floating Context Bar) مطابق تماماً لـ TradingView -->
+              <div id="chartDrawingContextBar" class="tv-context-bar hidden">
+                <!-- قائمة المزيد (...) -->
+                <div class="tv-ctx-dropdown-wrap">
+                  <button class="tv-ctx-btn" id="ctxBtnMore" title="المزيد من الخيارات" onclick="CustomChartEngine.toggleContextMoreMenu(event)">
+                    <span class="ctx-dots-icon">•••</span>
+                  </button>
+                  <div class="tv-ctx-more-menu hidden" id="tvCtxMoreMenu">
+                    <div class="tv-ctx-menu-item" onclick="CustomChartEngine.cloneSelectedDrawing()">
+                      <span class="item-icon">📋</span> تكرار الرسم
+                    </div>
+                    <div class="tv-ctx-menu-item" onclick="CustomChartEngine.bringSelectedDrawingToFront()">
+                      <span class="item-icon">⬆️</span> إحضار للمقدمة
+                    </div>
+                    <div class="tv-ctx-menu-item" onclick="CustomChartEngine.sendSelectedDrawingToBack()">
+                      <span class="item-icon">⬇️</span> إرسال للخلف
+                    </div>
+                  </div>
+                </div>
+
+                <!-- زر الحذف -->
+                <button class="tv-ctx-btn tv-ctx-btn-delete" id="ctxBtnDelete" title="حذف الرسم" onclick="CustomChartEngine.deleteSelectedDrawing()">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                </button>
+
+                <!-- زر القفل -->
+                <button class="tv-ctx-btn" id="ctxBtnLock" title="قفل / فتح الرسم" onclick="CustomChartEngine.toggleDrawingLock()">
+                  <span id="ctxLockIcon">🔓</span>
+                </button>
+
+                <!-- زر الإعدادات المتقدمة (Gear / Cogwheel) -->
+                <button class="tv-ctx-btn" id="ctxBtnSettings" title="إعدادات الرسم المتقدمة" onclick="CustomChartEngine.openDrawingSettingsModal()">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="3"></circle>
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                  </svg>
+                </button>
+
+                <!-- محدد السُمك السريع (— 2px —) -->
+                <button class="tv-ctx-btn tv-ctx-thick-btn" id="ctxBtnThickness" title="تغيير سُمك الخط" onclick="CustomChartEngine.cycleDrawingThickness()">
+                  <span class="ctx-dash">—</span>
+                  <span id="ctxThicknessLabel">2px</span>
+                  <span class="ctx-dash">—</span>
+                </button>
+
+                <!-- زر النص التوضيحي للرسم (T) مع شريط اللون -->
+                <button class="tv-ctx-btn tv-ctx-t-btn" id="ctxBtnText" title="نص الرسم" onclick="CustomChartEngine.promptDrawingText()">
+                  <span class="ctx-t-letter">T</span>
+                  <span class="ctx-color-bar" id="ctxTextColorLine" style="background:#2962ff;"></span>
+                </button>
+
+                <!-- زر القلم واختيار اللون والشفافية (✏️) مع شريط اللون -->
+                <button class="tv-ctx-btn tv-ctx-color-btn" id="ctxBtnColor" title="اللون والشفافية" onclick="CustomChartEngine.toggleContextColorPicker(event)">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg>
+                  <span class="ctx-color-bar" id="ctxColorLine" style="background:#2962ff;"></span>
+                </button>
+
+                <!-- زر القوالب السريعة (⊞+) -->
+                <button class="tv-ctx-btn" id="ctxBtnTemplates" title="قوالب الأنماط السريعة" onclick="CustomChartEngine.cycleQuickColor()">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><line x1="17.5" y1="14" x2="17.5" y2="21"/><line x1="14" y1="17.5" x2="21" y2="17.5"/></svg>
+                </button>
+
+                <!-- مقبض سحب الشريط العائم (⋮⋮) -->
+                <div class="tv-ctx-drag-handle" id="ctxDragHandle" title="اسحب لتحريك الشريط">
+                  <span>⋮⋮</span>
+                </div>
+              </div>
+
+              <!-- نافذة اختيار اللون والشفافية المنبثقة (TradingView Color Picker with Opacity Slider) -->
+              <div id="tvColorPickerPopup" class="tv-color-picker-popup hidden">
+                <div class="tv-cp-swatches-grid" id="tvCpSwatchesGrid"></div>
+                <div class="tv-cp-custom-row">
+                  <button class="tv-cp-add-custom-btn" onclick="CustomChartEngine.promptCustomColor()" title="إضافة لون مخصص">+</button>
+                </div>
+                <div class="tv-cp-divider"></div>
+                <!-- Opacity Slider -->
+                <div class="tv-cp-opacity-row">
+                  <span class="tv-cp-opacity-val" id="tvCpOpacityVal">%100</span>
+                  <div class="tv-cp-slider-track-wrap">
+                    <input type="range" min="0" max="100" value="100" class="tv-cp-slider" id="tvCpOpacitySlider" oninput="CustomChartEngine.onOpacitySliderChange(this.value)">
+                  </div>
+                  <span class="tv-cp-opacity-label">الشفافية</span>
+                </div>
+                <!-- Thickness selector -->
+                <div class="tv-cp-section-title">السُّمْك</div>
+                <div class="tv-cp-thickness-row">
+                  <button class="tv-cp-thick-btn" data-thick="1" onclick="CustomChartEngine.setThicknessFromPicker(1)"><span style="height:1px;"></span></button>
+                  <button class="tv-cp-thick-btn active" data-thick="2" onclick="CustomChartEngine.setThicknessFromPicker(2)"><span style="height:2px;"></span></button>
+                  <button class="tv-cp-thick-btn" data-thick="3" onclick="CustomChartEngine.setThicknessFromPicker(3)"><span style="height:3px;"></span></button>
+                  <button class="tv-cp-thick-btn" data-thick="4" onclick="CustomChartEngine.setThicknessFromPicker(4)"><span style="height:4px;"></span></button>
+                </div>
+                <!-- Pattern selector -->
+                <div class="tv-cp-section-title">نمط الخط</div>
+                <div class="tv-cp-pattern-row">
+                  <button class="tv-cp-pattern-btn" data-pattern="dotted" onclick="CustomChartEngine.setPatternFromPicker('dotted')">••••••</button>
+                  <button class="tv-cp-pattern-btn" data-pattern="dashed" onclick="CustomChartEngine.setPatternFromPicker('dashed')">‒ ‒ ‒ ‒</button>
+                  <button class="tv-cp-pattern-btn active" data-pattern="solid" onclick="CustomChartEngine.setPatternFromPicker('solid')">━━━━</button>
+                </div>
+              </div>
+
+              <!-- نافذة إعدادات الرسم المتقدمة ذات التبويبات (TradingView Drawing Settings Modal) -->
+              <div id="tvDrawingSettingsModal" class="tv-modal-backdrop hidden">
+                <div class="tv-settings-modal-box">
+                  <div class="tv-modal-header">
+                    <span class="tv-modal-title" id="tvDrawingSettingsTitle">إعدادات الرسم</span>
+                    <button class="tv-modal-close" onclick="CustomChartEngine.closeDrawingSettingsModal()">✕</button>
+                  </div>
+                  <!-- Tabs Header -->
+                  <div class="tv-modal-tabs">
+                    <button class="tv-tab-btn active" data-tab="style" onclick="CustomChartEngine.switchSettingsTab('style')">النمط</button>
+                    <button class="tv-tab-btn" data-tab="fib" id="tabBtnFib" onclick="CustomChartEngine.switchSettingsTab('fib')" style="display:none;">مستويات فيبوناتشي</button>
+                    <button class="tv-tab-btn" data-tab="text" id="tabBtnText" onclick="CustomChartEngine.switchSettingsTab('text')">النص</button>
+                    <button class="tv-tab-btn" data-tab="coords" onclick="CustomChartEngine.switchSettingsTab('coords')">الإحداثيات</button>
+                    <button class="tv-tab-btn" data-tab="vis" onclick="CustomChartEngine.switchSettingsTab('vis')">الظهور</button>
+                  </div>
+                  <!-- Tab Contents -->
+                  <div class="tv-tab-contents">
+                    <!-- Style Tab -->
+                    <div class="tv-tab-pane active" id="paneStyle">
+                      <div class="tv-style-split-view">
+                        <!-- Right Panel: Color Grid & Sliders (Matching TradingView Reference) -->
+                        <div class="tv-style-picker-col">
+                          <div class="tv-cp-swatches-grid" id="tvModalSwatchesGrid"></div>
+                          <div class="tv-cp-custom-row">
+                            <button class="tv-cp-add-custom-btn" onclick="CustomChartEngine.promptCustomColor()" title="إضافة لون مخصص">+</button>
+                          </div>
+                          <div class="tv-cp-divider"></div>
+                          <!-- Opacity Slider -->
+                          <div class="tv-cp-opacity-row">
+                            <span class="tv-cp-opacity-val" id="tvModalOpacityVal">%100</span>
+                            <div class="tv-cp-slider-track-wrap">
+                              <input type="range" min="0" max="100" value="100" class="tv-cp-slider" id="tvModalOpacitySlider" oninput="CustomChartEngine.onModalOpacitySliderChange(this.value)">
+                            </div>
+                            <span class="tv-cp-opacity-label">الشفافية</span>
+                          </div>
+                          <!-- Thickness selector -->
+                          <div class="tv-cp-section-title">السُّمْك</div>
+                          <div class="tv-cp-thickness-row">
+                            <button class="tv-cp-thick-btn" data-thick="1" onclick="CustomChartEngine.setThicknessFromPicker(1)"><span style="height:1px;"></span></button>
+                            <button class="tv-cp-thick-btn active" data-thick="2" onclick="CustomChartEngine.setThicknessFromPicker(2)"><span style="height:2px;"></span></button>
+                            <button class="tv-cp-thick-btn" data-thick="3" onclick="CustomChartEngine.setThicknessFromPicker(3)"><span style="height:3px;"></span></button>
+                            <button class="tv-cp-thick-btn" data-thick="4" onclick="CustomChartEngine.setThicknessFromPicker(4)"><span style="height:4px;"></span></button>
+                          </div>
+                          <!-- Pattern selector -->
+                          <div class="tv-cp-section-title">نمط الخط</div>
+                          <div class="tv-cp-pattern-row">
+                            <button class="tv-cp-pattern-btn" data-pattern="dotted" onclick="CustomChartEngine.setPatternFromPicker('dotted')">••••••</button>
+                            <button class="tv-cp-pattern-btn" data-pattern="dashed" onclick="CustomChartEngine.setPatternFromPicker('dashed')">‒ ‒ ‒ ‒</button>
+                            <button class="tv-cp-pattern-btn active" data-pattern="solid" onclick="CustomChartEngine.setPatternFromPicker('solid')">━━━━</button>
+                          </div>
+                        </div>
+
+                        <!-- Left Panel: Line Options & Text -->
+                        <div class="tv-style-opts-col">
+                          <div class="tv-form-row">
+                            <label>تمديد الخط:</label>
+                            <div class="tv-checkbox-group">
+                              <label class="tv-check-label"><input type="checkbox" id="tvSetExtendLeft"> لليسار</label>
+                              <label class="tv-check-label"><input type="checkbox" id="tvSetExtendRight"> لليمين</label>
+                            </div>
+                          </div>
+                          <div class="tv-form-row">
+                            <label>النص المعروض:</label>
+                            <input type="text" id="tvSetTextInput" class="tv-input-text" placeholder="اكتب نصاً للرسم (اختياري)">
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- Fibonacci Levels Tab Pane (Compact 2-Column Grid) -->
+                    <div class="tv-tab-pane" id="paneFib">
+                      <div class="tv-fib-levels-table" id="tvFibLevelsContainer">
+                        <div id="tvFibLevelsRows"></div>
+                      </div>
+                      <div class="tv-fib-options-row">
+                        <label class="tv-check-label"><input type="checkbox" id="tvFibFillBg" checked> تلوين الخلفية بين المستويات</label>
+                        <label class="tv-check-label"><input type="checkbox" id="tvFibExtendLines"> تمديد الخطوط لليمين</label>
+                      </div>
+                    </div>
+
+                    <!-- Text Settings Tab Pane -->
+                    <div class="tv-tab-pane" id="paneText">
+                      <div class="tv-form-row">
+                        <label>نص التسمية:</label>
+                        <input type="text" id="tvSetTextInputPane" class="tv-input-text" placeholder="اكتب نصاً للرسم...">
+                      </div>
+                      <div class="tv-form-row">
+                        <label>حجم الخط:</label>
+                        <select id="tvSetFontSize" class="tv-input-select">
+                          <option value="12">12px صغير</option>
+                          <option value="14" selected>14px قياسي</option>
+                          <option value="16">16px متوسط</option>
+                          <option value="20">20px كبير</option>
+                          <option value="24">24px عريض</option>
+                        </select>
+                      </div>
+                      <div class="tv-form-row">
+                        <label class="tv-check-label"><input type="checkbox" id="tvSetTextBold"> خط عريض Bold</label>
+                      </div>
+                    </div>
+
+                    <!-- Coordinates Tab -->
+                    <div class="tv-tab-pane" id="paneCoords">
+                      <div class="tv-form-row">
+                        <label>السعر الأول (P1):</label>
+                        <input type="number" step="0.01" id="tvSetPrice1" class="tv-input-text">
+                      </div>
+                      <div class="tv-form-row" id="tvSetPrice2Row">
+                        <label>السعر الثاني (P2):</label>
+                        <input type="number" step="0.01" id="tvSetPrice2" class="tv-input-text">
+                      </div>
+                    </div>
+
+                    <!-- Visibility Tab -->
+                    <div class="tv-tab-pane" id="paneVis">
+                      <div class="tv-form-row-col">
+                        <label>إظهار في الفريمات:</label>
+                        <div class="tv-vis-grid">
+                          <label class="tv-check-label"><input type="checkbox" checked id="vis1m"> 1 دقيقة</label>
+                          <label class="tv-check-label"><input type="checkbox" checked id="vis5m"> 5 دقائق</label>
+                          <label class="tv-check-label"><input type="checkbox" checked id="vis15m"> 15 دقيقة</label>
+                          <label class="tv-check-label"><input type="checkbox" checked id="vis1h"> 1 ساعة</label>
+                          <label class="tv-check-label"><input type="checkbox" checked id="visD"> يومي</label>
+                          <label class="tv-check-label"><input type="checkbox" checked id="visW"> أسبوعي</label>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <!-- Footer Buttons -->
+                  <div class="tv-modal-footer">
+                    <button class="tv-btn tv-btn-secondary" onclick="CustomChartEngine.closeDrawingSettingsModal()">إلغاء</button>
+                    <button class="tv-btn tv-btn-primary" onclick="CustomChartEngine.applyDrawingSettings()">موافق</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- طبقة العرض المدمجة داخل الشارت مثل TradingView تماماً (OHLC + المؤشرات) -->
+              <div class="tv-canvas-overlay" id="tvCanvasOverlay">
+                <!-- شريط معلومات الشمعة العلوي مدمج في أقصى اليسار داخل الكانفاس -->
+                <div class="lw-ohlc-bar" id="lwOhlcBar"></div>
+
+                <!-- قائمة المؤشرات النشطة المدمجة مباشرة تحت بيانات الشمعة -->
+                <div class="chart-indicators-legend" id="chartIndicatorsLegend"></div>
+              </div>
+
+
+              <div id="lwMainChart"></div>
+              <!-- الفاصل التفاعلي للسحب وتغيير مساحة المؤشرات -->
+              <div id="chartSplitter" class="chart-splitter" title="اسحب لأعلى أو لأسفل لتغيير مساحة المؤشرات">
+                <span class="splitter-handle"></span>
+              </div>
+
+
+              <div id="lwSubChart"></div>
+            </div>
+
+            <!-- حاوية شارت TradingView الرسمي -->
+            <div id="tvChartWrapper" class="chart-view-box hidden"></div>
+          </div>
+
+
+          <!-- لوحة التداول الاحترافية المتناسقة: عمودين متجاورين متساويين (أوامر وصفقات جمب مزاد وإفصاحات) -->
+          <div class="pro-trading-panel" id="proTradingPanel">
+            
+            <div class="pro-panel-header" id="proPanelHeader">
+              <div class="pro-sym-meta">
+                <span class="pro-sym-name" id="proPanelSymbol">COMI</span>
+                <span class="pro-sym-price" id="proPanelPrice">--</span>
+                <span class="pro-sym-change" id="proPanelChange">--</span>
+                <span class="pro-pace-badge pace-calm" id="proPaceBadge" title="مؤشر سرعة التنفيذ اللحظي">هادئ</span>
+              </div>
+
+
+              <button class="btn-panel-minimize" id="btnProPanelMinimize" onclick="toggleProPanelContent()" title="طي لوحة التداول">
+                <span id="panelCollapseArrow" class="panel-collapse-arrow">▼</span> طي
+              </button>
+            </div>
+
+            <!-- محتوى لوحة التداول القابل للطي مع بقاء الشريط العلوي ثابتاً في مكانه -->
+            <div id="proPanelContent" class="pro-panel-collapsible-content">
+              <!-- الشبكة المزدوجة المتناسقة: دفتر الأوامر المطور + سجل الصفقات وجلسة المزاد -->
+              <div class="trading-dual-columns">
+
+              <!-- العمود 1: دفتر الأوامر وعمق السوق الموسع المريح للعين -->
+              <div class="trading-subcol trading-depth-col">
+                <div class="trading-subcard depth-main-card">
+                  <div class="subcard-header depth-header-pro">
+                    <div class="depth-header-top-row">
+                      <div class="subcard-title">📊 عمق السوق ودفتر الأوامر</div>
+                      <div class="depth-mode-pills">
+                        <button class="dmode-btn active" data-mode="top5" onclick="setDepthViewMode('top5')">5</button>
+                        <button class="dmode-btn" data-mode="top10" onclick="setDepthViewMode('top10')">10</button>
+                        <button class="dmode-btn" data-mode="full" onclick="setDepthViewMode('full')">الكل</button>
+                      </div>
+                    </div>
+                    <div class="depth-unified-power-card">
+                      <div class="depth-header-metrics-row">
+                        <span class="depth-metric-pill metric-bid-pill">الطلبات: <b id="totalBidsCount">0</b></span>
+                        <span class="depth-metric-pill metric-spread-pill" id="depthSpreadLabel">الفارق: 0.00 (0.00%)</span>
+                        <span class="depth-metric-pill metric-ask-pill">العروض: <b id="totalAsksCount">0</b></span>
+                      </div>
+                      <div class="power-bar-box-pro">
+                        <div class="power-bar-pro">
+                          <div class="power-bid-pro" id="powerBidBar" style="width: 50%;">طلب 50%</div>
+                          <div class="power-ask-pro" id="powerAskBar" style="width: 50%;">عرض 50%</div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- جدول دفتر الأوامر بخطوط مريحة ومسافات واسعة -->
+                  <div class="depth-table-wrapper" id="depthTableWrapper">
+                    <table class="depth-grid-table">
+                      <thead>
+                        <tr>
+                          <th class="th-bid-qty">الكمية</th>
+                          <th class="th-bid-price">طلب</th>
+                          <th class="th-ask-price">عرض</th>
+                          <th class="th-ask-qty">الكمية</th>
+                        </tr>
+                      </thead>
+                      <tbody id="depthGridBody">
+                        <tr><td colspan="4" class="empty-depth">لا توجد أوامر نشطة حالياً</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+              </div>
+
+
+
+              <!-- العمود 2: سجل التنفيذات والصفقات الحية المباشرة -->
+              <div class="trading-subcol trading-tape-col">
+                <div class="trading-subcard tape-main-card">
+                  <div class="subcard-header tape-header-slim">
+                    <div class="tape-header-top-row">
+                      <div class="subcard-title">⚡ الصفقات الحية (<span id="tradesBadgeCount">0</span>)</div>
+                      <div class="limit-buttons">
+                        <button class="btn-limit" data-limit="50" onclick="setTradesDisplayLimit(50)">50</button>
+                        <button class="btn-limit active" data-limit="100" onclick="setTradesDisplayLimit(100)">100</button>
+                        <button class="btn-limit" data-limit="all" onclick="setTradesDisplayLimit('all')">الكل</button>
+                      </div>
+                    </div>
+                  </div>
+                  <!-- سجل الصفقات -->
+                <div class="tab-pane active" id="paneTrades">
+                  <div class="trading-subcard tape-fullscreen-card">
+                    <div class="trades-table-wrapper" id="tradesTableWrapper">
+                      <table class="trades-grid-table">
+                        <thead>
+                          <tr>
+                            <th>الوقت</th>
+                            <th>السعر</th>
+                            <th>الكمية</th>
+                            <th>القيمة (ج.م)</th>
+                          </tr>
+                        </thead>
+                        <tbody id="tradesGridBody">
+                          <tr><td colspan="4" class="empty-depth">لا توجد صفقات منفذة مسجلة حالياً</td></tr>
+                        </tbody>
+                      </table>
+                    </div>
+
+                  </div>
+
+
+                </div>
+
+                <!-- التبويب 2: جلسة المزاد الذكية ورادار التدفق بكامل الارتفاع والمساحة الواسعة -->
+                <div class="tab-pane hidden" id="paneAuction" style="display:none !important;">
+                  <div class="trading-subcard auction-fullscreen-card">
+                    <div class="subcard-header">
+                      <div class="subcard-title">🎯 محرك المزاد وسعر التوازن التقديري (IEP)</div>
+                      <span class="auction-clock" id="auctionClockDisplay">--:--:--</span>
+                    </div>
+
+
+                    <div class="auction-card-inner">
+                      <div class="iep-highlight-box large-iep-box">
+                        <div class="iep-title">سعر الإغلاق / الافتتاح التقديري المتوقع:</div>
+                        <div class="iep-price-row">
+                          <span class="iep-main-price" id="iepMainPrice">--</span>
+                          <span class="iep-diff" id="iepDiff">--</span>
+                        </div>
+
+
+                        <div class="iep-subtext" id="auctionPhaseTag">وضع الجلسة: فحص...</div>
+                      </div>
+
+                      <div class="auction-stats-2col large-stats-grid">
+                        <div class="astat-box">
+                          <div class="astat-title">كمية التنفيذ المتوقعة</div>
+                          <div class="astat-num" id="astatVol">--</div>
+                        </div>
+
+                        <div class="astat-box">
+                          <div class="astat-title">فائض سيولة المزاد</div>
+                          <div class="astat-num" id="astatImbalance">--</div>
+                        </div>
+
+
+                      </div>
+
+                      <!-- رادار مراقبة تدفق الأوامر والتلاعب الممتد للجلسة -->
+                      <div class="auction-radar-box large-radar-box">
+                        <div class="radar-header">
+                          <span>🛡️ رادار تدفق الأوامر والتلاعب اللحظي:</span>
+                        </div>
+
+                        <div class="radar-logs-list" id="auctionRadarLogs">
+                          <div class="radar-log-item">
+                            <span class="rlog-time">الرادار</span>
+                            <span class="rlog-msg">جاري رصد أي سحب أو ضخ أو تعديل للأوامر...</span>
+                          </div>
+
+
+                        </div>
+                      </div>
+
+                    </div>
+
+
+                  </div>
+                </div>
+
+
+              </div>
+
+ <!-- نهاية trading-tape-col -->
+
+            </div> <!-- نهاية trading-dual-columns -->
+
+          </div>
+ <!-- نهاية proPanelContent -->
+
+        </div>
+
+ <!-- نهاية proTradingPanel -->
+
+      </div> <!-- نهاية chartProLayout -->
+
+        <!-- رادار الذكاء الاصطناعي وسلوك السهم اللحظي (AI Tactical Radar Dock Pro) -->
+        <div class="ai-tactical-dock ai-dock-pro" id="aiTacticalDock">
+          <div class="ai-dock-top-row">
+            <div class="ai-dock-brand">
+              <span class="ai-pulse-icon">🤖</span>
+              <span class="ai-dock-label">رادار الذكاء الاصطناعي</span>
+              <span class="ai-status-pill" id="aiStatusPill">نشط</span>
+              <span class="ai-dock-badge" id="aiGradeBadge">AI Ready</span>
+            </div>
+
+            <div class="ai-flow-radar-badge" id="tapeFlowStatusStrip">
+              <span class="flow-pulse-dot">●</span>
+              <span class="flow-label">التدفق:</span>
+              <span class="flow-status" id="tapeFlowStatus">رصد لحظي...</span>
+            </div>
+
+            <div class="ai-dock-actions">
+              <button class="ai-dock-btn ai-dock-btn-gold" onclick="openAiCopilotModal()" title="المساعد الذكي المدمج لتحليل الأسهم">🤖 المحلل الذكي</button>
+              <button class="ai-dock-btn ai-dock-btn-gold" onclick="openAlphaScannerModal()" title="ماسح الفرص الحية Grade A+">⚡ ماسح Alpha</button>
+              <button class="ai-dock-btn" onclick="openStockDnaModal()" title="بطاقة بصمة السهم التاريخية">🧬 بصمة السهم</button>
+              <button class="ai-dock-btn" onclick="openTrackRecordModal()" title="كشف حساب أداء التوصيات">📈 سجل الأداء</button>
+              <button class="ai-dock-btn" id="btnToggleTradeOverlay" onclick="toggleChartTradeSetup()" title="إظهار/إخفاء صفقة Entry/SL/TP">🎯 الصفقة</button>
+              <button class="ai-dock-btn" onclick="openHalanTokenModal()" title="تحديث توكن حالا من المنصة">🔑 التوكن</button>
+            </div>
+          </div>
+
+          <div class="ai-dock-signal-row" id="aiSignalsStream">
+            <div class="ai-signal-card ai-signal-card-pro">
+              <span class="ai-signal-text" id="aiSignalText">جاري قراءة دفتر الأوامر وتدفق السيولة اللحظية...</span>
+            </div>
+          </div>
+        </div>
+
+    </div>
+ <!-- نهاية chartStudioContainer -->
+
+    </div> <!-- نهاية workstation -->
+
+    <!-- اللوحة السفلية الشاملة: قائمة المراقبة الذكية + المتصدرون Top 10 بعرض المنصة الكامل -->
+    <div class="bottom-market-deck">
+      <div class="bottom-deck-grid">
+        <!-- بطاقة قائمة المراقبة والمفضلة المتقدمة (Multi-Watchlist Pro) -->
+        <div class="watchlist-card deck-card">
+          <div class="watchlist-card-header">
+            <div class="wl-header-right">
+              <!-- محدد القائمة النشطة المنسدل السريع -->
+              <div class="wl-selector-group">
+                <button class="wl-current-list-btn" id="wlCurrentListBtn" onclick="toggleWatchlistsDropdown(event)" title="تبديل قائمة المراقبة">
+                  <span class="wl-star-ico">⭐</span>
+                  <span id="wlActiveListName">المفضلة الرئيسية</span>
+                  <span class="wl-badge-count" id="sideWatchlistCount">0</span>
+                  <span class="wl-arrow-down">▾</span>
+                </button>
+                <div class="wl-dropdown-panel hidden" id="wlDropdownPanel">
+                  <div class="wl-lists-items" id="wlListsItemsContainer"></div>
+                </div>
+              </div>
+
+              <!-- أزرار إدارة القوائم الأنيقة والسريعة -->
+              <button class="wl-icon-btn" onclick="promptCreateNewWatchlist()" title="إنشاء قائمة جديدة">➕</button>
+              <button class="wl-icon-btn" onclick="renameActiveWatchlist()" title="تعديل اسم القائمة الحالية">✏️</button>
+              <button class="wl-icon-btn wl-del-btn" id="btnDeleteWatchlist" onclick="deleteActiveWatchlist()" title="حذف القائمة الحالية">🗑️</button>
+            </div>
+
+            <!-- الجانب الأيسر: زر إضافة سهم سريع للقائمة النشطة -->
+            <div class="wl-header-left">
+              <div class="wl-add-box">
+                <button class="wl-add-btn" id="btnToggleWlAddPopover" onclick="toggleWlAddStockPopover(event)" title="إضافة سهم للقائمة">
+                  <span class="wl-plus-icon">+</span>
+                  <span>إضافة سهم</span>
+                </button>
+                <div class="wl-add-popover hidden" id="wlAddStockPopover">
+                  <input type="text" id="wlStockSearchInput" placeholder="بحث باسم أو كود السهم..." oninput="filterWatchlistAddOptions(this.value)" autocomplete="off">
+                  <div class="wl-search-results" id="wlSearchResults"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="watchlist-items-list" id="sideWatchlistList">
+            <div class="empty-watchlist-hint">اضغط على <b>+ إضافة سهم</b> لإضافة أسهمك المفضلة هنا</div>
+          </div>
+        </div>
+
+        <!-- لوحة المتصدرين العشرة Top 10 -->
+        <div class="leaders-panel deck-card">
+          <div class="leaders-header">
+            <div class="card-h-title">🏆 المتصدرون (Top 10)</div>
+            <div class="leaders-tabs">
+              <button class="leader-tab active" data-type="gainers" onclick="switchLeaderTab('gainers')">صعوداً ▲</button>
+              <button class="leader-tab" data-type="losers" onclick="switchLeaderTab('losers')">هبوطاً ▼</button>
+              <button class="leader-tab" data-type="volume" onclick="switchLeaderTab('volume')">كمية 📊</button>
+              <button class="leader-tab" data-type="value" onclick="switchLeaderTab('value')">سيولة 💰</button>
+            </div>
+          </div>
+          <div class="leaders-list compact-leaders-list" id="leadersList"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- قسم الخريطة الحرارية الرسمية لقطاعات البورصة المصرية (EGX Sector Heatmap) -->
+    <div class="sectors-panel">
+      <div class="sectors-title-row">
+        <h2>🗺️ الخريطة الحرارية للقطاعات الرسمية (EGX Sector Heatmap)</h2>
+        <span class="active-sec-badge" id="activeSectorLabel">اضغط على أي قطاع لاستعراض أسهمه المدققة مباشرة</span>
+      </div>
+
+
+      <!-- شبكة الخريطة الحرارية التفاعلية الملونة حسب السيولة ونسب التغير المتدرجة -->
+      <div class="heatmap-treemap-grid" id="sectorsHeatmapGrid"></div>
+
+      <!-- بطاقة أسهم القطاع المختار عند النقر عليه تفاعلياً -->
+      <div class="sector-drawer" id="sectorDrawer">
+        <div class="sector-drawer-header">
+          <div class="sector-drawer-title" id="drawerTitle">أسهم القطاع المدققة</div>
+          <button class="btn-clear-sector" onclick="clearSectorFilter()">إلغاء تصفية القطاع ✕</button>
+        </div>
+
+
+        <div class="sector-stocks-chips" id="drawerChips"></div>
+      </div>
+    </div>
+
+
+    <!-- ماسح وجدول السوق الشامل Screener -->
+    <div class="screener-box" id="screenerSection">
+      <div class="screener-header">
+        <h2>📋 ماسح السوق المصري الشامل (الأسهم المقيدة داخل المقصورة)</h2>
+        <div class="quick-tags-row">
+          <!-- 1. كل الأسهم -->
+          <button class="qtag-btn active" id="btnQuickAll" data-tag="all" onclick="selectMainQuickFilter('all', this)">
+            📋 كل الأسهم
+          </button>
+
+          <!-- 2. قائمة المؤشرات الرئيسية المنسدلة -->
+          <div class="qtag-dropdown-wrapper" id="indicesDropdownWrapper">
+            <button class="qtag-btn qtag-dropdown-trigger" id="btnIndicesDropdown" type="button" onclick="toggleDropdownMenu('indicesDropdownMenu')">
+              <span id="indicesDropdownLabel">📊 المؤشرات</span> <span class="qtag-arrow">▾</span>
+            </button>
+            <div class="qtag-dropdown-menu" id="indicesDropdownMenu">
+              <div class="qtag-dropdown-item" onclick="selectDropdownTag('egx30', '📊 EGX 30', 'indicesDropdownMenu')">
+                <span class="qtag-item-icon">⚡</span>
+                <div class="qtag-item-info">
+                  <strong>مؤشر EGX 30</strong>
+                  <small>أنشط 30 شركة قيادية بالبورصة المصرية</small>
+                </div>
+
+
+              </div>
+              <div class="qtag-dropdown-item" onclick="selectDropdownTag('egx70', '📊 EGX 70', 'indicesDropdownMenu')">
+                <span class="qtag-item-icon">📈</span>
+                <div class="qtag-item-info">
+                  <strong>مؤشر EGX 70 EWI</strong>
+                  <small>الشركات المتوسطة والصغيرة</small>
+                </div>
+
+              </div>
+
+
+              <div class="qtag-dropdown-item" onclick="selectDropdownTag('egx33', '🌙 EGX 33 الشريعة', 'indicesDropdownMenu')">
+                <span class="qtag-item-icon">🌙</span>
+                <div class="qtag-item-info">
+                  <strong>مؤشر الشريعة EGX 33</strong>
+                  <small>الأسهم المتوافقة مع أحكام الشريعة الإسلامية</small>
+                </div>
+              </div>
+
+              <div class="qtag-dropdown-item" onclick="selectDropdownTag('egx100', '🏛️ EGX 100', 'indicesDropdownMenu')">
+                <span class="qtag-item-icon">🏛️</span>
+                <div class="qtag-item-info">
+                  <strong>مؤشر EGX 100 EWI</strong>
+                  <small>المؤشر المئوي الأوسع نطاقاً</small>
+                </div>
+
+
+              </div>
+              <div class="qtag-dropdown-divider"></div>
+              <div class="qtag-dropdown-item" onclick="selectDropdownTag('outside', '🌐 خارج المؤشرات', 'indicesDropdownMenu')">
+                <span class="qtag-item-icon">🌐</span>
+                <div class="qtag-item-info">
+                  <strong>خارج المؤشرات</strong>
+                  <small>أسهم واعدة خارج مؤشر EGX100</small>
+                </div>
+
+              </div>
+
+
+            </div>
+          </div>
+
+
+          <!-- 3. المفضلة -->
+          <button class="qtag-btn" id="btnQuickWatchlist" data-tag="watchlist" onclick="selectMainQuickFilter('watchlist', this)">
+            ⭐ المفضلة (<span id="favCount">0</span>)
+          </button>
+
+          <!-- 4. قائمة الفلاتر والقوائم المنسدلة -->
+          <div class="qtag-dropdown-wrapper" id="filtersDropdownWrapper">
+            <button class="qtag-btn qtag-dropdown-trigger" id="btnFiltersDropdown" type="button" onclick="toggleDropdownMenu('filtersDropdownMenu')">
+              <span id="filtersDropdownLabel">⚡ فلتر</span> <span class="qtag-arrow">▾</span>
+            </button>
+            <div class="qtag-dropdown-menu" id="filtersDropdownMenu">
+              <div class="qtag-dropdown-header">نشاط التداول والسيولة</div>
+              <div class="qtag-dropdown-item" onclick="selectDropdownTag('val_leaders', '🔥 أنشط سيولة', 'filtersDropdownMenu')">
+                <span class="qtag-item-icon">🔥</span>
+                <div class="qtag-item-info">
+                  <strong>الأعلى قيمة تداول (السيولة)</strong>
+                  <small>الأسهم الأكثر جذباً للأموال</small>
+                </div>
+
+
+              </div>
+              <div class="qtag-dropdown-item" onclick="selectDropdownTag('vol_leaders', '📈 أنشط حجماً', 'filtersDropdownMenu')">
+                <span class="qtag-item-icon">📈</span>
+                <div class="qtag-item-info">
+                  <strong>الأعلى حجماً (كميات التداول)</strong>
+                  <small>أكثر الأسهم تداولاً بالأسهم</small>
+                </div>
+
+              </div>
+
+
+              <div class="qtag-dropdown-item" onclick="selectDropdownTag('spike', '💥 سيولة استثنائية', 'filtersDropdownMenu')">
+                <span class="qtag-item-icon">💥</span>
+                <div class="qtag-item-info">
+                  <strong>سيولة استثنائية غير معتادة</strong>
+                  <small>دخول سيولة تفوق المعدل اليومي</small>
+                </div>
+              </div>
+
+
+              <div class="qtag-dropdown-divider"></div>
+              <div class="qtag-dropdown-header">حركة الأسعار والفرص</div>
+              <div class="qtag-dropdown-item" onclick="selectDropdownTag('gainers', '🟢 الرابحة ▲', 'filtersDropdownMenu')">
+                <span class="qtag-item-icon">▲</span>
+                <div class="qtag-item-info">
+                  <strong>الشركات الرابحة (الأكثر صعوداً)</strong>
+                  <small>ترتيب تنازلي بنسب الارتفاع</small>
+                </div>
+
+
+              </div>
+              <div class="qtag-dropdown-item" onclick="selectDropdownTag('losers', '🔴 الخاسرة ▼', 'filtersDropdownMenu')">
+                <span class="qtag-item-icon">▼</span>
+                <div class="qtag-item-info">
+                  <strong>الشركات الخاسرة (الأكثر هبوطاً)</strong>
+                  <small>ترتيب بنسب الانخفاض</small>
+                </div>
+
+              </div>
+
+
+              <div class="qtag-dropdown-item" onclick="selectDropdownTag('circuit', '⚡ قرب الفواصل', 'filtersDropdownMenu')">
+                <span class="qtag-item-icon">⚡</span>
+                <div class="qtag-item-info">
+                  <strong>قرب الفواصل السعرية (+10% / +20%)</strong>
+                  <small>أسهم مرشحة للإيقاف المؤقت أو الحد</small>
+                </div>
+              </div>
+
+              <div class="qtag-dropdown-item" onclick="selectDropdownTag('oversold', '📉 ذروة بيع (RSI)', 'filtersDropdownMenu')">
+                <span class="qtag-item-icon">📉</span>
+                <div class="qtag-item-info">
+                  <strong>فرص ارتداد (ذروة بيع RSI &lt; 30)</strong>
+                  <small>أسهم في مناطق تشبع بيعي</small>
+                </div>
+
+
+              </div>
+              <div class="qtag-dropdown-item" onclick="selectDropdownTag('overbought', '📈 ذروة شراء (RSI)', 'filtersDropdownMenu')">
+                <span class="qtag-item-icon">📈</span>
+                <div class="qtag-item-info">
+                  <strong>مناطق تشبع شرائي (RSI &gt; 70)</strong>
+                  <small>أسهم عند قمم مؤشر القوة</small>
+                </div>
+
+              </div>
+
+
+
+              <div class="qtag-dropdown-divider"></div>
+              <div class="qtag-dropdown-header">فئات التسوية والداخليين</div>
+              <div class="qtag-dropdown-item" onclick="selectDropdownTag('t0', '⚡ أسهم T0', 'filtersDropdownMenu')">
+                <span class="qtag-item-icon">⚡</span>
+                <div class="qtag-item-info">
+                  <strong>أسهم T0 (تداول ذات الجلسة)</strong>
+                  <small>فئة أ ومؤهلة للمارجن و Intra-day</small>
+                </div>
+              </div>
+
+              <div class="qtag-dropdown-item" onclick="selectDropdownTag('t1', '⏱️ أسهم T1', 'filtersDropdownMenu')">
+                <span class="qtag-item-icon">⏱️</span>
+                <div class="qtag-item-info">
+                  <strong>أسهم T1 (تداول اليوم التالي)</strong>
+                  <small>فئة ب الرسمية</small>
+                </div>
+
+
+              </div>
+              <div class="qtag-dropdown-item" onclick="selectDropdownTag('t2', '📅 أسهم T2', 'filtersDropdownMenu')">
+                <span class="qtag-item-icon">📅</span>
+                <div class="qtag-item-info">
+                  <strong>أسهم T2 (تسوية يومين)</strong>
+                  <small>الأسهم العادية غير المؤهلة للـ T0</small>
+                </div>
+
+              </div>
+
+
+              <div class="qtag-dropdown-item" onclick="selectDropdownTag('insider', '👔 تعاملات الداخليين', 'filtersDropdownMenu')">
+                <span class="qtag-item-icon">👔</span>
+                <div class="qtag-item-info">
+                  <strong>تعاملات الداخليين والمساهمين</strong>
+                  <small>أسهم شهدت إفصاحات شراء/بيع مساهمين</small>
+                </div>
+              </div>
+
+            </div>
+
+
+          </div>
+        </div>
+
+      </div>
+
+
+
+      <!-- فلاتر الجدول المتقدمة -->
+      <div class="filter-grid">
+        <div class="filter-field">
+          <label>بحث بالاسم أو الرمز</label>
+          <input type="text" id="filterQuery" class="input-ctrl" placeholder="مثال: فوري، بلتون، CIB..." oninput="applyTableFilters()">
+        </div>
+
+        <div class="filter-field">
+          <label>القطاع الرسمي المدقق</label>
+          <select id="filterSectorSelect" class="input-ctrl" onchange="onSectorDropdownChange()">
+            <option value="">جميع القطاعات</option>
+          </select>
+        </div>
+
+
+        <div class="filter-field">
+          <label>فئة التسوية (T0/T1/T2)</label>
+          <select id="filterSettlementSelect" class="input-ctrl" onchange="applyTableFilters()">
+            <option value="">جميع الفئات</option>
+            <option value="T0">T0 (تداول في ذات الجلسة)</option>
+            <option value="T1">T1 (تداول اليوم التالي)</option>
+            <option value="T2">T2 (تسوية يومين)</option>
+          </select>
+        </div>
+
+
+
+        <div class="filter-field">
+          <label>السعر (ج.م)</label>
+          <div style="display:flex; gap:4px;">
+            <input type="number" id="filterMinPrice" class="input-ctrl" placeholder="أدنى" oninput="applyTableFilters()">
+            <input type="number" id="filterMaxPrice" class="input-ctrl" placeholder="أعلى" oninput="applyTableFilters()">
+          </div>
+        </div>
+
+
+        <div class="filter-field">
+          <label>التغير %</label>
+          <div style="display:flex; gap:4px;">
+            <input type="number" id="filterMinChange" class="input-ctrl" placeholder="من %" oninput="applyTableFilters()">
+            <input type="number" id="filterMaxChange" class="input-ctrl" placeholder="إلى %" oninput="applyTableFilters()">
+          </div>
+
+
+        </div>
+
+        <div class="filter-field">
+          <label>مؤشر القوة (RSI)</label>
+          <select id="filterRSI" class="input-ctrl" onchange="applyTableFilters()">
+            <option value="">الكل</option>
+            <option value="oversold">ذروة بيع (&lt; 30)</option>
+            <option value="overbought">ذروة شراء (&gt; 70)</option>
+            <option value="normal">طبيعي (30 - 70)</option>
+          </select>
+        </div>
+
+
+        <div class="filter-field">
+          <label>التقييم الفني</label>
+          <select id="filterRating" class="input-ctrl" onchange="applyTableFilters()">
+            <option value="">جميع التقييمات</option>
+            <option value="strong-buy">شراء قوي</option>
+            <option value="buy">شراء</option>
+            <option value="neutral">محايد</option>
+            <option value="sell">بيع</option>
+            <option value="strong-sell">بيع قوي</option>
+          </select>
+        </div>
+
+
+      </div>
+
+      <!-- جدول الأسهم الشامل مع تثبيت الرمز ونجمة المفضلة في أقصى اليمين (كمبيوتر وموبايل) ونقل الاسم والقطاع والتسوية لأقصى اليسار -->
+      <div class="table-responsive">
+        <table class="stocks-table">
+          <thead>
+            <tr>
+              <th class="sticky-th-fav" onclick="sortTable('fav')">⭐</th>
+              <th class="sticky-th-sym" onclick="sortTable('symbol')">الرمز <span id="sort_symbol"></span></th>
+              <th onclick="sortTable('price')">السعر (ج.م) <span id="sort_price"></span></th>
+              <th onclick="sortTable('change')">التغير % <span id="sort_change"></span></th>
+              <th onclick="sortTable('changeAbs')">التغير (ج.م) <span id="sort_changeAbs"></span></th>
+              <th onclick="sortTable('open')">الافتتاح <span id="sort_open"></span></th>
+              <th onclick="sortTable('high')">الأعلى <span id="sort_high"></span></th>
+              <th onclick="sortTable('low')">الأدنى <span id="sort_low"></span></th>
+              <th onclick="sortTable('volume')">الكمية المتداولة <span id="sort_volume"></span></th>
+              <th onclick="sortTable('valueTraded')">السيولة (ج.م) <span id="sort_valueTraded"></span></th>
+              <th onclick="sortTable('pe')">مكرر الربحية (P/E) <span id="sort_pe"></span></th>
+              <th onclick="sortTable('eps')">ربحية السهم (EPS) <span id="sort_eps"></span></th>
+              <th onclick="sortTable('divYield')">عائد التوزيعات % <span id="sort_divYield"></span></th>
+              <th onclick="sortTable('marketCap')">القيمة السوقية <span id="sort_marketCap"></span></th>
+              <th onclick="sortTable('rsi')">مؤشر RSI <span id="sort_rsi"></span></th>
+              <th onclick="sortTable('rating')">التقييم الفني <span id="sort_rating"></span></th>
+              <th>تنبيه 🔔</th>
+              <th onclick="sortTable('name')">اسم الشركة <span id="sort_name"></span></th>
+              <th onclick="sortTable('sector')">القطاع الرسمي <span id="sort_sector"></span></th>
+              <th onclick="sortTable('settlement')">فئة التسوية (T0 / T1 / T2) <span id="sort_settlement"></span></th>
+            </tr>
+          </thead>
+          <tbody id="stocksTableBody"></tbody>
+        </table>
+      </div>
+
+    </div>
+
+
+
+  </div>
+
+  <!-- نافذة تحديد الفريم والمدة لتحميل الشموع كـ Excel -->
+  <div class="modal-backdrop hidden" id="excelDurationModal">
+    <div class="modal-box" style="max-width: 440px;">
+      <div class="modal-header">
+        <h3>📥 تحميل بيانات الشموع إلى Excel</h3>
+        <button class="btn-close-sm" onclick="closeExcelModal()">✕</button>
+      </div>
+
+      <div class="modal-body" style="padding: 20px;">
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; background: rgba(255,255,255,0.03); padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border);">
+          <span style="font-size: 13px; color: var(--text-muted);">السهم المحدد للتصدير:</span>
+          <strong id="modalStockLabel" style="font-size: 16px; color: var(--accent); font-weight: 800;">COMI</strong>
+        </div>
+
+
+
+        <div style="margin-bottom: 16px;">
+          <label style="display: block; font-size: 12.5px; color: var(--text-muted); margin-bottom: 6px; font-weight: 700;">
+            📊 اختر الفريم الزمني (Timeframe):
+          </label>
+          <select id="modalTfSelect" class="input-ctrl" style="width: 100%; font-size: 14px; padding: 10px;">
+            <option value="1">دقيقة واحدة (1m)</option>
+            <option value="5">5 دقائق (5m)</option>
+            <option value="15">15 دقيقة (15m)</option>
+            <option value="30">30 دقيقة (30m)</option>
+            <option value="60">ساعة واحدة (1h)</option>
+            <option value="D" selected>يومي (Daily)</option>
+            <option value="W">أسبوعي (Weekly)</option>
+          </select>
+        </div>
+
+        <div style="margin-bottom: 18px;">
+          <label style="display: block; font-size: 12.5px; color: var(--text-muted); margin-bottom: 6px; font-weight: 700;">
+            📅 اختر المدة الزمنية (Duration):
+          </label>
+          <select id="modalDurSelect" class="input-ctrl" style="width: 100%; font-size: 14px; padding: 10px;">
+            <option value="session" selected>أخر جلسة تداول فقط (بتوقيت القاهرة الرسمي)</option>
+            <option value="1w">أسبوع تداول واحد</option>
+            <option value="1m">شهر واحد (~22 جلسة عمل)</option>
+            <option value="3m">3 أشهر (الربع السنوي الأخير)</option>
+            <option value="6m">6 أشهر (نصف سنة)</option>
+            <option value="1y">سنة كاملة</option>
+            <option value="max">أقصى مدة تاريخية متاحة</option>
+          </select>
+        </div>
+
+
+        <div style="font-size: 11.5px; color: var(--text-muted); margin-bottom: 18px; line-height: 1.5; background: rgba(59, 130, 246, 0.08); padding: 8px 12px; border-radius: 6px; border: 1px solid rgba(59, 130, 246, 0.2);">
+          ✓ يتم تصدير التاريخ والوقت بتوقيت مصر الرسمي (GMT+2) مع فلترة كاملة لأخر جلسة تداول فقط عند اختيارها.
+        </div>
+
+
+
+        <div class="modal-actions" style="display: flex; gap: 10px;">
+          <button class="btn-confirm-download" style="flex: 2; justify-content: center; font-size: 14px; padding: 12px;" onclick="confirmExcelDownload()">
+            ⬇ تحميل ملف Excel (CSV)
+          </button>
+          <button class="btn-excel-cancel" style="flex: 1;" onclick="closeExcelModal()">إلغاء</button>
+        </div>
+      </div>
+
+    </div>
+
+
+  </div>
+
+  <!-- نافذة المؤشرات الفنية المدمجة (TradingView-style Indicators Bottom-Sheet & Modal) -->
+  <div class="modal-backdrop hidden" id="indicatorsModal" onclick="if(event.target===this) closeIndicatorsModal()">
+    <div class="modal-box ind-modal-responsive-box">
+      <div class="modal-handle-bar"></div>
+      <div class="modal-header">
+        <div class="modal-title"><span>𝑓(𝑥)</span> المؤشرات الفنية المتقدمة</div>
+        <button class="btn-close-sm" onclick="closeIndicatorsModal()">✕</button>
+      </div>
+
+      <!-- تبويبات سريعة للموبايل والكمبيوتر -->
+      <div class="ind-modal-tabs">
+        <button class="ind-tab-btn active" id="tabBtnStd" onclick="switchIndicatorModalTab('std')">⚡ مؤشرات فنية (10)</button>
+        <button class="ind-tab-btn" id="tabBtnVip" onclick="switchIndicatorModalTab('vip')">👑 مؤشرات VIP المؤسسية (9)</button>
+      </div>
+
+      <div class="ind-modal-scroll-body">
+        <!-- التبويب الأول: المؤشرات الفنية القياسية -->
+        <div id="indPaneStd" class="ind-tab-pane">
+          <div class="indicators-modal-grid">
+            <label class="ind-modal-chip"><input type="checkbox" id="ind_m_rsi" onchange="CustomChartEngine.setIndicatorState('rsi', this.checked)"> مؤشر RSI (14)</label>
+            <label class="ind-modal-chip"><input type="checkbox" id="ind_m_volume" onchange="CustomChartEngine.setIndicatorState('volume', this.checked)"> أحجام التداول (Volume)</label>
+            <label class="ind-modal-chip"><input type="checkbox" id="ind_m_ema20" onchange="CustomChartEngine.setIndicatorState('ema20', this.checked)"> متوسط أسي سريع EMA (20)</label>
+            <label class="ind-modal-chip"><input type="checkbox" id="ind_m_ema50" onchange="CustomChartEngine.setIndicatorState('ema50', this.checked)"> متوسط أسي متوسط EMA (50)</label>
+            <label class="ind-modal-chip"><input type="checkbox" id="ind_m_ema200" onchange="CustomChartEngine.setIndicatorState('ema200', this.checked)"> متوسط أسي طويل EMA (200)</label>
+            <label class="ind-modal-chip"><input type="checkbox" id="ind_m_vwap" onchange="CustomChartEngine.setIndicatorState('vwap', this.checked)"> متوسط السعر المرجح VWAP</label>
+            <label class="ind-modal-chip"><input type="checkbox" id="ind_m_supertrend" onchange="CustomChartEngine.setIndicatorState('supertrend', this.checked)"> مؤشر سوبر ترند Supertrend</label>
+            <label class="ind-modal-chip"><input type="checkbox" id="ind_m_ichimoku" onchange="CustomChartEngine.setIndicatorState('ichimoku', this.checked)"> سحابة إيشيموكو Ichimoku</label>
+            <label class="ind-modal-chip"><input type="checkbox" id="ind_m_bb" onchange="CustomChartEngine.setIndicatorState('bb', this.checked)"> خطوط بولينجر باندز (20, 2)</label>
+            <label class="ind-modal-chip"><input type="checkbox" id="ind_m_macd" onchange="CustomChartEngine.setIndicatorState('macd', this.checked)"> مؤشر الماكد MACD (12, 26, 9)</label>
+          </div>
+        </div>
+
+        <!-- التبويب الثاني: مؤشرات VIP المؤسسية المتقدمة -->
+        <div id="indPaneVip" class="ind-tab-pane hidden">
+          <div class="vip-ind-header">
+            <span class="vip-badge">VIP</span>
+            <span>حزمة المحرك الكمي والسيولة اللحظية</span>
+          </div>
+          <div class="indicators-modal-grid">
+            <label class="ind-modal-chip vip-chip"><input type="checkbox" id="ind_m_vip_cvd" onchange="CustomChartEngine.setIndicatorState('vip_cvd', this.checked)"> CVD (الدلتا التراكمية) <span class="vip-mini-tag">VIP</span></label>
+            <label class="ind-modal-chip vip-chip"><input type="checkbox" id="ind_m_vip_rvol" onchange="CustomChartEngine.setIndicatorState('vip_rvol', this.checked)"> RVOL (الحجم النسبي) <span class="vip-mini-tag">VIP</span></label>
+            <label class="ind-modal-chip vip-chip"><input type="checkbox" id="ind_m_vip_vwap_bands" onchange="CustomChartEngine.setIndicatorState('vip_vwap_bands', this.checked)"> VWAP ±1σ/±2σ <span class="vip-mini-tag">VIP</span></label>
+            <label class="ind-modal-chip vip-chip"><input type="checkbox" id="ind_m_vip_mvwap" onchange="CustomChartEngine.setIndicatorState('vip_mvwap', this.checked)"> MVWAP Close <span class="vip-mini-tag">VIP</span></label>
+            <label class="ind-modal-chip vip-chip"><input type="checkbox" id="ind_m_vip_smc" onchange="CustomChartEngine.setIndicatorState('vip_smc', this.checked)"> SMC (BOS / FVG / OB) <span class="vip-mini-tag">VIP</span></label>
+            <label class="ind-modal-chip vip-chip"><input type="checkbox" id="ind_m_vip_squeeze" onchange="CustomChartEngine.setIndicatorState('vip_squeeze', this.checked)"> TTM Squeeze <span class="vip-mini-tag">VIP</span></label>
+            <label class="ind-modal-chip vip-chip"><input type="checkbox" id="ind_m_vip_heat_zones" onchange="CustomChartEngine.setIndicatorState('vip_heat_zones', this.checked)"> Heat-Zones (مناطق السيولة) <span class="vip-mini-tag">VIP</span></label>
+            <label class="ind-modal-chip vip-chip"><input type="checkbox" id="ind_m_vip_footprint" onchange="CustomChartEngine.setIndicatorState('vip_footprint', this.checked)"> Footprint Delta <span class="vip-mini-tag">VIP</span></label>
+            <label class="ind-modal-chip vip-chip"><input type="checkbox" id="ind_m_vip_rs" onchange="CustomChartEngine.setIndicatorState('vip_rs', this.checked)"> RS vs EGX30 <span class="vip-mini-tag">VIP</span></label>
+          </div>
+        </div>
+
+        <div style="margin-top: 14px; text-align: left;">
+          <button class="btn-confirm-download" onclick="closeIndicatorsModal()" style="width: 100%; justify-content: center;">تم التطبيق على الشارت ✓</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- نافذة تعديل إعدادات المؤشرات الفنية المخصصة (Indicator Settings Modal) -->
+  <div class="modal-backdrop hidden" id="indicatorSettingsModal">
+    <div class="modal-box" style="max-width: 440px;">
+      <div class="modal-header">
+        <div class="modal-title" id="indSetTitle">⚙️ إعدادات المؤشر</div>
+        <button class="btn-close-sm" onclick="CustomChartEngine.closeIndicatorSettings()">✕</button>
+      </div>
+      <div style="padding: 18px 20px;">
+        <div id="indSetBody" class="ind-settings-form-body">
+          <!-- الحقول ديناميكية -->
+        </div>
+        <div style="margin-top: 20px; display: flex; gap: 10px; justify-content: space-between;">
+          <button class="btn-stat-action" onclick="CustomChartEngine.onResetIndicatorSettings()" style="background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3); padding: 8px 14px; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 700;">↺ استعادة الافتراضي</button>
+          <button class="btn-confirm-download" onclick="CustomChartEngine.onSaveIndicatorSettings()" style="flex: 1; justify-content: center; font-size: 13px; font-weight: 700;">✓ حفظ وتطبيق</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- نافذة إدارة الرقم السري (PIN Management Modal) -->
+  <div class="modal-backdrop hidden" id="pinLockModal">
+    <div class="modal-box" style="max-width: 380px;">
+      
+      <!-- شاشة تغيير الرقم السري -->
+      <div class="modal-body" id="pinChangeSection" style="padding: 24px 20px; text-align: right;">
+        <h4 style="font-size: 16px; color: #fff; margin-bottom: 12px; text-align: center;">🔑 تغيير الرقم السري الخاص بك</h4>
+        <div style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px;">
+          <div>
+            <label style="font-size: 12px; color: var(--text-muted); display: block; margin-bottom: 4px;">الرقم السري الحالي</label>
+            <input type="password" id="oldPinInput" class="input-ctrl" style="width: 100%;" placeholder="أدخل رقمك الحالي">
+          </div>
+
+          <div>
+            <label style="font-size: 12px; color: var(--text-muted); display: block; margin-bottom: 4px;">الرقم السري الجديد (4 أرقام على الأقل)</label>
+            <input type="password" id="newPinInput" class="input-ctrl" style="width: 100%;" placeholder="أدخل رقمك الجديد">
+          </div>
+
+
+        </div>
+        <div id="pinChangeErrorText" style="color: var(--red); font-size: 12px; font-weight: 700; min-height: 18px; margin-bottom: 10px;"></div>
+        <button class="btn-confirm-download" style="width: 100%; justify-content: center; margin-bottom: 10px;" onclick="submitChangePin()">حفظ وتحديث الرقم السري ✓</button>
+        <div style="text-align: center;">
+          <a href="javascript:void(0)" onclick="closePinModal()" style="color: var(--text-muted); font-size: 12px; text-decoration: none;">إلغاء وإغلاق</a>
+        </div>
+
+      </div>
+
+
+
+    </div>
+  </div>
+
+
+  <!-- نافذة ضبط التنبيهات اللحظية الذكية للأسعار -->
+  <div class="modal-backdrop hidden" id="targetAlertModal">
+    <div class="modal-box" style="max-width: 440px;">
+      <div class="modal-header">
+        <div class="modal-title">🔔 ضبط تنبيه سعري ذكي لحظي</div>
+        <button class="btn-close-sm" onclick="closeAlertModal()">✕</button>
+      </div>
+
+
+      <div style="padding: 18px 20px;">
+        <p style="color:var(--text-muted); font-size:13px; margin-bottom:14px; line-height:1.5;">
+          سيقوم التطبيق بإصدار رنة تنبيه صوتية ناعمة ووميض شاشة فوري عند وصول السعر للمستوى المستهدف:
+        </p>
+        <div style="margin-bottom:12px;">
+          <label style="display:block; font-size:12px; color:var(--text-muted); margin-bottom:4px;">السهم المختار:</label>
+          <input type="text" id="alertSymbolInput" class="input-ctrl" readonly style="font-weight:700; background:rgba(255,255,255,0.03);">
+        </div>
+        <div style="margin-bottom:12px;">
+          <label style="display:block; font-size:12px; color:var(--text-muted); margin-bottom:4px;">نوع الشرط:</label>
+          <select id="alertCondition" class="input-ctrl">
+            <option value="above">السعر يرتفع فوق أو يساوي (▲)</option>
+            <option value="below">السعر يهبط تحت أو يساوي (▼)</option>
+          </select>
+        </div>
+
+        <div style="margin-bottom:18px;">
+          <label style="display:block; font-size:12px; color:var(--text-muted); margin-bottom:4px;">السعر المستهدف (ج.م):</label>
+          <input type="number" step="0.01" id="alertPriceInput" class="input-ctrl" placeholder="مثال: 120.50">
+        </div>
+
+
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+          <button class="btn-confirm-download" onclick="saveTargetAlert()" style="flex:1; justify-content:center;">تفعيل التنبيه ✓</button>
+          <button class="btn-excel-cancel" onclick="playTestAlertSound()" title="تجربة الصوت">🔊 تجربة الصوت</button>
+        </div>
+      </div>
+
+    </div>
+
+
+  </div>
+
+  <!-- شريط تنقل سفلي ثابت ومريح لشاشات الموبايل (Thumb-friendly Bottom Nav) -->
+  <nav class="mobile-bottom-nav" id="mobileBottomNav">
+    <button class="mobile-nav-btn active" onclick="scrollToMobileSection('chartStudioContainer', this)">
+      <span class="nav-icon">📈</span>
+      <span class="nav-label">الشارت</span>
+    </button>
+    <button class="mobile-nav-btn" onclick="scrollToMobileSection('proTradingPanel', this)">
+      <span class="nav-icon">📊</span>
+      <span class="nav-label">الأوامر</span>
+    </button>
+    <button class="mobile-nav-btn" onclick="scrollToMobileSection('sideWatchlistList', this)">
+      <span class="nav-icon">⭐</span>
+      <span class="nav-label">المراقبة</span>
+    </button>
+    <button class="mobile-nav-btn" onclick="scrollToMobileSection('sectorsHeatmapGrid', this)">
+      <span class="nav-icon">🗺️</span>
+      <span class="nav-label">القطاعات</span>
+    </button>
+    <button class="mobile-nav-btn" onclick="scrollToMobileSection('screenerSection', this)">
+      <span class="nav-icon">📋</span>
+      <span class="nav-label">الرادار</span>
+    </button>
+  </nav>
+
+  <!-- شريط سعر عائم نحيف للموبايل عند التمرير -->
+  <div id="mobileStickyTicker" class="mobile-sticky-ticker hidden">
+    <span class="mst-dot">●</span>
+    <strong id="mstSymbol">COMI</strong>
+    <span id="mstPrice" class="mst-price">--</span>
+    <span id="mstChange" class="mst-change up">--</span>
+  </div>
+
+
+  <!-- سكريبتات الواجهة ومحرك الشارت -->
+  <script src="/chart-engine.js?v=5.0"></script>
+  <script src="/app.js?v=5.0"></script>
+
+  <!-- نافذة بطاقة بصمة السهم التاريخية (Stock DNA Card) -->
+  <div class="modal-backdrop hidden" id="stockDnaModal">
+    <div class="modal-box modal-lg-egx">
+      <div class="modal-header">
+        <div class="modal-title" id="dnaModalTitle">🧬 بطاقة بصمة السهم (Stock DNA)</div>
+        <button class="btn-close-sm" onclick="closeStockDnaModal()">✕</button>
+      </div>
+      <div class="modal-body" id="stockDnaBody" style="padding:16px;">جاري تحميل البصمة...</div>
+    </div>
+  </div>
+
+  <!-- نافذة ماسح الفرص الحية الشامل (Live AI Alpha Scanner) -->
+  <div class="modal-backdrop hidden" id="alphaScannerModal">
+    <div class="modal-box modal-lg-egx">
+      <div class="modal-header">
+        <div class="modal-title">⚡ ماسح الفرص الحية الشامل (Alpha Scanner)</div>
+        <button class="btn-close-sm" onclick="closeAlphaScannerModal()">✕</button>
+      </div>
+      <div class="modal-body" style="padding:16px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+          <span style="font-size:12px; color:var(--text-muted);">فرز تلقائي لأعلى الفرص اللحظية حسب درجة التوافق المؤسسي (Confluence Score)</span>
+          <button class="ai-dock-btn ai-dock-btn-gold" onclick="refreshAlphaScanner()">🔄 تحديث الآن</button>
+        </div>
+        <div id="alphaScannerBody">جاري المسح...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- نافذة المساعد الذكي المدمج (EGX AI Analyst Copilot) -->
+  <div class="modal-backdrop hidden" id="aiCopilotModal">
+    <div class="modal-box modal-lg-egx">
+      <div class="modal-header">
+        <div class="modal-title" id="copilotTitle">🤖 المحلل الذكي المدمج (Gemini AI Copilot)</div>
+        <button class="btn-close-sm" onclick="closeAiCopilotModal()">✕</button>
+      </div>
+      <div class="modal-body" style="padding:14px;">
+        <div class="copilot-quick-chips">
+          <button class="ai-dock-btn ai-dock-btn-gold" onclick="askCopilotPreset('اعطني خطة سكالبينج لحظية دقيقة للسهم الآن مع الدخول والهدف والوقف')">⚡ خطة سكالبينج الآن</button>
+          <button class="ai-dock-btn" onclick="askCopilotPreset('هل الميكر يجمع أم يصرف في الدفتر والصفقات الآن؟')">🕵️ كشف نية الميكر</button>
+          <button class="ai-dock-btn" onclick="askCopilotPreset('ما تقييمك للاتجاه قصير الأجل مقارنة ببصمة السهم وEGX30؟')">📊 تقييم الاتجاه القصير</button>
+        </div>
+        <div id="copilotChatLog" class="copilot-chat-log">
+          <div class="copilot-msg bot">أهلاً بك! الذاكرة الحية للسهم (دفتر الأوامر، التنفيذات، المؤشرات، وبصمة الجلسات السابقة) محقونة عندي تلقائياً. اسألني أي سؤال!</div>
+        </div>
+        <div style="display:flex; gap:8px; margin-top:10px;">
+          <input type="text" id="copilotInput" class="input-ctrl" style="flex:1; padding:10px;" placeholder="اكتب سؤالك عن السهم أو استراتيجية التداول..." onkeydown="if(event.key==='Enter') sendCopilotMessage()">
+          <button class="btn-confirm-download" onclick="sendCopilotMessage()">إرسال</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- نافذة كشف حساب أداء الذكاء الاصطناعي (Verified Track Record) -->
+  <div class="modal-backdrop hidden" id="trackRecordModal">
+    <div class="modal-box modal-lg-egx">
+      <div class="modal-header">
+        <div class="modal-title">📈 كشف حساب أداء الـ AI الحية (Track Record)</div>
+        <button class="btn-close-sm" onclick="closeTrackRecordModal()">✕</button>
+      </div>
+      <div class="modal-body" id="trackRecordBody" style="padding:16px;">جاري التحميل...</div>
+    </div>
+  </div>
+
+  <!-- نافذة إدارة مفاتيح وتوكن Younit API الهجين (محمية بالـ PIN) -->
+  <div class="modal-backdrop hidden" id="younitTokenModal">
+    <div class="modal-box" style="max-width:520px;">
+      <div class="modal-header">
+        <div class="modal-title">⚡ إدارة البث الهجين — Younit API & Halan V39</div>
+        <button class="btn-close-sm" onclick="closeYounitModal()">✕</button>
+      </div>
+      <div class="modal-body" style="padding:16px;">
+        <div id="younitStatusBox" class="younit-status-box">
+          جاري فحص حالة الاتصال...
+        </div>
+        <div style="margin-top:12px;">
+          <label style="display:block; font-size:11.5px; color:var(--text-muted); margin-bottom:4px;">Trading ID (معرف التداول في هيرميس):</label>
+          <input type="text" id="younitTradingIdInput" class="input-ctrl" style="width:100%; padding:8px 10px; font-family:monospace; font-size:12px; margin-bottom:8px;" placeholder="a1c76a8e-...">
+
+          <label style="display:block; font-size:11.5px; color:var(--text-muted); margin-bottom:4px;">API Secret Key (المفتاح السري):</label>
+          <input type="password" id="younitApiKeyInput" class="input-ctrl" style="width:100%; padding:8px 10px; font-family:monospace; font-size:12px; margin-bottom:8px;" placeholder="أدخل API Key لتجديد الاتصال تلقائياً">
+
+          <label style="display:block; font-size:11.5px; color:var(--text-muted); margin-bottom:4px;">أو Access Token مباشر (اختياري):</label>
+          <textarea id="younitAccessTokenInput" class="input-ctrl" rows="2" style="width:100%; padding:8px 10px; font-family:monospace; font-size:11px;" placeholder="eyJhbGci..."></textarea>
+        </div>
+        <div id="younitSaveMsg" style="font-size:12px; margin-top:8px;"></div>
+        <button class="btn-confirm-download" onclick="submitYounitCredentials()" style="width:100%; justify-content:center; margin-top:12px;">حفظ وتفعيل Younit Live فوراً ⚡</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- نافذة تحديث توكن حالا بأمان -->
+  <div class="modal-backdrop hidden" id="halanTokenModal">
+    <div class="modal-box" style="max-width:480px;">
+      <div class="modal-header">
+        <div class="modal-title">🔑 تحديث توكن حالا (Halan Token)</div>
+        <button class="btn-close-sm" onclick="closeHalanTokenModal()">✕</button>
+      </div>
+      <div class="modal-body" style="padding:16px;">
+        <p style="font-size:12px; color:var(--text-muted); margin-bottom:10px;">الصق قيمة <code>access_token</code> الجديدة لتحديث الاتصال فوراً في الذاكرة الحية للسيرفر:</p>
+        <textarea id="halanTokenInput" class="input-ctrl" rows="3" style="width:100%; padding:10px; font-family:monospace; font-size:11px;" placeholder="eyJhbGci..."></textarea>
+        <div id="halanTokenMsg" style="font-size:12px; margin-top:8px;"></div>
+        <button class="btn-confirm-download" onclick="submitHalanTokenUpdate()" style="width:100%; justify-content:center; margin-top:12px;">حفظ وتفعيل التوكن ✓</button>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

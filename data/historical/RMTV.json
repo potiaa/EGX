@@ -1,0 +1,21 @@
+{
+  "symbol": "RMTV",
+  "reuterCode": "RMTV.CA",
+  "securityId": 670,
+  "isin": "EGS70131C015",
+  "name": "Egypt Pioneers for Tourism Investment",
+  "updatedAt": "2026-11-15T00:16:30.173Z",
+  "candlesCount": 1,
+  "startDate": "2021-12-16",
+  "endDate": "2021-12-16",
+  "candles": [
+    {
+      "d": "2021-12-16",
+      "o": 480.75,
+      "h": 480.75,
+      "l": 480.75,
+      "c": 480.75,
+      "v": 60
+    }
+  ]
+}

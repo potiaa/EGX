@@ -1,0 +1,682 @@
+const { fastCairoParts } = require('./infra');
+const QUANT_MEMO_CACHE = new Map();
+// ============================================================================
+// EGX PRO — Phase 2 Quantitative Microstructure & Institutional Indicators Engine
+// ============================================================================
+// 100% deterministic Node.js math (0 AI API cost, <5ms execution):
+// - CVD & Divergence, Order Splitting (TWAP), Multi-Level Sweep
+// - Ask Liquidity Vacuum, Wall Erosion vs Pulling, Persistent Heat-Zones
+// - MVWAP Closing Predictor, Circuit Breaker Limit Trap
+// - TTM Squeeze, VWAP ±1σ/±2σ Bands, SMC (BOS/CHoCH/FVG), RS vs EGX30
+// - Confluence Score (0-100) + Net-Profit Breakeven Guard + Entry/TP1/TP2/SL
+// ============================================================================
+
+const DEFAULT_BREAKEVEN_PCT = Number(process.env.EGX_BREAKEVEN_PCT || 0.55);
+
+// ----------------------------------------------------------------------------
+// 1. Technical Indicators & Volatility Math
+// ----------------------------------------------------------------------------
+function calcEMAValues(closes, period) {
+  if (!closes || closes.length < period) return [];
+  const k = 2 / (period + 1);
+  let sum = 0;
+  for (let i = 0; i < period; i++) sum += closes[i];
+  let prev = sum / period;
+  const out = new Array(closes.length).fill(null);
+  out[period - 1] = prev;
+  for (let i = period; i < closes.length; i++) {
+    prev = closes[i] * k + prev * (1 - k);
+    out[i] = prev;
+  }
+  return out;
+}
+
+function calcRSIValue(closes, period = 14) {
+  if (!closes || closes.length <= period) return null;
+  let gains = 0, losses = 0;
+  for (let i = 1; i <= period; i++) {
+    const d = closes[i] - closes[i - 1];
+    if (d >= 0) gains += d;
+    else losses -= d;
+  }
+  let avgGain = gains / period;
+  let avgLoss = losses / period;
+  for (let i = period + 1; i < closes.length; i++) {
+    const d = closes[i] - closes[i - 1];
+    avgGain = (avgGain * (period - 1) + (d >= 0 ? d : 0)) / period;
+    avgLoss = (avgLoss * (period - 1) + (d < 0 ? -d : 0)) / period;
+  }
+  if (avgLoss === 0) return 100;
+  const rs = avgGain / avgLoss;
+  return Number((100 - 100 / (1 + rs)).toFixed(2));
+}
+
+function calcATR(candles, period = 14) {
+  if (!candles || candles.length < period + 1) return 0;
+  const trs = [];
+  for (let i = 1; i < candles.length; i++) {
+    const c = candles[i];
+    const p = candles[i - 1];
+    const tr = Math.max(
+      c.high - c.low,
+      Math.abs(c.high - p.close),
+      Math.abs(c.low - p.close)
+    );
+    trs.push(tr);
+  }
+  let atr = trs.slice(0, period).reduce((s, v) => s + v, 0) / period;
+  for (let i = period; i < trs.length; i++) {
+    atr = (atr * (period - 1) + trs[i]) / period;
+  }
+  return atr;
+}
+
+function calcVWAPAndBands(candles) {
+  if (!candles || candles.length === 0) {
+    return { vwap: 0, upper1: 0, lower1: 0, upper2: 0, lower2: 0, mvwap: 0 };
+  }
+  // Filter to the latest trading session day so VWAP matches chart VWAP 100%
+  const lastCandle = candles[candles.length - 1];
+  const lastDayStr = lastCandle && lastCandle.time
+    ? fastCairoParts(Number(lastCandle.time)).dateStr
+    : '';
+  const sessionCandles = lastDayStr
+    ? candles.filter(c => c && c.time && fastCairoParts(Number(c.time)).dateStr === lastDayStr)
+    : candles;
+  const targetCandles = sessionCandles.length > 0 ? sessionCandles : candles;
+
+  let cumVol = 0;
+  let cumPV = 0;
+  let cumPV2 = 0;
+  for (const c of targetCandles) {
+    const tp = (Number(c.high) + Number(c.low) + Number(c.close)) / 3;
+    const v = Math.max(1, Number(c.volume) || 1);
+    cumVol += v;
+    cumPV += tp * v;
+    cumPV2 += tp * tp * v;
+  }
+  const vwap = cumVol > 0 ? cumPV / cumVol : Number(candles[candles.length - 1].close || 0);
+  const variance = cumVol > 0 ? Math.max(0, cumPV2 / cumVol - vwap * vwap) : 0;
+  const sd = Math.sqrt(variance);
+  return {
+    vwap: Number(vwap.toFixed(2)),
+    mvwap: Number(vwap.toFixed(2)),
+    sd: Number(sd.toFixed(3)),
+    upper1: Number((vwap + sd).toFixed(2)),
+    lower1: Number((vwap - sd).toFixed(2)),
+    upper2: Number((vwap + 2 * sd).toFixed(2)),
+    lower2: Number((vwap - 2 * sd).toFixed(2))
+  };
+}
+
+function calcTTMSqueeze(candles, period = 20, bbMult = 2.0, kcMult = 1.5) {
+  if (!candles || candles.length < period + 2) {
+    return { isSqueezed: false, fired: false, momentum: 0 };
+  }
+  const slice = candles.slice(-period);
+  const closes = slice.map(c => Number(c.close));
+  const sma = closes.reduce((s, v) => s + v, 0) / period;
+  const variance = closes.reduce((s, v) => s + Math.pow(v - sma, 2), 0) / period;
+  const sd = Math.sqrt(variance);
+  const bbUpper = sma + bbMult * sd;
+  const bbLower = sma - bbMult * sd;
+
+  const atr = calcATR(candles.slice(-(period + 5)), period) || (sd * 0.8);
+  const kcUpper = sma + kcMult * atr;
+  const kcLower = sma - kcMult * atr;
+
+  const isSqueezed = bbUpper < kcUpper && bbLower > kcLower;
+  const lastClose = closes[closes.length - 1];
+  const midHL = (Math.max(...slice.map(c => c.high)) + Math.min(...slice.map(c => c.low))) / 2;
+  const momentum = Number((lastClose - (midHL + sma) / 2).toFixed(3));
+
+  return { isSqueezed, squeezeOn: isSqueezed, fired: !isSqueezed && Math.abs(momentum) > 0, momentum };
+}
+
+function calcSMC(candles) {
+  if (!candles || candles.length < 15) {
+    return { trend: 'neutral', bos: null, choch: null, fvgZones: [], orderBlocks: [] };
+  }
+  const recent = candles.slice(-40);
+  const swingsHigh = [];
+  const swingsLow = [];
+
+  for (let i = 2; i < recent.length - 2; i++) {
+    const h = recent[i].high;
+    const l = recent[i].low;
+    if (h > recent[i - 1].high && h > recent[i - 2].high && h > recent[i + 1].high && h > recent[i + 2].high) {
+      swingsHigh.push({ idx: i, price: h, time: recent[i].time });
+    }
+    if (l < recent[i - 1].low && l < recent[i - 2].low && l < recent[i + 1].low && l < recent[i + 2].low) {
+      swingsLow.push({ idx: i, price: l, time: recent[i].time });
+    }
+  }
+
+  const last = recent[recent.length - 1];
+  const prevSwingH = swingsHigh.length ? swingsHigh[swingsHigh.length - 1] : null;
+  const prevSwingL = swingsLow.length ? swingsLow[swingsLow.length - 1] : null;
+
+  let trend = 'neutral';
+  let bos = null;
+  let choch = null;
+
+  if (prevSwingH && last.close > prevSwingH.price) {
+    trend = 'bullish';
+    bos = { type: 'BULLISH_BOS', level: Number(prevSwingH.price.toFixed(2)), time: last.time };
+    if (swingsHigh.length >= 2 && swingsHigh[swingsHigh.length - 2].price > prevSwingH.price) {
+      choch = { type: 'BULLISH_CHOCH', level: Number(prevSwingH.price.toFixed(2)), time: last.time };
+    }
+  } else if (prevSwingL && last.close < prevSwingL.price) {
+    trend = 'bearish';
+    bos = { type: 'BEARISH_BOS', level: Number(prevSwingL.price.toFixed(2)), time: last.time };
+  }
+
+  // Fair Value Gaps (FVG) in last 20 bars
+  const fvgZones = [];
+  for (let i = Math.max(2, recent.length - 20); i < recent.length; i++) {
+    const c0 = recent[i - 2];
+    const c2 = recent[i];
+    if (c2.low > c0.high) {
+      fvgZones.push({ type: 'bullish', top: Number(c2.low.toFixed(2)), bottom: Number(c0.high.toFixed(2)), time: c2.time });
+    } else if (c2.high < c0.low) {
+      fvgZones.push({ type: 'bearish', top: Number(c0.low.toFixed(2)), bottom: Number(c2.high.toFixed(2)), time: c2.time });
+    }
+  }
+
+  // Last Bullish Order Block (last down candle before strong up move)
+  const orderBlocks = [];
+  for (let i = recent.length - 3; i >= 2; i--) {
+    const c = recent[i];
+    const next = recent[i + 1];
+    if (c.close < c.open && next.close > next.open && (next.close - next.open) > (c.open - c.close) * 1.5) {
+      orderBlocks.push({ type: 'bullish', top: Number(c.high.toFixed(2)), bottom: Number(c.low.toFixed(2)), time: c.time });
+      if (orderBlocks.length >= 2) break;
+    }
+  }
+
+  return { trend, bos, choch, fvgZones: fvgZones.slice(-3), orderBlocks };
+}
+
+// ----------------------------------------------------------------------------
+// 2. Tape & Order-Book Microstructure Engines
+// ----------------------------------------------------------------------------
+function analyzeTapeMicrostructure(trades = []) {
+  // trades are sorted newest-first in server.js; reverse for chronological CVD
+  const chrono = [...trades].reverse();
+  let cvd = 0;
+  let buyVol = 0;
+  let sellVol = 0;
+  let whaleBuyVal = 0;
+  let whaleBuyQty = 0;
+  let whaleSellVal = 0;
+  let whaleSellQty = 0;
+  const cvdSeries = [];
+
+  for (const t of chrono) {
+    const q = Number(t.qty || 0);
+    const p = Number(t.price || 0);
+    const val = Number(t.value || p * q);
+    const isBuy = String(t.type || '').toUpperCase() === 'BUY';
+
+    if (isBuy) {
+      cvd += q;
+      buyVol += q;
+      if (q >= 20000 || val >= 250000) {
+        whaleBuyQty += q;
+        whaleBuyVal += val;
+      }
+    } else {
+      cvd -= q;
+      sellVol += q;
+      if (q >= 20000 || val >= 250000) {
+        whaleSellQty += q;
+        whaleSellVal += val;
+      }
+    }
+    cvdSeries.push({ time: Number(t.time || 0), price: p, cvd, isBuy, qty: q });
+  }
+
+  // CVD Divergence over last 30 trades
+  let cvdDivergence = 'none';
+  if (cvdSeries.length >= 16) {
+    const mid = Math.floor(cvdSeries.length / 2);
+    const firstHalf = cvdSeries.slice(0, mid);
+    const secondHalf = cvdSeries.slice(mid);
+    const minP1 = Math.min(...firstHalf.map(x => x.price));
+    const minP2 = Math.min(...secondHalf.map(x => x.price));
+    const minC1 = Math.min(...firstHalf.map(x => x.cvd));
+    const minC2 = Math.min(...secondHalf.map(x => x.cvd));
+    const maxP1 = Math.max(...firstHalf.map(x => x.price));
+    const maxP2 = Math.max(...secondHalf.map(x => x.price));
+    const maxC1 = Math.max(...firstHalf.map(x => x.cvd));
+    const maxC2 = Math.max(...secondHalf.map(x => x.cvd));
+
+    if (minP2 <= minP1 && minC2 > minC1) cvdDivergence = 'bullish';
+    else if (maxP2 >= maxP1 && maxC2 < maxC1) cvdDivergence = 'bearish';
+  }
+
+  // Order Splitting (TWAP Algo Detection): consecutive same-side fills within 12s
+  const splitClusters = [];
+  let cluster = null;
+  for (const t of chrono) {
+    const tMs = Number(t.time || 0);
+    const isBuy = String(t.type || '').toUpperCase() === 'BUY';
+    const q = Number(t.qty || 0);
+    const p = Number(t.price || 0);
+    if (cluster && cluster.isBuy === isBuy && Math.abs(tMs - cluster.lastTime) <= 12000) {
+      cluster.count++;
+      cluster.totalQty += q;
+      cluster.totalVal += p * q;
+      cluster.lastTime = tMs;
+      cluster.levels.add(p);
+    } else {
+      if (cluster && cluster.count >= 4 && (cluster.totalQty >= 20000 || cluster.totalVal >= 250000)) {
+        splitClusters.push({
+          side: cluster.isBuy ? 'BUY' : 'SELL',
+          count: cluster.count,
+          totalQty: cluster.totalQty,
+          totalVal: Math.round(cluster.totalVal),
+          levelsCleared: cluster.levels.size,
+          durationMs: cluster.lastTime - cluster.startTime
+        });
+      }
+      cluster = { isBuy, count: 1, totalQty: q, totalVal: p * q, startTime: tMs, lastTime: tMs, levels: new Set([p]) };
+    }
+  }
+  if (cluster && cluster.count >= 4 && (cluster.totalQty >= 20000 || cluster.totalVal >= 250000)) {
+    splitClusters.push({
+      side: cluster.isBuy ? 'BUY' : 'SELL',
+      count: cluster.count,
+      totalQty: cluster.totalQty,
+      totalVal: Math.round(cluster.totalVal),
+      levelsCleared: cluster.levels.size,
+      durationMs: cluster.lastTime - cluster.startTime
+    });
+  }
+
+  // Multi-Level Ask/Bid Sweep (sliding 3.5s window clearing >= 2 distinct price levels)
+  const sweeps = [];
+  for (let i = 0; i < chrono.length; i++) {
+    const startT = chrono[i];
+    const startMs = Number(startT.time || 0);
+    const side = String(startT.type || '').toUpperCase();
+    const lvls = new Set([Number(startT.price || 0)]);
+    let qtySum = Number(startT.qty || 0);
+    let valSum = Number(startT.price || 0) * qtySum;
+    let endMs = startMs;
+    for (let j = i + 1; j < chrono.length; j++) {
+      const curT = chrono[j];
+      const curMs = Number(curT.time || 0);
+      if (curMs - startMs > 3500) break;
+      if (String(curT.type || '').toUpperCase() !== side) break;
+      lvls.add(Number(curT.price || 0));
+      const q = Number(curT.qty || 0);
+      qtySum += q;
+      valSum += Number(curT.price || 0) * q;
+      endMs = curMs;
+    }
+    if (lvls.size >= 2 && (qtySum >= 10000 || valSum >= 100000)) {
+      if (!sweeps.length || startMs - sweeps[sweeps.length - 1].endMs > 3500) {
+        sweeps.push({
+          side,
+          levelsCleared: lvls.size,
+          totalQty: qtySum,
+          totalVal: Math.round(valSum),
+          durationMs: endMs - startMs,
+          endMs
+        });
+      }
+    }
+  }
+
+  const totalVol = buyVol + sellVol;
+  const buyPct = totalVol > 0 ? Number(((buyVol / totalVol) * 100).toFixed(1)) : 50;
+  const whaleVWAP = whaleBuyQty > 0 ? Number((whaleBuyVal / whaleBuyQty).toFixed(2)) : 0;
+
+  return {
+    cvd,
+    buyVol,
+    sellVol,
+    buyPct,
+    cvdDivergence,
+    whaleVWAP,
+    whaleBuyQty,
+    whaleSellQty,
+    splitClusters: splitClusters.slice(-5),
+    sweeps: sweeps.slice(-5)
+  };
+}
+
+function analyzeOrderBookMicrostructure(depthData, depthSnapshots = [], recentTrades = []) {
+  const aggBids = (depthData && (depthData.aggBids || depthData.bids)) || [];
+  const aggAsks = (depthData && (depthData.aggAsks || depthData.asks)) || [];
+  const bestBid = Number(depthData?.bestBid || (aggBids[0]?.price || 0));
+  const bestAsk = Number(depthData?.bestAsk || (aggAsks[0]?.price || 0));
+
+  // Near-touch (Top 3 levels) vs Deep Book
+  const nearBidQty = aggBids.slice(0, 3).reduce((s, b) => s + Number(b.qty || 0), 0);
+  const nearAskQty = aggAsks.slice(0, 3).reduce((s, a) => s + Number(a.qty || 0), 0);
+  const nearSum = nearBidQty + nearAskQty;
+  const nearBidRatio = nearSum > 0 ? Number(((nearBidQty / nearSum) * 100).toFixed(1)) : 50;
+
+  const totalBidQty = Number(depthData?.totalBidQty || aggBids.reduce((s, b) => s + Number(b.qty || 0), 0));
+  const totalAskQty = Number(depthData?.totalAskQty || aggAsks.reduce((s, a) => s + Number(a.qty || 0), 0));
+  const totalSum = totalBidQty + totalAskQty;
+  const totalBidRatio = totalSum > 0 ? Number(((totalBidQty / totalSum) * 100).toFixed(1)) : 50;
+
+  let maxBidWall = { price: 0, qty: 0 };
+  let maxAskWall = { price: 0, qty: 0 };
+  for (const b of aggBids) {
+    if (Number(b.qty) > maxBidWall.qty) maxBidWall = { price: Number(b.price), qty: Number(b.qty) };
+  }
+  for (const a of aggAsks) {
+    if (Number(a.qty) > maxAskWall.qty) maxAskWall = { price: Number(a.price), qty: Number(a.qty) };
+  }
+
+  // Ask-Side Liquidity Vacuum: cost in EGP to lift asks by +1% and +2%
+  let costToLift1Pct = 0;
+  let costToLift2Pct = 0;
+  const refP = bestAsk || bestBid || 0;
+  if (refP > 0) {
+    for (const a of aggAsks) {
+      const p = Number(a.price);
+      const q = Number(a.qty);
+      if (p <= refP * 1.01) costToLift1Pct += p * q;
+      if (p <= refP * 1.02) costToLift2Pct += p * q;
+    }
+  }
+  const liquidityVacuum = refP > 0 && aggAsks.length > 0 && costToLift1Pct > 0 && costToLift1Pct < 150000;
+
+  // Persistent Liquidity Heat-Zones (from depthSnapshots over >= 10 mins or >= 15 snapshots)
+  const levelPersistence = new Map();
+  for (const snap of depthSnapshots) {
+    for (const b of (snap.topBids || [])) {
+      if (b.qty >= 15000) {
+        const k = `B_${b.price}`;
+        const cur = levelPersistence.get(k) || { side: 'BID', price: b.price, hits: 0, avgQty: 0 };
+        cur.hits++;
+        cur.avgQty = Math.round((cur.avgQty * (cur.hits - 1) + b.qty) / cur.hits);
+        levelPersistence.set(k, cur);
+      }
+    }
+    for (const a of (snap.topAsks || [])) {
+      if (a.qty >= 15000) {
+        const k = `A_${a.price}`;
+        const cur = levelPersistence.get(k) || { side: 'ASK', price: a.price, hits: 0, avgQty: 0 };
+        cur.hits++;
+        cur.avgQty = Math.round((cur.avgQty * (cur.hits - 1) + a.qty) / cur.hits);
+        levelPersistence.set(k, cur);
+      }
+    }
+  }
+  const heatZones = Array.from(levelPersistence.values())
+    .filter(z => z.hits >= Math.min(10, Math.max(3, Math.floor(depthSnapshots.length * 0.4))))
+    .sort((a, b) => b.hits - a.hits)
+    .slice(0, 6);
+
+  // Wall Erosion vs Pulling Check (comparing previous snapshot vs current)
+  let wallEvent = 'none';
+  if (depthSnapshots.length >= 2) {
+    const prev = depthSnapshots[depthSnapshots.length - 2];
+    const prevTopAsk = prev.topAsks && prev.topAsks[0];
+    if (prevTopAsk && prevTopAsk.qty >= 20000) {
+      const curAtPrice = aggAsks.find(a => Number(a.price) === Number(prevTopAsk.price));
+      const curQty = curAtPrice ? Number(curAtPrice.qty) : 0;
+      const dropped = prevTopAsk.qty - curQty;
+      if (dropped >= 15000) {
+        const recentExecAtPrice = recentTrades
+          .filter(t => Number(t.price) === Number(prevTopAsk.price) && (Date.now() - Number(t.time || 0)) < 120000)
+          .reduce((s, t) => s + Number(t.qty || 0), 0);
+        wallEvent = recentExecAtPrice >= dropped * 0.5 ? 'REAL_WALL_CONSUMPTION' : 'FAKE_WALL_PULLING';
+      }
+    }
+  }
+
+  return {
+    bestBid,
+    bestAsk,
+    nearBidRatio,
+    totalBidRatio,
+    maxBidWall,
+    maxAskWall,
+    costToLift1Pct: Math.round(costToLift1Pct),
+    costToLift2Pct: Math.round(costToLift2Pct),
+    liquidityVacuum,
+    heatZones,
+    wallEvent
+  };
+}
+
+// ----------------------------------------------------------------------------
+// 3. Master Confluence Engine + Trade Setup (Entry / TP1 / TP2 / SL)
+// ----------------------------------------------------------------------------
+function runQuantAnalysis({
+  symbol,
+  stockMeta = {},
+  candlesIntraday = [],
+  candlesDaily = [],
+  depthData = null,
+  depthSnapshots = [],
+  trades = [],
+  orderFlowStats = null,
+  stockDna = null,
+  egx30ChangePct = 0,
+  breakevenPct = DEFAULT_BREAKEVEN_PCT
+}) {
+  const curPrice = Number(
+    stockMeta.price ||
+    (candlesIntraday.length ? candlesIntraday[candlesIntraday.length - 1].close : 0) ||
+    (candlesDaily.length ? candlesDaily[candlesDaily.length - 1].close : 0) ||
+    0
+  );
+  const lastI = candlesIntraday.length ? candlesIntraday[candlesIntraday.length - 1] : null;
+  const lastD = candlesDaily.length ? candlesDaily[candlesDaily.length - 1] : null;
+  const lastT = trades.length ? trades[0] : null;
+  const memoSig = `${symbol}_${curPrice}_${stockMeta.volume || 0}_${stockMeta.change || 0}_${candlesIntraday.length}_${lastI ? lastI.time + ":" + lastI.close : 0}_${candlesDaily.length}_${lastD ? lastD.close : 0}_${trades.length}_${lastT ? lastT.orderNumber + ":" + lastT.qty : 0}_${depthData ? (depthData.bestBid + ":" + depthData.bestAsk + ":" + depthData.totalBidQty + ":" + depthData.totalAskQty) : "nd"}_${orderFlowStats ? orderFlowStats.fillRatePct : "nf"}_${egx30ChangePct}`;
+  const cachedQuant = QUANT_MEMO_CACHE.get(symbol);
+  if (cachedQuant && cachedQuant.sig === memoSig && (Date.now() - cachedQuant.at < 15000)) {
+    return { ...cachedQuant.result, computedAt: Date.now(), fromIncrementalCache: true };
+  }
+
+  const vwapInfo = calcVWAPAndBands(candlesIntraday.slice(-60));
+  const closes = candlesIntraday.map(c => Number(c.close));
+  const rsi14 = calcRSIValue(closes, 14);
+  const squeeze = calcTTMSqueeze(candlesIntraday);
+  const smc = calcSMC(candlesIntraday);
+  const atr = calcATR(candlesIntraday, 14) || (curPrice * 0.012);
+
+  const tape = analyzeTapeMicrostructure(trades);
+  const book = analyzeOrderBookMicrostructure(depthData, depthSnapshots, trades);
+
+  // Relative Strength vs EGX30
+  const stockChgPct = Number(stockMeta.change || 0);
+  const rsVsEgx30 = Number((stockChgPct - Number(egx30ChangePct || 0)).toFixed(2));
+
+  // RVOL from Stock DNA
+  let rvol = 1.0;
+  if (stockDna && stockDna.avgSessionVolume > 0 && stockMeta.volume > 0) {
+    rvol = Number((stockMeta.volume / stockDna.avgSessionVolume).toFixed(2));
+  }
+
+  // Circuit Breaker / Limit-Up Trap Check
+  const nearLimitUp = stockChgPct >= 9.2 || (stockChgPct >= 18.5);
+  const limitTrapRisk = nearLimitUp && orderFlowStats && orderFlowStats.spoofIndexPct >= 40;
+
+  // Score Calculation (0 - 100)
+  let score = 50;
+  const reasons = [];
+
+  if (book.nearBidRatio >= 62) { score += 10; reasons.push(`ضغط طلب قريب قوي (${book.nearBidRatio}%)`); }
+  else if (book.nearBidRatio <= 38) { score -= 12; reasons.push(`ضغط عرض قريب (${100 - book.nearBidRatio}%)`); }
+
+  if (tape.buyPct >= 58) { score += 9; reasons.push(`تفوق شراء هجومي (${tape.buyPct}%)`); }
+  else if (tape.buyPct <= 42) { score -= 10; reasons.push(`هيمنة بيع هجومي (${100 - tape.buyPct}%)`); }
+
+  if (tape.cvdDivergence === 'bullish') { score += 11; reasons.push('انحراف إيجابي CVD (امتصاص شرائي)'); }
+  else if (tape.cvdDivergence === 'bearish') { score -= 11; reasons.push('انحراف سلبي CVD (تصريف خفي)'); }
+
+  if (tape.sweeps.some(s => s.side === 'BUY')) { score += 8; reasons.push('رصد كسح عروض متعدد المستويات'); }
+  if (tape.splitClusters.some(s => s.side === 'BUY')) { score += 6; reasons.push('رصد أوامر حيتان مقسمة شرائياً'); }
+
+  if (curPrice > 0 && vwapInfo.vwap > 0) {
+    if (curPrice >= vwapInfo.vwap && curPrice <= vwapInfo.upper1) {
+      score += 6; reasons.push(`ارتكاز إيجابي فوق VWAP (${vwapInfo.vwap})`);
+    } else if (curPrice < vwapInfo.lower2) {
+      score += 4; reasons.push(`تشبع بيعي عند -2σ (${vwapInfo.lower2})`);
+    } else if (curPrice < vwapInfo.vwap * 0.992) {
+      score -= 6;
+    }
+  }
+
+  if (book.wallEvent === 'REAL_WALL_CONSUMPTION') { score += 8; reasons.push('التهام حقيقي لجدار المقاومة'); }
+  else if (book.wallEvent === 'FAKE_WALL_PULLING') { score -= 7; reasons.push('سحب جدار عرض وهمي'); }
+
+  if (book.liquidityVacuum) { score += 5; reasons.push('فراغ عروض يسهل الانطلاق'); }
+  if (rvol >= 1.8) { score += 6; reasons.push(`سيولة زمنية مضاعفة RVOL=${rvol}x`); }
+  if (rsVsEgx30 >= 1.0) { score += 5; reasons.push(`قوة نسبية أعلى من EGX30 (+${rsVsEgx30}%)`); }
+  if (smc.bos?.type === 'BULLISH_BOS' || smc.choch?.type === 'BULLISH_CHOCH') { score += 6; }
+  if (orderFlowStats && orderFlowStats.fillRatePct >= 60) { score += 4; }
+  if (limitTrapRisk) { score -= 15; reasons.push('تحذير: مخاطر فخ التصفيرة وسحب الطلبات'); }
+
+  score = Math.max(5, Math.min(98, Math.round(score)));
+
+  let grade = 'C';
+  if (score >= 85) grade = 'A+';
+  else if (score >= 75) grade = 'A';
+  else if (score >= 62) grade = 'B';
+
+  let verdict = 'مراقبة وتوازن';
+  let signalAction = 'WATCH';
+  if (score >= 75) {
+    verdict = tape.sweeps.length ? 'انطلاق سيولة وشراء هجومي' : 'تجميع مؤسسي مؤهل للشراء';
+    signalAction = 'BUY';
+  } else if (score <= 38) {
+    verdict = 'ضغط بيعي وتصريف — تجنب الدخول';
+    signalAction = 'AVOID';
+  }
+
+  // Trade Setup Calculation (Entry / SL / TP1 / TP2) with EGX Breakeven Guard
+  let tradeSetup = null;
+  if (curPrice > 0 && signalAction === 'BUY') {
+    const entry = Number((book.bestAsk > 0 ? Math.min(curPrice, book.bestAsk) : curPrice).toFixed(2));
+    const supportLevel = book.maxBidWall.price > 0 && book.maxBidWall.price < entry
+      ? book.maxBidWall.price
+      : Number((entry - atr * 1.1).toFixed(2));
+    const sl = Number(Math.max(entry * 0.96, Math.min(entry * 0.992, supportLevel * 0.997)).toFixed(2));
+    const risk = Math.max(entry * 0.008, entry - sl);
+
+    const rawTp1 = book.maxAskWall.price > entry * 1.008
+      ? Number((book.maxAskWall.price * 0.997).toFixed(2))
+      : Number((entry + risk * 2.0).toFixed(2));
+    const tp1 = Math.max(rawTp1, Number((entry * (1 + (breakevenPct + 0.6) / 100)).toFixed(2)));
+    const tp2 = Number((entry + Math.max(risk * 3.2, (tp1 - entry) * 1.6)).toFixed(2));
+
+    const grossTp1Pct = Number((((tp1 - entry) / entry) * 100).toFixed(2));
+    const netTp1Pct = Number((grossTp1Pct - breakevenPct).toFixed(2));
+    const riskPct = Number((((entry - sl) / entry) * 100).toFixed(2));
+    const rrRatio = riskPct > 0 ? Number((grossTp1Pct / riskPct).toFixed(2)) : 2.0;
+
+    if (netTp1Pct >= 0.4) {
+      const settlement = stockMeta.settlement || 'T0';
+      const isT0 = settlement === 'T0';
+      const grossTp2Pct = Number((((tp2 - entry) / entry) * 100).toFixed(2));
+      const netTp2Pct = Number((grossTp2Pct - breakevenPct).toFixed(2));
+
+      let horizonType = 'SHORT_TERM_SWING';
+      let horizonBadge = `📈 مضاربة قصيرة الأجل (${settlement} — احتفاظ 2 إلى 5 جلسات)`;
+      let horizonShort = `📈 قصير الأجل (${settlement})`;
+      let tp1Label = 'هدف أول (قصير الأجل)';
+      let tp2Label = 'هدف ممتد (Swing)';
+
+      if (isT0) {
+        if (rvol >= 1.25 || tape.sweeps.length > 0 || book.nearBidRatio >= 62) {
+          horizonType = 'T0_AND_SWING';
+          horizonBadge = '⚡ مضاربة لحظية T+0 (نفس الجلسة) + قصير الأجل';
+          horizonShort = '⚡ T+0 لحظي + قصير الأجل';
+        } else {
+          horizonType = 'T0_INTRADAY';
+          horizonBadge = '⚡ مضاربة لحظية T+0 (خروج بنفس الجلسة)';
+          horizonShort = '⚡ مضاربة لحظية T+0';
+        }
+        tp1Label = 'هدف لحظي T+0';
+        tp2Label = 'هدف قصير الأجل (2-4 جلسات)';
+      } else if (settlement === 'T1') {
+        horizonBadge = '📈 قصير الأجل T+1 (تسوية الغد — 2 إلى 4 جلسات)';
+        horizonShort = '📈 قصير الأجل (T+1)';
+      }
+
+      const activeCandles = (candlesIntraday && candlesIntraday.length >= 3) ? candlesIntraday : (candlesDaily || []);
+      const sigIdx = activeCandles.length ? Math.max(0, activeCandles.length - 8) : -1;
+      const signalTime = sigIdx >= 0 && activeCandles[sigIdx] ? Number(activeCandles[sigIdx].time || 0) : 0;
+
+      tradeSetup = {
+        side: 'BUY',
+        signalTime,
+        entry,
+        sl,
+        tp1,
+        tp2,
+        grossTp1Pct,
+        netTp1Pct,
+        grossTp2Pct,
+        netTp2Pct,
+        riskPct,
+        rrRatio,
+        breakevenPct,
+        settlement,
+        isT0,
+        horizonType,
+        horizonBadge,
+        horizonShort,
+        tp1Label,
+        tp2Label,
+        t0Note: !isT0
+          ? `تنبيه تسوية (${settlement}): الصفقة قصيرة الأجل (بيع بعد التسوية أو بأسهم مبيتة)`
+          : 'مؤهل للمضاربة اللحظية T+0 في نفس الجلسة وللاحتفاظ قصير الأجل',
+        suggestedAllocationPct: grade === 'A+' ? 25 : 15
+      };
+    }
+  }
+
+  const finalResult = {
+    symbol,
+    price: curPrice,
+    score,
+    grade,
+    verdict,
+    signalAction,
+    reasons,
+    rvol,
+    rsVsEgx30,
+    rsi14,
+    vwap: vwapInfo,
+    squeeze,
+    smc,
+    tape,
+    book,
+    orderFlow: orderFlowStats,
+    limitTrapRisk,
+    tradeSetup,
+    computedAt: Date.now()
+  };
+  if (symbol) {
+    if (QUANT_MEMO_CACHE.size > 120) {
+      const firstKey = QUANT_MEMO_CACHE.keys().next().value;
+      if (firstKey) QUANT_MEMO_CACHE.delete(firstKey);
+    }
+    QUANT_MEMO_CACHE.set(symbol, { sig: memoSig, at: Date.now(), result: finalResult });
+  }
+  return finalResult;
+}
+
+module.exports = {
+  calcEMAValues,
+  calcRSIValue,
+  calcATR,
+  calcVWAPAndBands,
+  calcTTMSqueeze,
+  calcSMC,
+  analyzeTapeMicrostructure,
+  analyzeOrderBookMicrostructure,
+  runQuantAnalysis
+};

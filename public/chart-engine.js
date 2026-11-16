@@ -1,0 +1,4874 @@
+// ========================================================
+// محرك الشارت بدون قيود المتطور (Lightweight Charts + Pro Interactive Tools)
+// مصمم ومضبوط بتوقيت القاهرة الرسمي (Africa/Cairo) مع أدوات التحليل المدمجة
+// ========================================================
+
+const CustomChartEngine = {
+  mainChart: null,
+  subChart: null,
+  candleSeries: null,
+  volumeSeries: null,
+  indicatorSeries: {},
+  candlesData: [],
+  isInitialized: false,
+  activeInterval: 'D',
+  activeTool: null, // 'trendline', 'ray', 'hline', 'vline', 'channel', 'fibonacci', 'fib_ext', 'box', 'circle', 'measure'
+  selectedDrawing: null,
+  drawingHistory: [],
+  drawingRedoHistory: [],
+  pendingAlertPrice: null,
+  pendingDeleteAlert: null,
+  selectedAlertType: 'once',
+  activeColorPickerTarget: null, // 'drawing' or indicator key
+  isMagnetActive: localStorage.getItem('egx_magnet_active') === '1',
+  isVolumeProfileActive: localStorage.getItem('egx_vol_profile') === '1',
+  activeCandleType: localStorage.getItem('egx_candle_type') || 'candles', // 'candles', 'heikin_ashi'
+  drawings: [],
+  tempDrawing: null,
+  drawnLines: [],
+  alertLines: [],
+  quantOverlayData: null,
+  activeTradeSetup: null,
+  showTradeSetupOverlay: true,
+  tradePriceLines: [],
+  quantWorker: (typeof Worker !== 'undefined') ? (() => { try { return new Worker('quant-worker.js'); } catch(e) { return null; } })() : null,
+
+  savedBarSpacing: parseFloat(localStorage.getItem('egx_chart_bar_spacing')) || 10,
+  savedRightOffset: parseFloat(localStorage.getItem('egx_chart_right_offset')) || (window.innerWidth <= 768 ? 10 : 6),
+  currentSymbol: 'COMI',
+  isReadyForTicks: false,
+  isLegendCollapsed: localStorage.getItem('egx_legend_collapsed') === '1',
+  isLeftToolbarCollapsed: localStorage.getItem('egx_left_tb_collapsed') === '1',
+  customMainHeight: parseInt(localStorage.getItem('egx_chart_main_height')) || null,
+  customSubHeight: parseInt(localStorage.getItem('egx_chart_sub_height')) || null,
+
+  // دالة تنسيق التاريخ والوقت العربي الرسمي مثل TradingView (الأربعاء 11 نوفمبر '26 11:00)
+  formatArabicChartDate(time, includeTime = false) {
+    if (!time) return '';
+    let d;
+    if (typeof time === 'number') {
+      d = new Date(time * 1000);
+    } else if (time && time.year) {
+      d = new Date(Date.UTC(time.year, time.month - 1, time.day, 10, 0, 0));
+    } else if (typeof time === 'string') {
+      d = new Date(time);
+    } else if (time instanceof Date) {
+      d = time;
+    } else {
+      d = new Date();
+    }
+    if (isNaN(d.getTime())) return '';
+
+    const weekday = d.toLocaleDateString('ar-EG', { weekday: 'long', timeZone: 'Africa/Cairo' });
+    const day = d.toLocaleDateString('en-US', { day: 'numeric', timeZone: 'Africa/Cairo' });
+    const month = d.toLocaleDateString('ar-EG', { month: 'long', timeZone: 'Africa/Cairo' });
+    const yr = d.toLocaleDateString('en-US', { year: 'numeric', timeZone: 'Africa/Cairo' });
+    const year2 = "'" + String(yr).slice(-2);
+
+    if (includeTime) {
+      const timeStr = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Africa/Cairo' });
+      return `${weekday} ${day} ${month} ${year2} ${timeStr}`;
+    }
+    return `${weekday} ${day} ${month} ${year2}`;
+  },
+
+  activeIndicators: (() => {
+    try {
+      const saved = localStorage.getItem('egx_active_indicators');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        delete parsed.sma20;
+        delete parsed.sma50;
+        return parsed;
+      }
+    } catch(e) {}
+    return {
+      rsi: true,
+      volume: true,
+      ema20: false,
+      ema50: false,
+      ema200: false,
+      vwap: false,
+      supertrend: false,
+      ichimoku: false,
+      bb: false,
+      macd: false,
+      vip_cvd: false,
+      vip_rvol: false,
+      vip_vwap_bands: false,
+      vip_smc: false,
+      vip_squeeze: false,
+      vip_heat_zones: false,
+      vip_mvwap: false,
+      vip_footprint: false,
+      vip_rs: false
+    };
+  })(),
+
+  // تهيئة المحرك بتوقيت مصر وتنسيق رسمي احترافي
+  init() {
+    const mainEl = document.getElementById('lwMainChart');
+    const subEl = document.getElementById('lwSubChart');
+    if (!mainEl || !subEl || typeof LightweightCharts === 'undefined') return;
+
+    mainEl.innerHTML = '';
+    subEl.innerHTML = '';
+
+    const width = mainEl.clientWidth || 800;
+
+    // دالة تنسيق التوقيت والتاريخ العربي المصري الرسمي
+    const egyptTimeFormatter = (time) => {
+      const isDailyOrWeekly = (this.activeInterval === 'D' || this.activeInterval === 'W');
+      return this.formatArabicChartDate(time, !isDailyOrWeekly);
+    };
+
+    const egyptDateFormatter = (time) => {
+      return this.formatArabicChartDate(time, false);
+    };
+
+    const egyptTickMarkFormatter = (time, tickMarkType) => {
+      const d = new Date(Number(time) * 1000);
+      if (tickMarkType === LightweightCharts.TickMarkType.Year) {
+        return d.toLocaleDateString('en-US', { timeZone: 'Africa/Cairo', year: 'numeric' });
+      }
+      if (tickMarkType === LightweightCharts.TickMarkType.Month) {
+        const m = d.toLocaleDateString('ar-EG', { timeZone: 'Africa/Cairo', month: 'long' });
+        const yr2 = "'" + String(d.getFullYear()).slice(-2);
+        return `${m} ${yr2}`;
+      }
+      if (tickMarkType === LightweightCharts.TickMarkType.DayOfMonth) {
+        return d.toLocaleDateString('en-US', { timeZone: 'Africa/Cairo', month: 'numeric', day: 'numeric' });
+      }
+      return d.toLocaleTimeString('en-US', { timeZone: 'Africa/Cairo', hour12: false, hour: '2-digit', minute: '2-digit' });
+    };
+
+    // الشارت الرئيسي للشموع
+    this.mainChart = LightweightCharts.createChart(mainEl, {
+      width: width,
+      height: 380,
+      layout: {
+        background: { color: '#060a12' },
+        textColor: '#8497b5',
+      },
+      grid: {
+        vertLines: { color: '#131f38' },
+        horzLines: { color: '#131f38' },
+      },
+      crosshair: {
+        mode: LightweightCharts.CrosshairMode.Normal,
+      },
+      rightPriceScale: {
+        borderColor: '#1a2846',
+        minimumWidth: window.innerWidth <= 768 ? 62 : 75,
+        scaleMargins: {
+          top: 0.08,
+          bottom: 0.22,
+        },
+      },
+      timeScale: {
+        borderColor: '#1a2846',
+        timeVisible: true,
+        secondsVisible: false,
+        rightOffset: window.innerWidth <= 768 ? 10 : 6,
+        tickMarkFormatter: egyptTickMarkFormatter
+      },
+      localization: {
+        locale: 'ar-EG',
+        dateFormat: 'yyyy/MM/dd',
+        timeFormatter: egyptTimeFormatter,
+        dateFormatter: egyptDateFormatter
+      }
+    });
+
+    this.candleSeries = this.mainChart.addCandlestickSeries({
+      upColor: '#10b981',
+      downColor: '#ef4444',
+      borderVisible: false,
+      wickUpColor: '#10b981',
+      wickDownColor: '#ef4444',
+      priceLineVisible: false,
+      lastValueVisible: false,
+    });
+
+    this.volumeSeries = this.mainChart.addHistogramSeries({
+      color: '#26a69a',
+      priceFormat: { type: 'volume' },
+      priceScaleId: '', // overlay
+    });
+
+    this.volumeSeries.priceScale().applyOptions({
+      scaleMargins: {
+        top: 0.80,
+        bottom: 0,
+      },
+    });
+
+    this.updateWatermark(this.currentSymbol);
+
+    // الشارت الفرعي للمذبذبات (RSI / MACD)
+    this.subChart = LightweightCharts.createChart(subEl, {
+      width: width,
+      height: 140,
+      layout: {
+        background: { color: '#060a12' },
+        textColor: '#8497b5',
+      },
+      grid: {
+        vertLines: { color: '#131f38' },
+        horzLines: { color: '#131f38' },
+      },
+      crosshair: {
+        mode: LightweightCharts.CrosshairMode.Normal,
+      },
+      rightPriceScale: {
+        borderColor: '#1a2846',
+        minimumWidth: window.innerWidth <= 768 ? 62 : 75,
+      },
+      timeScale: {
+        borderColor: '#1a2846',
+        timeVisible: true,
+        secondsVisible: false,
+        tickMarkFormatter: egyptTickMarkFormatter
+      },
+      localization: {
+        locale: 'ar-EG',
+        dateFormat: 'yyyy/MM/dd',
+        timeFormatter: egyptTimeFormatter,
+        dateFormatter: egyptDateFormatter
+      }
+    });
+
+    this.subAnchorSeries = this.subChart.addLineSeries({
+      color: 'transparent',
+      lineVisible: false,
+      lastValueVisible: false,
+      priceLineVisible: false,
+      crosshairMarkerVisible: false,
+      priceScaleId: '',
+    });
+
+    // مزامنة التكبير والتمرير الدقيق مع قفل منع الدوران اللانهائي (Zero Feedback-Loop Mutex)
+    this._isSyncingTimeScale = false;
+    this._suppressSubSyncUntil = 0;
+    this.mainChart.timeScale().subscribeVisibleLogicalRangeChange(range => {
+      if (this._isSyncingTimeScale || !range) return;
+      this._isSyncingTimeScale = true;
+      try {
+        if (this.subChart && this.hasSubIndicators()) {
+          try { this.subChart.timeScale().setVisibleLogicalRange(range); } catch (e) {}
+        }
+        try {
+          const opts = this.mainChart.timeScale().options();
+          if (opts && opts.barSpacing >= 4 && opts.barSpacing <= 50) {
+            this.savedBarSpacing = opts.barSpacing;
+            this.savedRightOffset = (opts.rightOffset >= 1 && opts.rightOffset <= 40) ? opts.rightOffset : (window.innerWidth <= 768 ? 10 : 6);
+            localStorage.setItem('egx_chart_bar_spacing', String(this.savedBarSpacing));
+            localStorage.setItem('egx_chart_right_offset', String(this.savedRightOffset));
+          }
+        } catch(e) {}
+        this.updateScrollRealTimeBtn(range);
+        this.redrawCanvas();
+      } finally {
+        this._isSyncingTimeScale = false;
+      }
+    });
+    this.subChart.timeScale().subscribeVisibleLogicalRangeChange(range => {
+      if (this._isSyncingTimeScale || !range) return;
+      if (!this.hasSubIndicators() || !this.isReadyForTicks || Date.now() < (this._suppressSubSyncUntil || 0)) return;
+      this._isSyncingTimeScale = true;
+      try {
+        try { this.mainChart.timeScale().setVisibleLogicalRange(range); } catch (e) {}
+      } finally {
+        this._isSyncingTimeScale = false;
+      }
+    });
+
+    // شريط معلومات الشمعة العلوي
+    this.createOhlcBar(mainEl);
+    this.isHoveringCandle = false;
+    this.mainChart.subscribeCrosshairMove(param => {
+      if (!param || !param.time || !param.point) {
+        this.isHoveringCandle = false;
+        this.renderLatestOhlc();
+        this.hidePriceScalePlus();
+        return;
+      }
+      const candleData = param.seriesData && this.candleSeries ? param.seriesData.get(this.candleSeries) : null;
+      const volData = param.seriesData && this.volumeSeries ? param.seriesData.get(this.volumeSeries) : null;
+      if (candleData && candleData.close != null) {
+        this.isHoveringCandle = true;
+        this.renderOhlc(candleData, volData ? volData.value : 0, param.time);
+      } else {
+        if (!this.isHoveringCandle) {
+          this.renderLatestOhlc();
+        }
+      }
+
+      // إظهار زر التنبيه (+) التفاعلي على مقياس السعر الرأسي
+      this.updatePriceScalePlus(param.point.y);
+    });
+
+    if (mainEl && !mainEl._hasOhlcMouseLeave) {
+      mainEl._hasOhlcMouseLeave = true;
+      mainEl.addEventListener('mouseleave', () => {
+        this.isHoveringCandle = false;
+        this.renderLatestOhlc();
+        this.hidePriceScalePlus();
+      });
+    }
+
+    // التفاعل بالنقر على الشارت (اختيار الرسم، إظهار الشريط العائم، أو حذف التنبيه)
+    this.mainChart.subscribeClick(param => {
+      if (!param || !param.point || !this.candleSeries) return;
+      this.handleChartClick(param.point.x, param.point.y);
+    });
+
+    // تتبع حركة الماوس عند الخروج إلى مقياس الأسعار يميناً (لإبقاء زر + نشطاً يسار السعر)
+    if (mainEl && !mainEl._hasScaleTracker) {
+      mainEl._hasScaleTracker = true;
+      let isPanningChart = false;
+
+      // دعم اللمس الذكي لشاشات الهواتف الذكية (سحب مقياس السعر بحرية تامة دون تنبيهات + ضغط مطول على الشارت لضبط التنبيه)
+      let chartLongPressTimer = null;
+      let chartTouchStartPos = null;
+
+      mainEl.addEventListener('touchstart', (e) => {
+        if (e.touches && e.touches.length === 1) {
+          const touch = e.touches[0];
+          const rect = mainEl.getBoundingClientRect();
+          const touchX = touch.clientX - rect.left;
+          const touchY = touch.clientY - rect.top;
+          const chartW = mainEl.clientWidth;
+
+          // 1. إذا كان اللمس على مقياس السعر يميناً: مخصص 100% لسحب وتغيير مقياس الشارت بحرية تامة دون فتح أي تنبيه
+          if (touchX >= chartW - 75) {
+            return;
+          }
+
+          // 2. إذا كان اللمس داخل مساحة الشارت (الشموع)، دعم الضغط المطول (Long-Press لمدة 700ms) لضبط تنبيه سعري ذكي
+          if (touchX < chartW - 75 && touchY >= 20 && touchY <= mainEl.clientHeight - 20) {
+            chartTouchStartPos = { x: touchX, y: touchY };
+            if (chartLongPressTimer) clearTimeout(chartLongPressTimer);
+            chartLongPressTimer = setTimeout(() => {
+              const price = this.candleSeries ? this.candleSeries.coordinateToPrice(touchY) : null;
+              if (price && price > 0 && !this.activeTool) {
+                if (navigator.vibrate) try { navigator.vibrate(35); } catch (err) {}
+                this.updatePriceScalePlus(touchY);
+                this.openQuickAlertBubble(price, touchY);
+              }
+            }, 700);
+          }
+        }
+      }, { passive: true });
+
+      let scaleSyncRaf = null;
+      const triggerImmediateScaleSync = () => {
+        this.redrawCanvas();
+        if (scaleSyncRaf) cancelAnimationFrame(scaleSyncRaf);
+        scaleSyncRaf = requestAnimationFrame(() => {
+          this.redrawCanvas();
+        });
+      };
+
+      mainEl.addEventListener('touchmove', (e) => {
+        if (chartLongPressTimer && e.touches && e.touches.length === 1) {
+          const touch = e.touches[0];
+          const rect = mainEl.getBoundingClientRect();
+          const curX = touch.clientX - rect.left;
+          const curY = touch.clientY - rect.top;
+          // إلغاء مؤقت التنبيه فوراً عند تحرك الإصبع للتمرير أو التحريك
+          if (chartTouchStartPos && (Math.abs(curX - chartTouchStartPos.x) > 6 || Math.abs(curY - chartTouchStartPos.y) > 6)) {
+            clearTimeout(chartLongPressTimer);
+            chartLongPressTimer = null;
+          }
+        }
+        // مزامنة لحظية فورية (0ms lag) لخط السعر وبطاقة السعر عند لمس وسحب مقياس السعر الجانبي أو الشارت
+        triggerImmediateScaleSync();
+      }, { passive: true });
+
+      mainEl.addEventListener('touchend', () => {
+        if (chartLongPressTimer) {
+          clearTimeout(chartLongPressTimer);
+          chartLongPressTimer = null;
+        }
+        triggerImmediateScaleSync();
+      }, { passive: true });
+
+      mainEl.addEventListener('wheel', () => {
+        triggerImmediateScaleSync();
+      }, { passive: true });
+
+      mainEl.addEventListener('mousedown', (e) => {
+        if (!this.activeTool && !this.isDrawingAiming) {
+          isPanningChart = true;
+        }
+        triggerImmediateScaleSync();
+      });
+
+      window.addEventListener('mousemove', (e) => {
+        if (isPanningChart || e.buttons === 1) {
+          triggerImmediateScaleSync();
+        }
+        const rect = mainEl.getBoundingClientRect();
+        const mouseX = e.clientX - rect.left;
+        const mouseY = e.clientY - rect.top;
+        const chartW = mainEl.clientWidth;
+        if (mouseX >= chartW - 75 && mouseY >= 10 && mouseY <= mainEl.clientHeight - 20) {
+          this.updatePriceScalePlus(mouseY);
+        }
+      });
+
+      window.addEventListener('mouseup', () => {
+        isPanningChart = false;
+        triggerImmediateScaleSync();
+      });
+    }
+
+    this.isInitialized = true;
+
+    this.initDrawingCanvas();
+    this.initHeaderDropdowns();
+    this.mainChart.timeScale().subscribeVisibleTimeRangeChange(() => this.redrawCanvas());
+    this.loadDrawings();
+    
+
+
+    this.initSplitter();
+
+    if (!this._hasWindowResizeListener) {
+      this._hasWindowResizeListener = true;
+      window.addEventListener('resize', () => {
+        this.resize();
+      });
+      window.addEventListener('orientationchange', () => {
+        setTimeout(() => this.resize(), 150);
+      });
+    }
+  },
+
+  createOhlcBar(parentEl) {
+    let bar = document.getElementById('lwOhlcBar');
+    if (!bar) {
+      const overlay = document.getElementById('tvCanvasOverlay');
+      bar = document.createElement('div');
+      bar.id = 'lwOhlcBar';
+      bar.className = 'lw-ohlc-bar';
+      if (overlay) {
+        overlay.insertBefore(bar, overlay.firstChild);
+      } else if (parentEl && parentEl.parentElement) {
+        parentEl.parentElement.insertBefore(bar, parentEl);
+      }
+    }
+  },
+
+  updateWatermark(symbol) {
+    if (!this.mainChart) return;
+    const clean = (symbol || this.currentSymbol || 'EGX').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+    this.currentSymbol = clean;
+    try {
+      this.mainChart.applyOptions({
+        watermark: {
+          visible: true,
+          fontSize: window.innerWidth <= 768 ? 42 : 60,
+          horzAlign: 'center',
+          vertAlign: 'center',
+          color: 'rgba(56, 189, 248, 0.12)',
+          text: clean,
+        },
+      });
+    } catch (e) {}
+  },
+
+  renderOhlc(candle, volume = 0, time = null) {
+    const bar = document.getElementById('lwOhlcBar');
+    if (!bar || !candle) return;
+
+    const op = Number(candle.open || 0);
+    const hi = Number(candle.high || 0);
+    const lo = Number(candle.low || 0);
+    const cl = Number(candle.close || 0);
+    const chg = cl - op;
+    const chgPct = op > 0 ? (chg / op) * 100 : 0;
+    const isUp = chg >= 0;
+    const colorClass = isUp ? 'ohlc-up' : 'ohlc-down';
+    const sign = isUp ? '+' : '';
+
+    const clean = (this.currentSymbol || 'EGX').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+    let arabicName = clean;
+    let avatarChar = clean.slice(0, 4) || 'EGX';
+    let logoUrl = '';
+    let market = 'EGX';
+
+    if (clean === 'GOLD' || clean === 'TVC:GOLD') {
+      arabicName = 'الذهب العالمي ($)';
+      avatarChar = '🪙';
+      market = 'TVC';
+    } else if (clean === 'USDEGP' || clean === 'FX_IDC:USDEGP') {
+      arabicName = 'الدولار الأمريكي';
+      avatarChar = '💵';
+      market = 'FOREX';
+    } else if (clean === 'EGX30') {
+      arabicName = 'مؤشر EGX 30';
+      avatarChar = '30';
+    } else if (clean === 'EGX70EWI' || clean === 'EGX70') {
+      arabicName = 'مؤشر EGX 70';
+      avatarChar = '70';
+    } else if (clean === 'EGX100EWI' || clean === 'EGX100') {
+      arabicName = 'مؤشر EGX 100';
+      avatarChar = '100';
+    } else if (typeof allStocks !== 'undefined' && Array.isArray(allStocks)) {
+      const stock = allStocks.find(s => {
+        const sSym = (s.symbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+        const rSym = (s.reutersCode || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+        return sSym === clean || rSym === clean;
+      });
+      if (stock) {
+        arabicName = stock.nameAr || stock.name || clean;
+        logoUrl = stock.logoUrl || (stock.logoid ? `https://s3-symbol-logo.tradingview.com/${stock.logoid}.svg` : '');
+      }
+    }
+
+    let tfLabel = this.activeInterval || 'D';
+    if (tfLabel === 'D' || tfLabel === '1D') tfLabel = 'يومي';
+    else if (tfLabel === 'W' || tfLabel === '1W') tfLabel = 'أسبوعي';
+    else if (tfLabel === 'M' || tfLabel === '1M') tfLabel = 'شهري';
+
+    const vol = volume || candle.volume || 0;
+    let volFormatted = '';
+    const numVol = Number(vol || 0);
+    if (numVol > 0) {
+      if (numVol >= 1e9) volFormatted = (numVol / 1e9).toFixed(2) + 'B';
+      else if (numVol >= 1e6) volFormatted = (numVol / 1e6).toFixed(1) + 'M';
+      else if (numVol >= 1e3) volFormatted = (numVol / 1e3).toFixed(1) + 'K';
+      else volFormatted = numVol.toLocaleString('en-US');
+    }
+
+    bar.innerHTML = `
+      <div class="ohlc-items-wrap">
+        <div class="ohlc-sym-badge">
+          ${logoUrl
+            ? `<span class="ohlc-sym-avatar has-logo"><img src="${logoUrl}" alt="${clean}" class="ohlc-sym-logo-img" onerror="this.parentElement.style.display='none';" /></span>`
+            : `<span class="ohlc-sym-avatar ohlc-sym-ticker-avatar">${avatarChar}</span>`
+          }
+          <span class="ohlc-sym-title">${arabicName}</span>
+          <span class="ohlc-sym-dot">·</span>
+          <span class="ohlc-sym-tf">${tfLabel}</span>
+          <span class="ohlc-sym-dot">·</span>
+          <span class="ohlc-sym-market">${market}</span>
+        </div>
+        <div class="ohlc-metrics-wrap">
+          <span class="ohlc-seg"><span class="lbl">O</span> <span class="val">${op.toFixed(2)}</span></span>
+          <span class="ohlc-seg"><span class="lbl">H</span> <span class="val val-hi">${hi.toFixed(2)}</span></span>
+          <span class="ohlc-seg"><span class="lbl">L</span> <span class="val val-lo">${lo.toFixed(2)}</span></span>
+          <span class="ohlc-seg"><span class="lbl">C</span> <span class="val ${colorClass}">${cl.toFixed(2)}</span></span>
+          <span class="ohlc-seg"><span class="val ${colorClass}">${sign}${chg.toFixed(2)} (${sign}${chgPct.toFixed(2)}%)</span></span>
+          ${volFormatted ? `<span class="ohlc-seg ohlc-vol-seg"><span class="lbl">حجم تداول</span> <span class="val">${volFormatted}</span></span>` : ''}
+        </div>
+      </div>
+    `;
+  },
+
+  renderLatestOhlc() {
+    if (this.isHoveringCandle) return; // حماية مؤكدة: عدم مسح الشمعة التي يقف عليها الماوس
+    if (!this.candlesData || !this.candlesData.length) return;
+    const last = this.candlesData[this.candlesData.length - 1];
+    if (last) {
+      this.renderOhlc(last, last.volume || 0);
+    }
+  },
+
+  hasSubIndicators() {
+    return Boolean(this.activeIndicators && (this.activeIndicators.rsi || this.activeIndicators.macd || this.activeIndicators.vip_cvd || this.activeIndicators.vip_rvol || this.activeIndicators.vip_squeeze || this.activeIndicators.vip_rs));
+  },
+
+  initSplitter() {
+    const splitter = document.getElementById('chartSplitter');
+    const mainEl = document.getElementById('lwMainChart');
+    const subEl = document.getElementById('lwSubChart');
+    if (!splitter || !mainEl || !subEl || splitter._hasSplitterEvents) return;
+    splitter._hasSplitterEvents = true;
+
+    let isDragging = false;
+    let startY = 0;
+    let startMainH = 0;
+    let startSubH = 0;
+
+    const onStart = (clientY) => {
+      isDragging = true;
+      startY = clientY;
+      startMainH = mainEl.clientHeight;
+      startSubH = subEl.clientHeight;
+      document.body.style.cursor = 'row-resize';
+      document.body.style.userSelect = 'none';
+    };
+
+    const onMove = (clientY) => {
+      if (!isDragging) return;
+      const deltaY = clientY - startY;
+      const newMainH = Math.max(200, Math.min(800, startMainH + deltaY));
+      const newSubH = Math.max(60, Math.min(400, startSubH - deltaY));
+
+      this.customMainHeight = newMainH;
+      this.customSubHeight = newSubH;
+      localStorage.setItem('egx_chart_main_height', String(newMainH));
+      localStorage.setItem('egx_chart_sub_height', String(newSubH));
+
+      if (this.mainChart) this.mainChart.applyOptions({ height: newMainH });
+      if (this.subChart) this.subChart.applyOptions({ height: newSubH });
+    };
+
+    const onEnd = () => {
+      if (!isDragging) return;
+      isDragging = false;
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      this.resize();
+    };
+
+    splitter.addEventListener('mousedown', (e) => { e.preventDefault(); onStart(e.clientY); });
+    window.addEventListener('mousemove', (e) => { if (isDragging) onMove(e.clientY); });
+    window.addEventListener('mouseup', onEnd);
+
+    splitter.addEventListener('touchstart', (e) => {
+      if (e.touches && e.touches[0]) onStart(e.touches[0].clientY);
+    }, { passive: true });
+    window.addEventListener('touchmove', (e) => {
+      if (isDragging && e.touches && e.touches[0]) onMove(e.touches[0].clientY);
+    }, { passive: true });
+    window.addEventListener('touchend', onEnd);
+  },
+
+  // ضبط أبعاد الشارت وتوزيع المساحة بمرونة
+  resize() {
+    const mainEl = document.getElementById('lwMainChart');
+    const subEl = document.getElementById('lwSubChart');
+    const splitter = document.getElementById('chartSplitter');
+    const wrapper = document.getElementById('customChartWrapper');
+    if (!mainEl || !wrapper) return;
+
+    const w = wrapper.clientWidth || (mainEl.parentElement ? mainEl.parentElement.clientWidth : 800);
+    const totalH = wrapper.clientHeight || (window.innerWidth <= 768 ? 430 : 530);
+    const hasSub = this.hasSubIndicators();
+
+    if (splitter) splitter.style.display = hasSub ? 'flex' : 'none';
+    if (subEl) subEl.style.display = hasSub ? 'block' : 'none';
+
+    let mainH, subH;
+    if (!hasSub) {
+      mainH = totalH;
+      subH = 0;
+    } else {
+      const splitterH = 9;
+      const defaultSub = window.innerWidth <= 768 ? 105 : 135;
+      const maxSubRatio = window.innerWidth <= 768 ? 0.32 : 0.45;
+      subH = Math.min(Math.floor(totalH * maxSubRatio), Math.max(68, this.customSubHeight || defaultSub));
+      mainH = Math.max(200, totalH - subH - splitterH);
+    }
+
+    mainEl.style.height = mainH + 'px';
+    if (this.mainChart && w > 0 && mainH > 0) {
+      this.mainChart.applyOptions({ width: w, height: mainH });
+    }
+
+    if (subEl && hasSub && subH > 0) {
+      subEl.style.height = subH + 'px';
+      if (this.subChart) {
+        this.subChart.applyOptions({ width: w, height: subH });
+      }
+    }
+
+    this.resizeDrawingCanvas();
+    this.redrawCanvas();
+  },
+
+  // تغذية الشموع التاريخية واللحظية
+
+  clearTradePriceLines() {
+    if (this.candleSeries && Array.isArray(this.tradePriceLines)) {
+      this.tradePriceLines.forEach(l => { try { this.candleSeries.removePriceLine(l); } catch (e) {} });
+    }
+    this.tradePriceLines = [];
+  },
+
+  _setStatusOverlay(html) {
+    const mainEl = document.getElementById('lwMainChart');
+    if (!mainEl) return;
+    let ov = document.getElementById('chartStatusOverlay');
+    if (!html) {
+      if (ov) ov.remove();
+      return;
+    }
+    if (!ov) {
+      ov = document.createElement('div');
+      ov.id = 'chartStatusOverlay';
+      ov.style.cssText = 'position:absolute; inset:0; display:flex; align-items:center; justify-content:center; z-index:25; background:rgba(6,10,18,0.72); backdrop-filter:blur(2px); pointer-events:auto;';
+      mainEl.style.position = 'relative';
+      mainEl.appendChild(ov);
+    }
+    ov.innerHTML = html;
+  },
+
+  showChartError(symbol, message) {
+    const clean = String(symbol || this.currentSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+    this.isReadyForTicks = false;
+    this._setStatusOverlay(`
+      <div style="text-align:center; padding:18px 24px; background:rgba(15,23,42,0.94); border:1px solid rgba(239,68,68,0.45); border-radius:12px; max-width:360px;">
+        <div style="font-size:22px; margin-bottom:6px;">⚠️</div>
+        <div style="font-size:13px; font-weight:700; color:#f87171; margin-bottom:6px;">تعذر تحميل شارت ${clean}</div>
+        <div style="font-size:11.5px; color:#94a3b8; margin-bottom:12px;">${message || 'لم تصل بيانات الشموع من المصدر حالياً.'}</div>
+        <button type="button" onclick="if(typeof loadCustomChartCandles==='function') loadCustomChartCandles(true);" style="background:#0ea5e9; color:#fff; border:none; padding:6px 14px; border-radius:8px; font-size:12px; font-weight:700; cursor:pointer;">⟳ إعادة المحاولة</button>
+      </div>
+    `);
+  },
+
+  clearForLoading(symbol) {
+    const clean = String(symbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+    this.isReadyForTicks = false;
+    this._suppressSubSyncUntil = Date.now() + 400;
+    this.currentSymbol = clean;
+    this.candlesData = [];
+    this.activeTradeSetup = null;
+    this._lastTradeOverlaySig = '';
+    this.clearTradePriceLines();
+    if (this.candleSeries) {
+      try { this.candleSeries.setData([]); } catch (e) {}
+    }
+    if (this.volumeSeries) {
+      try { this.volumeSeries.setData([]); } catch (e) {}
+    }
+    Object.values(this.indicatorSeries || {}).forEach(s => {
+      try {
+        if (s.isSub && this.subChart) this.subChart.removeSeries(s.series);
+        else if (this.mainChart) this.mainChart.removeSeries(s.series);
+      } catch (e) {}
+    });
+    this.indicatorSeries = {};
+    this.updateWatermark(clean);
+    this._setStatusOverlay(`<div style="padding:10px 18px; background:rgba(15,23,42,0.88); border:1px solid rgba(56,189,248,0.35); border-radius:10px; color:#38bdf8; font-size:12.5px; font-weight:700;">⏳ جاري تحميل بيانات ${clean} الحقيقية...</div>`);
+    const bar = document.getElementById('lwOhlcBar');
+    if (bar) {
+      bar.innerHTML = `<div class="ohlc-items-wrap"><span class="ohlc-sym-badge"><span class="ohlc-sym-title">${clean}</span></span><span class="ohlc-seg" style="color:#38bdf8;">⏳ جاري تحميل الشارت...</span></div>`;
+    }
+  },
+
+  setData(candles, isInitialLoad = false, interval = null, symbol = '') {
+    if (!candles || !candles.length) return;
+    if (!this.isInitialized) {
+      this.init();
+    }
+
+    const newClean = (symbol || (typeof currentChartSymbol !== 'undefined' ? currentChartSymbol : '')).replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+    const isDifferentSymbol = Boolean(this.currentSymbol && newClean && this.currentSymbol !== newClean);
+    if (symbol) {
+      this.currentSymbol = newClean;
+    } else if (typeof currentChartSymbol !== 'undefined') {
+      this.currentSymbol = newClean;
+    }
+    if (isDifferentSymbol) {
+      this._lastTradeOverlaySig = '';
+      this.loadDrawings();
+    }
+    if (interval) {
+      this.activeInterval = interval;
+    } else if (typeof currentChartInterval !== 'undefined') {
+      this.activeInterval = currentChartInterval;
+    }
+
+    const isDailyOrWeekly = (this.activeInterval === 'D' || this.activeInterval === 'W');
+    if (this.mainChart) {
+      try {
+        this.mainChart.timeScale().applyOptions({ timeVisible: !isDailyOrWeekly });
+      } catch (e) {}
+    }
+    if (this.subChart) {
+      try {
+        this.subChart.timeScale().applyOptions({ timeVisible: !isDailyOrWeekly });
+      } catch (e) {}
+    }
+
+    this._setStatusOverlay(null);
+    this._suppressSubSyncUntil = Date.now() + 300;
+    this.updateWatermark(this.currentSymbol);
+    this.candlesData = candles;
+
+    let currentBarSpacing = this.savedBarSpacing || 10;
+    if (this.mainChart) {
+      try {
+        const opts = this.mainChart.timeScale().options();
+        if (opts && opts.barSpacing) currentBarSpacing = opts.barSpacing;
+      } catch (e) {}
+    }
+
+    const sorted = [...candles].sort((a, b) => a.time - b.time);
+    const seenTimes = new Set();
+    const formattedCandles = [];
+    const formattedVolume = [];
+
+    sorted.forEach(c => {
+      if (!seenTimes.has(c.time) && c.time && c.close != null) {
+        seenTimes.add(c.time);
+        const op = Number(c.open);
+        const cl = Number(c.close);
+        let hi = Number(c.high);
+        let lo = Number(c.low);
+
+        // تنقية وتصحيح أي شموع مشوهة الذيول (حماية فورية من القيم الشاذة والصفرية في الفريمات اللحظية واليومية)
+        if (isNaN(hi) || hi < Math.max(op, cl)) hi = Math.max(op, cl);
+        if (isNaN(lo) || lo <= 0 || lo > Math.min(op, cl)) lo = Math.min(op, cl);
+        if (lo < Math.min(op, cl) * 0.75) lo = Math.min(op, cl);
+
+        formattedCandles.push({
+          time: Number(c.time),
+          open: op,
+          high: hi,
+          low: lo,
+          close: cl,
+        });
+
+        formattedVolume.push({
+          time: Number(c.time),
+          value: Number(c.volume) || 0,
+          color: c.close >= c.open ? 'rgba(16, 185, 129, 0.4)' : 'rgba(239, 68, 68, 0.4)'
+        });
+      }
+    });
+
+    let finalCandles = formattedCandles;
+    if (this.activeCandleType === 'heikin_ashi') {
+      finalCandles = this.calcHeikinAshi(formattedCandles);
+    }
+    this.candleSeries.setData(finalCandles);
+    this.volumeSeries.setData(this.activeIndicators.volume ? formattedVolume : []);
+
+    if (this.subAnchorSeries) {
+      try {
+        const anchorData = formattedCandles.map(c => ({ time: Number(c.time), value: 50 }));
+        this.subAnchorSeries.setData(anchorData);
+      } catch (e) {}
+    }
+
+    if (this.mainChart) {
+      try {
+        this.mainChart.priceScale('right').applyOptions({ autoScale: true });
+      } catch (e) {}
+    }
+    if (this.candleSeries) {
+      try {
+        this.candleSeries.priceScale().applyOptions({ autoScale: true });
+      } catch (e) {}
+    }
+
+    try { this.renderAllIndicators(); } catch (e) { console.warn('Indicator render warning:', e); }
+    this.resize();
+
+    if (this.mainChart) {
+      const safeBarSpacing = (Number(currentBarSpacing) >= 4 && Number(currentBarSpacing) <= 50) ? Number(currentBarSpacing) : 10;
+      const safeRightOffset = (Number(this.savedRightOffset) >= 2 && Number(this.savedRightOffset) <= 35)
+        ? Number(this.savedRightOffset)
+        : (window.innerWidth <= 768 ? 10 : 6);
+      this._isSyncingTimeScale = true;
+      try {
+        this.mainChart.timeScale().applyOptions({
+          barSpacing: safeBarSpacing,
+          rightOffset: safeRightOffset
+        });
+        this.mainChart.timeScale().scrollToRealTime();
+        if (this.subChart && this.hasSubIndicators()) {
+          const r = this.mainChart.timeScale().getVisibleLogicalRange();
+          if (r) this.subChart.timeScale().setVisibleLogicalRange(r);
+        }
+      } catch (e) {} finally {
+        this._isSyncingTimeScale = false;
+      }
+    }
+
+    try { this.updateIndicatorsLegend(); } catch (e) {}
+    this.renderLatestOhlc();
+    try { this.redrawCanvas(); } catch (e) {}
+    this.isReadyForTicks = true;
+    if (this.mainChart && finalCandles.length > 0) {
+      requestAnimationFrame(() => {
+        try {
+          const r = this.mainChart.timeScale().getVisibleLogicalRange();
+          if (!r || r.to < 0 || r.from > finalCandles.length - 1) {
+            this._isSyncingTimeScale = true;
+            this.mainChart.timeScale().scrollToRealTime();
+            this._isSyncingTimeScale = false;
+          }
+        } catch (e) {}
+      });
+    }
+  },
+
+  // تبديل نوع الشموع
+  setCandleType(type) {
+    this.activeCandleType = type;
+    localStorage.setItem('egx_candle_type', type);
+
+    const lbl = document.getElementById('tvCandleCurrentLabel');
+    if (lbl) {
+      lbl.innerText = type === 'heikin_ashi' ? '📊 ▾' : '🕯️ ▾';
+    }
+    const menu = document.getElementById('tvCandleDropdownMenu');
+    if (menu) {
+      menu.classList.add('hidden');
+      menu.querySelectorAll('.tv-tf-menu-item').forEach(el => {
+        el.classList.toggle('active', el.getAttribute('onclick')?.includes(type));
+      });
+    }
+
+    if (this.candlesData && this.candlesData.length) {
+      this.setData(this.candlesData, false, this.activeInterval, this.currentSymbol);
+    }
+  },
+
+  // حساب شموع هيكن آشي Heikin-Ashi بدقة متناهية
+  calcHeikinAshi(candles) {
+    if (!candles || !candles.length) return [];
+    const res = [];
+    let prevHA = null;
+
+    for (let i = 0; i < candles.length; i++) {
+      const c = candles[i];
+      const haClose = (c.open + c.high + c.low + c.close) / 4;
+      let haOpen = prevHA ? (prevHA.open + prevHA.close) / 2 : (c.open + c.close) / 2;
+      let haHigh = Math.max(c.high, haOpen, haClose);
+      let haLow = Math.min(c.low, haOpen, haClose);
+
+      const haCandle = {
+        time: c.time,
+        open: haOpen,
+        high: haHigh,
+        low: haLow,
+        close: haClose
+      };
+      res.push(haCandle);
+      prevHA = haCandle;
+    }
+    return res;
+  },
+
+  isMarketSessionNow(symbol = null) {
+    const sym = (symbol || this.currentSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+    // الذهب والعملات العالمية تعمل على مدار الساعة خارج ساعات البورصة المصرية
+    if (sym === 'GOLD' || sym === 'TVC:GOLD' || sym === 'USDEGP' || sym === 'FX_IDC:USDEGP') {
+      return true;
+    }
+    try {
+      const now = new Date();
+      const cairoStr = now.toLocaleString("en-US", { timeZone: "Africa/Cairo" });
+      const cairoTime = new Date(cairoStr);
+      const day = cairoTime.getDay(); // 0 = Sun, ..., 4 = Thu
+      if (day === 5 || day === 6) return false;
+      const h = cairoTime.getHours();
+      const m = cairoTime.getMinutes();
+      const totalMin = h * 60 + m;
+      // جلسة التداول الرسمية من 10:00 ص حتى 14:35 م
+      return (totalMin >= 600 && totalMin <= 875);
+    } catch (e) {
+      return false;
+    }
+  },
+
+  // تحديث الشمعة الحالية والمؤشرات لحظياً
+  updateLiveTick(price, volume = 0, high = null, low = null, symbol = null) {
+    if (!this.candleSeries || !this.candlesData || !this.candlesData.length) return;
+    if (!this.isReadyForTicks) return;
+    if (!this.isMarketSessionNow(symbol)) return; // حماية صارمة: عدم المساس بالشموع التاريخية للأسهم المصرية خارج ساعات الجلسة الرسمية
+    if (symbol && this.currentSymbol && symbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase() !== this.currentSymbol.toUpperCase()) {
+      return;
+    }
+
+    const numPrice = Number(price);
+    if (!numPrice || isNaN(numPrice) || numPrice <= 0) return;
+
+    // حماية صارمة من ذيل الصفر في الجلسة الاستكشافية (09:30 - 10:00 ص): رفض أي low <= 0 أو شاذ
+    const validLow = (low != null && Number(low) > 0 && Number(low) > numPrice * 0.4) ? Number(low) : null;
+    const validHigh = (high != null && Number(high) > 0 && Number(high) < numPrice * 2.5) ? Number(high) : null;
+
+    const lastCandle = this.candlesData[this.candlesData.length - 1];
+    if (!lastCandle) return;
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    const tf = (this.activeInterval || 'D').toUpperCase();
+
+    let stepSec = 0;
+    if (tf === '1' || tf === '1M') stepSec = 60;
+    else if (tf === '5' || tf === '5M') stepSec = 300;
+    else if (tf === '15' || tf === '15M') stepSec = 900;
+    else if (tf === '60' || tf === '1H') stepSec = 3600;
+
+    if (stepSec > 0) {
+      const currentBucketTime = Math.floor(nowSec / stepSec) * stepSec;
+      if (currentBucketTime > lastCandle.time) {
+        const newCandle = {
+          time: currentBucketTime,
+          open: numPrice,
+          high: numPrice,
+          low: numPrice,
+          close: numPrice,
+          volume: 0
+        };
+        this.candlesData.push(newCandle);
+        try {
+          this.candleSeries.update(newCandle);
+          if (this.volumeSeries && this.activeIndicators.volume) {
+            this.volumeSeries.update({
+              time: currentBucketTime,
+              value: 0,
+              color: 'rgba(16, 185, 129, 0.4)'
+            });
+          }
+        } catch (e) {}
+        this.renderLatestOhlc();
+        this.updateIndicatorsForLiveTick(currentBucketTime, numPrice);
+        this.updateIndicatorsLegend();
+        this.redrawCanvas();
+        return;
+      }
+    } else if (tf === 'D') {
+      const lastDate = new Date(lastCandle.time * 1000);
+      const nowDate = new Date();
+      const isSameDay = lastDate.getUTCFullYear() === nowDate.getUTCFullYear() &&
+                        lastDate.getUTCMonth() === nowDate.getUTCMonth() &&
+                        lastDate.getUTCDate() === nowDate.getUTCDate();
+
+      if (!isSameDay && nowDate.getUTCHours() >= 8) {
+        const cairoDateStr = nowDate.toLocaleDateString('sv-SE', { timeZone: 'Africa/Cairo' });
+        const todayStartSec = Math.floor(new Date(cairoDateStr + 'T10:00:00+02:00').getTime() / 1000);
+        if (todayStartSec > lastCandle.time) {
+          const newDayCandle = {
+            time: todayStartSec,
+            open: numPrice,
+            high: validHigh != null ? Math.max(validHigh, numPrice) : numPrice,
+            low: validLow != null ? Math.min(validLow, numPrice) : numPrice,
+            close: numPrice,
+            volume: volume || 0
+          };
+          this.candlesData.push(newDayCandle);
+          try {
+            this.candleSeries.update(newDayCandle);
+          } catch (e) {}
+          if (!this.isHoveringCandle) this.renderLatestOhlc();
+          this.updateIndicatorsForLiveTick(todayStartSec, numPrice);
+          this.updateIndicatorsLegend();
+          this.redrawCanvas();
+          return;
+        }
+      }
+    }
+
+    const prevLow = (lastCandle.low != null && Number(lastCandle.low) > 0) ? Number(lastCandle.low) : numPrice;
+    const prevHigh = (lastCandle.high != null && Number(lastCandle.high) > 0) ? Number(lastCandle.high) : numPrice;
+
+    let newHigh, newLow;
+    if (stepSec > 0) {
+      // للفريمات اللحظية: الهاي واللو ينحصران في صفقات هذا الفريم فقط لمنع تشوه الذيول أو سحب قاع الجلسة بالكامل
+      newHigh = Math.max(prevHigh, numPrice);
+      newLow = Math.min(prevLow, numPrice);
+    } else {
+      newHigh = validHigh != null ? Math.max(validHigh, numPrice) : Math.max(prevHigh, numPrice);
+      newLow = validLow != null ? Math.min(validLow, numPrice) : Math.min(prevLow, numPrice);
+    }
+
+    const updated = {
+      time: Number(lastCandle.time),
+      open: Number(lastCandle.open),
+      high: newHigh,
+      low: newLow,
+      close: numPrice
+    };
+
+    lastCandle.high = newHigh;
+    lastCandle.low = newLow;
+    lastCandle.close = numPrice;
+    if (tf === 'D' && volume > 0) lastCandle.volume = Number(volume);
+
+    try {
+      this.candleSeries.update(updated);
+      if (this.volumeSeries && this.activeIndicators.volume && tf === 'D' && volume > 0) {
+        this.volumeSeries.update({
+          time: Number(lastCandle.time),
+          value: Number(volume),
+          color: updated.close >= updated.open ? 'rgba(16, 185, 129, 0.5)' : 'rgba(239, 68, 68, 0.5)'
+        });
+      }
+
+      this.updateIndicatorsForLiveTick(lastCandle.time, numPrice);
+      if (!this.isHoveringCandle) this.renderLatestOhlc();
+      this.updateIndicatorsLegend();
+      this.redrawCanvas();
+    } catch (e) {}
+  },
+
+  updateIndicatorsForLiveTick(time, close) {
+    if (!this.candlesData || this.candlesData.length < 2) return;
+    const len = this.candlesData.length;
+    const t = Number(time);
+
+    if (this.subAnchorSeries) {
+      try {
+        this.subAnchorSeries.update({ time: t, value: 50 });
+      } catch (e) {}
+    }
+
+    // EMA 20
+    if (this.indicatorSeries.ema20 && this.indicatorSeries.ema20.series && len >= 5) {
+      const closes = this.candlesData.map(c => ({ time: Number(c.time), val: Number(c.close) }));
+      const emaArr = this.calcEMA(closes, 20);
+      if (emaArr.length) {
+        this.indicatorSeries.ema20.series.update({ time: t, value: emaArr[emaArr.length - 1].value });
+      }
+    }
+
+    // EMA 50
+    if (this.indicatorSeries.ema50 && this.indicatorSeries.ema50.series && len >= 10) {
+      const closes = this.candlesData.map(c => ({ time: Number(c.time), val: Number(c.close) }));
+      const emaArr = this.calcEMA(closes, 50);
+      if (emaArr.length) {
+        this.indicatorSeries.ema50.series.update({ time: t, value: emaArr[emaArr.length - 1].value });
+      }
+    }
+
+    // EMA 200
+    if (this.indicatorSeries.ema200 && this.indicatorSeries.ema200.series && len >= 20) {
+      const closes = this.candlesData.map(c => ({ time: Number(c.time), val: Number(c.close) }));
+      const emaArr = this.calcEMA(closes, Math.min(200, len));
+      if (emaArr.length) {
+        this.indicatorSeries.ema200.series.update({ time: t, value: emaArr[emaArr.length - 1].value });
+      }
+    }
+
+    // Bollinger Bands
+    if (this.indicatorSeries.bbUpper && this.indicatorSeries.bbUpper.series && len >= 20) {
+      const closes = this.candlesData.map(c => ({ time: Number(c.time), val: Number(c.close) }));
+      const bb = this.calcBollingerBands(closes, 20, 2);
+      if (bb.upper && bb.upper.length) {
+        this.indicatorSeries.bbUpper.series.update({ time: t, value: bb.upper[bb.upper.length - 1].value });
+        if (this.indicatorSeries.bbLower && this.indicatorSeries.bbLower.series) {
+          this.indicatorSeries.bbLower.series.update({ time: t, value: bb.lower[bb.lower.length - 1].value });
+        }
+        if (this.indicatorSeries.bbMid && this.indicatorSeries.bbMid.series) {
+          this.indicatorSeries.bbMid.series.update({ time: t, value: bb.mid[bb.mid.length - 1].value });
+        }
+      }
+    }
+
+    // RSI 14
+    if (this.indicatorSeries.rsi && this.indicatorSeries.rsi.series && len >= 15) {
+      const closes = this.candlesData.map(c => ({ time: Number(c.time), val: Number(c.close) }));
+      const rsiArr = this.calcRSI(closes, 14);
+      if (rsiArr.length) {
+        const lastRsi = rsiArr[rsiArr.length - 1];
+        this.indicatorSeries.rsi.series.update({ time: t, value: lastRsi.value });
+      }
+    }
+
+    // MACD
+    if (this.indicatorSeries.macdLine && this.indicatorSeries.macdLine.series && len >= 26) {
+      const closes = this.candlesData.map(c => ({ time: Number(c.time), val: Number(c.close) }));
+      const macd = this.calcMACD(closes, 12, 26, 9);
+      if (macd.macdLine && macd.macdLine.length) {
+        const lastM = macd.macdLine[macd.macdLine.length - 1];
+        this.indicatorSeries.macdLine.series.update({ time: t, value: lastM.value });
+      }
+      if (macd.signalLine && macd.signalLine.length && this.indicatorSeries.signalLine && this.indicatorSeries.signalLine.series) {
+        const lastS = macd.signalLine[macd.signalLine.length - 1];
+        this.indicatorSeries.signalLine.series.update({ time: t, value: lastS.value });
+      }
+      if (macd.hist && macd.hist.length && this.indicatorSeries.macdHist && this.indicatorSeries.macdHist.series) {
+        const lastH = macd.hist[macd.hist.length - 1];
+        this.indicatorSeries.macdHist.series.update({
+          time: t,
+          value: lastH.value,
+          color: lastH.value >= 0 ? '#10b981' : '#ef4444'
+        });
+      }
+    }
+
+    // VWAP
+    if (this.indicatorSeries.vwap && this.indicatorSeries.vwap.series) {
+      const vwapArr = this.calcVWAP(this.candlesData);
+      if (vwapArr.length) {
+        this.indicatorSeries.vwap.series.update({ time: t, value: vwapArr[vwapArr.length - 1].value });
+      }
+    }
+
+    // Supertrend
+    if (this.indicatorSeries.supertrend && this.indicatorSeries.supertrend.series) {
+      const stArr = this.calcSupertrend(this.candlesData);
+      if (stArr.length) {
+        this.indicatorSeries.supertrend.series.update({ time: t, value: stArr[stArr.length - 1].value });
+      }
+    }
+  },
+
+  saveIndicatorsState() {
+    try {
+      localStorage.setItem('egx_active_indicators', JSON.stringify(this.activeIndicators));
+    } catch(e) {}
+  },
+
+  syncModalIndicatorCheckboxes() {
+    try {
+      for (const [k, v] of Object.entries(this.activeIndicators || {})) {
+        const chk = document.getElementById('ind_m_' + k);
+        if (chk) chk.checked = Boolean(v);
+      }
+      const list = Object.keys(this.activeIndicators || {}).filter(k => this.activeIndicators[k]);
+      const countBadge = document.getElementById('tvIndCountNum');
+      if (countBadge) countBadge.innerText = list.length;
+    } catch (e) {}
+  },
+
+  setIndicatorState(name, active) {
+    this.activeIndicators[name] = active;
+    this.saveIndicatorsState();
+    this.syncModalIndicatorCheckboxes();
+    this.renderAllIndicators();
+    this.resize();
+    this.updateIndicatorsLegend();
+    this.renderLatestOhlc();
+    this.redrawCanvas();
+    this.isReadyForTicks = true;
+  },
+
+  toggleIndicator(name) {
+    this.activeIndicators[name] = !this.activeIndicators[name];
+    this.saveIndicatorsState();
+    this.syncModalIndicatorCheckboxes();
+    this.renderAllIndicators();
+    this.resize();
+    this.updateIndicatorsLegend();
+    this.renderLatestOhlc();
+    this.redrawCanvas();
+    this.isReadyForTicks = true;
+  },
+
+  // رسم جميع المؤشرات النشطة (بدون بطاقات نصية مغطية للشموع title: '')
+  renderAllIndicators() {
+    if (!this.mainChart || !this.subChart || !this.candlesData.length) return;
+
+    Object.values(this.indicatorSeries).forEach(s => {
+      try {
+        if (s.isSub) this.subChart.removeSeries(s.series);
+        else this.mainChart.removeSeries(s.series);
+      } catch (e) {}
+    });
+    this.indicatorSeries = {};
+
+    const seen = new Set();
+    const closes = [];
+    [...this.candlesData].sort((a, b) => a.time - b.time).forEach(c => {
+      if (!seen.has(c.time)) {
+        seen.add(c.time);
+        closes.push({ time: Number(c.time), val: Number(c.close) });
+      }
+    });
+
+    // 1. EMA 20
+    if (this.activeIndicators.ema20) {
+      const cfg = this.getIndicatorSettings('ema20');
+      const data = this.calcEMA(closes, cfg.period || 20);
+      const s = this.mainChart.addLineSeries({
+        color: cfg.color || '#a855f7',
+        lineWidth: cfg.lineWidth || 2,
+        title: '', // فارغ لمنع تغطية الشموع
+        priceLineVisible: false
+      });
+      s.setData(data);
+      this.indicatorSeries.ema20 = { series: s, isSub: false, name: `EMA (${cfg.period || 20})` };
+    }
+
+    // 2. EMA 50
+    if (this.activeIndicators.ema50) {
+      const cfg = this.getIndicatorSettings('ema50');
+      const data = this.calcEMA(closes, cfg.period || 50);
+      const s = this.mainChart.addLineSeries({
+        color: cfg.color || '#0ea5e9',
+        lineWidth: cfg.lineWidth || 2,
+        title: '',
+        priceLineVisible: false
+      });
+      s.setData(data);
+      this.indicatorSeries.ema50 = { series: s, isSub: false, name: `EMA (${cfg.period || 50})` };
+    }
+
+    // 3. EMA 200
+    if (this.activeIndicators.ema200) {
+      const cfg = this.getIndicatorSettings('ema200');
+      const data = this.calcEMA(closes, cfg.period || 200);
+      const s = this.mainChart.addLineSeries({
+        color: cfg.color || '#ec4899',
+        lineWidth: cfg.lineWidth || 2,
+        title: '',
+        priceLineVisible: false
+      });
+      s.setData(data);
+      this.indicatorSeries.ema200 = { series: s, isSub: false, name: `EMA (${cfg.period || 200})` };
+    }
+
+    // 4. Bollinger Bands
+    if (this.activeIndicators.bb) {
+      const cfg = this.getIndicatorSettings('bb');
+      const bb = this.calcBollingerBands(closes, cfg.period || 20, cfg.stdDev || 2);
+      const upper = this.mainChart.addLineSeries({ color: cfg.color || '#06b6d4', lineWidth: cfg.lineWidth || 1, title: '', priceLineVisible: false });
+      const lower = this.mainChart.addLineSeries({ color: cfg.color || '#06b6d4', lineWidth: cfg.lineWidth || 1, title: '', priceLineVisible: false });
+      const mid = this.mainChart.addLineSeries({ color: '#64748b', lineWidth: 1, lineStyle: 2, title: '', priceLineVisible: false });
+      upper.setData(bb.upper);
+      lower.setData(bb.lower);
+      mid.setData(bb.mid);
+      this.indicatorSeries.bbUpper = { series: upper, isSub: false, name: `بولينجر (${cfg.period || 20})` };
+      this.indicatorSeries.bbLower = { series: lower, isSub: false };
+      this.indicatorSeries.bbMid = { series: mid, isSub: false };
+    }
+
+    // 5. VWAP
+    if (this.activeIndicators.vwap) {
+      const cfg = this.getIndicatorSettings('vwap');
+      const data = this.calcVWAP(this.candlesData);
+      const s = this.mainChart.addLineSeries({
+        color: cfg.color || '#f59e0b',
+        lineWidth: cfg.lineWidth || 2,
+        title: '',
+        priceLineVisible: false
+      });
+      s.setData(data);
+      this.indicatorSeries.vwap = { series: s, isSub: false, name: 'VWAP' };
+    }
+
+    // 6. Supertrend
+    if (this.activeIndicators.supertrend) {
+      const cfg = this.getIndicatorSettings('supertrend');
+      const data = this.calcSupertrend(this.candlesData, cfg.period || 10, cfg.multiplier || 3);
+      const s = this.mainChart.addLineSeries({
+        color: cfg.color || '#10b981',
+        lineWidth: cfg.lineWidth || 2,
+        title: '',
+        priceLineVisible: false
+      });
+      s.setData(data);
+      this.indicatorSeries.supertrend = { series: s, isSub: false, name: `Supertrend (${cfg.period || 10}, ${cfg.multiplier || 3})` };
+    }
+
+    // 7. Ichimoku Cloud
+    if (this.activeIndicators.ichimoku) {
+      const cfg = this.getIndicatorSettings('ichimoku');
+      const ich = this.calcIchimoku(this.candlesData, cfg.tenkanPeriod || 9, cfg.kijunPeriod || 26, cfg.spanBPeriod || 52);
+      const sTenkan = this.mainChart.addLineSeries({ color: cfg.color || '#0284c7', lineWidth: cfg.lineWidth || 1.5, title: '', priceLineVisible: false });
+      const sKijun = this.mainChart.addLineSeries({ color: cfg.kijunColor || '#dc2626', lineWidth: cfg.lineWidth || 1.5, title: '', priceLineVisible: false });
+      const sSpanA = this.mainChart.addLineSeries({ color: '#16a34a', lineWidth: 1, lineStyle: 2, title: '', priceLineVisible: false });
+      const sSpanB = this.mainChart.addLineSeries({ color: '#e11d48', lineWidth: 1, lineStyle: 2, title: '', priceLineVisible: false });
+      sTenkan.setData(ich.tenkan);
+      sKijun.setData(ich.kijun);
+      sSpanA.setData(ich.spanA);
+      sSpanB.setData(ich.spanB);
+      this.indicatorSeries.ichimokuTenkan = { series: sTenkan, isSub: false, name: `إيشيموكو (${cfg.tenkanPeriod || 9}, ${cfg.kijunPeriod || 26}, ${cfg.spanBPeriod || 52})` };
+      this.indicatorSeries.ichimokuKijun = { series: sKijun, isSub: false };
+      this.indicatorSeries.ichimokuSpanA = { series: sSpanA, isSub: false };
+      this.indicatorSeries.ichimokuSpanB = { series: sSpanB, isSub: false };
+    }
+
+    // 8. RSI 14
+    if (this.activeIndicators.rsi) {
+      const cfg = this.getIndicatorSettings('rsi');
+      const rsiData = this.calcRSI(closes, cfg.period || 14);
+      const s = this.subChart.addLineSeries({ color: cfg.color || '#f43f5e', lineWidth: cfg.lineWidth || 2, title: '' });
+      s.setData(rsiData);
+      s.createPriceLine({ price: cfg.overbought || 70, color: 'rgba(239, 68, 68, 0.6)', lineWidth: 1, lineStyle: 2 });
+      s.createPriceLine({ price: cfg.oversold || 30, color: 'rgba(16, 185, 129, 0.6)', lineWidth: 1, lineStyle: 2 });
+      this.indicatorSeries.rsi = { series: s, isSub: true, name: `RSI (${cfg.period || 14})` };
+    }
+
+    // 9. MACD
+    if (this.activeIndicators.macd) {
+      const cfg = this.getIndicatorSettings('macd');
+      const macd = this.calcMACD(closes, cfg.fast || 12, cfg.slow || 26, cfg.signal || 9);
+      const macdLine = this.subChart.addLineSeries({ color: cfg.macdColor || '#38bdf8', lineWidth: 1.5, title: '' });
+      const signalLine = this.subChart.addLineSeries({ color: cfg.signalColor || '#f59e0b', lineWidth: 1.5, title: '' });
+      const hist = this.subChart.addHistogramSeries({ title: '' });
+
+      macdLine.setData(macd.macdLine);
+      signalLine.setData(macd.signalLine);
+      hist.setData(macd.hist);
+      this.indicatorSeries.macdLine = { series: macdLine, isSub: true, name: `MACD (${cfg.fast || 12}, ${cfg.slow || 26})` };
+      this.indicatorSeries.signalLine = { series: signalLine, isSub: true };
+      this.indicatorSeries.macdHist = { series: hist, isSub: true };
+    }
+
+    // VIP 1: VWAP Standard Deviation Bands (±1σ / ±2σ)
+    if (this.activeIndicators.vip_vwap_bands) {
+      const cfg = this.getIndicatorSettings('vip_vwap_bands');
+      const mult1 = Number(cfg.stdDev1 || 1.0);
+      const mult2 = Number(cfg.stdDev2 || 2.0);
+      const lw = Number(cfg.lineWidth || 1);
+      const c1 = cfg.color || '#fbbf24';
+      const sortedC = [...this.candlesData].sort((a, b) => a.time - b.time);
+      let cVol = 0, cPV = 0, cPV2 = 0, curDay = null;
+      const u1 = [], l1 = [], u2 = [], l2 = [];
+      for (const c of sortedC) {
+        const dStr = new Date(c.time * 1000).toDateString();
+        if (dStr !== curDay) { curDay = dStr; cVol = 0; cPV = 0; cPV2 = 0; }
+        const tp = (Number(c.high) + Number(c.low) + Number(c.close)) / 3;
+        const v = Math.max(1, Number(c.volume) || 1);
+        cVol += v; cPV += tp * v; cPV2 += tp * tp * v;
+        const vw = cPV / cVol;
+        const sd = Math.sqrt(Math.max(0, cPV2 / cVol - vw * vw));
+        u1.push({ time: Number(c.time), value: vw + mult1 * sd });
+        l1.push({ time: Number(c.time), value: vw - mult1 * sd });
+        u2.push({ time: Number(c.time), value: vw + mult2 * sd });
+        l2.push({ time: Number(c.time), value: vw - mult2 * sd });
+      }
+      const sU1 = this.mainChart.addLineSeries({ color: c1, lineWidth: lw, lineStyle: 2, title: '', priceLineVisible: false });
+      const sL1 = this.mainChart.addLineSeries({ color: c1, lineWidth: lw, lineStyle: 2, title: '', priceLineVisible: false });
+      const sU2 = this.mainChart.addLineSeries({ color: 'rgba(239, 68, 68, 0.7)', lineWidth: lw, lineStyle: 1, title: '', priceLineVisible: false });
+      const sL2 = this.mainChart.addLineSeries({ color: 'rgba(16, 185, 129, 0.7)', lineWidth: lw, lineStyle: 1, title: '', priceLineVisible: false });
+      sU1.setData(u1); sL1.setData(l1); sU2.setData(u2); sL2.setData(l2);
+      this.indicatorSeries.vip_vwap_u1 = { series: sU1, isSub: false, name: `VIP VWAP ±${mult1}σ/±${mult2}σ` };
+      this.indicatorSeries.vip_vwap_l1 = { series: sL1, isSub: false };
+      this.indicatorSeries.vip_vwap_u2 = { series: sU2, isSub: false };
+      this.indicatorSeries.vip_vwap_l2 = { series: sL2, isSub: false };
+    }
+
+    // VIP 2: MVWAP Predicted Close Line
+    if (this.activeIndicators.vip_mvwap) {
+      const cfg = this.getIndicatorSettings('vip_mvwap');
+      const mvwapArr = this.calcVWAP(this.candlesData);
+      const sMv = this.mainChart.addLineSeries({ color: cfg.color || '#f59e0b', lineWidth: cfg.lineWidth || 2, lineStyle: 3, title: '', priceLineVisible: true });
+      sMv.setData(mvwapArr);
+      this.indicatorSeries.vip_mvwap = { series: sMv, isSub: false, name: 'VIP MVWAP Close' };
+    }
+
+    // VIP SubChart Indicators (CVD, RVOL, TTM Squeeze, RS vs EGX30)
+    if (this.activeIndicators.vip_cvd || this.activeIndicators.vip_rvol || this.activeIndicators.vip_squeeze || this.activeIndicators.vip_rs) {
+      const cvdCfg = this.getIndicatorSettings('vip_cvd');
+      const rvolCfg = this.getIndicatorSettings('vip_rvol');
+      const sqzCfg = this.getIndicatorSettings('vip_squeeze');
+      const rsCfg = this.getIndicatorSettings('vip_rs');
+      const sqzPeriod = Math.max(5, Number(sqzCfg.period || 20));
+      const rvolSpike = Number(rvolCfg.spikeThreshold || 2.0);
+
+      const sortedC = [...this.candlesData].sort((a, b) => a.time - b.time);
+      const vols = sortedC.map(c => Number(c.volume || 0));
+      const avgV = vols.length ? vols.reduce((s, v) => s + v, 0) / vols.length : 1;
+      let runCvd = 0;
+      const cvdData = [], rvolData = [], sqzData = [], rsData = [];
+      const firstCl = sortedC.length ? Number(sortedC[0].close || 1) : 1;
+
+      for (let i = 0; i < sortedC.length; i++) {
+        const c = sortedC[i];
+        const rng = Math.max(0.0001, Number(c.high) - Number(c.low));
+        const delta = Math.round(Number(c.volume || 0) * ((Number(c.close) - Number(c.open)) / rng));
+        runCvd += delta;
+        cvdData.push({ time: Number(c.time), value: runCvd, color: delta >= 0 ? (cvdCfg.upColor || '#10b981') : (cvdCfg.downColor || '#ef4444') });
+        const rv = avgV > 0 ? Number((Number(c.volume || 0) / avgV).toFixed(2)) : 1;
+        rvolData.push({ time: Number(c.time), value: rv, color: rv >= rvolSpike ? (rvolCfg.color || '#fbbf24') : (rv >= 1.2 ? '#38bdf8' : 'rgba(148,163,184,0.45)') });
+        const pct = firstCl > 0 ? ((Number(c.close) - firstCl) / firstCl) * 100 : 0;
+        rsData.push({ time: Number(c.time), value: Number(pct.toFixed(2)) });
+        if (i >= sqzPeriod - 1) {
+          const sl = sortedC.slice(i - sqzPeriod + 1, i + 1);
+          const sma = sl.reduce((s, x) => s + Number(x.close), 0) / sqzPeriod;
+          const midHL = (Math.max(...sl.map(x => x.high)) + Math.min(...sl.map(x => x.low))) / 2;
+          const mom = Number((Number(c.close) - (midHL + sma) / 2).toFixed(3));
+          sqzData.push({ time: Number(c.time), value: mom, color: mom >= 0 ? (sqzCfg.color || '#10b981') : '#ef4444' });
+        }
+      }
+
+      if (this.activeIndicators.vip_cvd) {
+        const sCvd = this.subChart.addHistogramSeries({ title: '' });
+        sCvd.setData(cvdData);
+        this.indicatorSeries.vip_cvd = { series: sCvd, isSub: true, name: 'VIP CVD' };
+      }
+      if (this.activeIndicators.vip_rvol) {
+        const sRvol = this.subChart.addHistogramSeries({ title: '' });
+        sRvol.setData(rvolData);
+        this.indicatorSeries.vip_rvol = { series: sRvol, isSub: true, name: 'VIP RVOL' };
+      }
+      if (this.activeIndicators.vip_squeeze) {
+        const sSqz = this.subChart.addHistogramSeries({ title: '' });
+        sSqz.setData(sqzData);
+        this.indicatorSeries.vip_squeeze = { series: sSqz, isSub: true, name: 'VIP TTM Squeeze' };
+      }
+      if (this.activeIndicators.vip_rs) {
+        const sRs = this.subChart.addLineSeries({ color: rsCfg.color || '#fbbf24', lineWidth: rsCfg.lineWidth || 2, title: '' });
+        sRs.setData(rsData);
+        this.indicatorSeries.vip_rs = { series: sRs, isSub: true, name: 'VIP RS vs EGX30' };
+      }
+    }
+  },
+
+  getIndicatorValue(key) {
+    if (!this.candlesData || !this.candlesData.length) return '';
+    const last = this.candlesData[this.candlesData.length - 1];
+    const len = this.candlesData.length;
+    if (key === 'volume') {
+      const v = Number(last.volume || 0);
+      if (v >= 1000000) return (v / 1000000).toFixed(2) + 'M';
+      if (v >= 1000) return (v / 1000).toFixed(1) + 'K';
+      return v > 0 ? v.toLocaleString() : '';
+    }
+    const closes = this.candlesData.map(c => ({ time: c.time, val: Number(c.close) }));
+    if (key === 'ema20') {
+      const p = this.getIndicatorSettings('ema20').period || 20;
+      if (len >= 5) {
+        const ema = this.calcEMA(closes, p);
+        return ema.length ? ema[ema.length - 1].value.toFixed(2) : '';
+      }
+    }
+    if (key === 'ema50') {
+      const p = this.getIndicatorSettings('ema50').period || 50;
+      if (len >= 10) {
+        const ema = this.calcEMA(closes, p);
+        return ema.length ? ema[ema.length - 1].value.toFixed(2) : '';
+      }
+    }
+    if (key === 'ema200') {
+      const p = this.getIndicatorSettings('ema200').period || 200;
+      if (len >= 20) {
+        const ema = this.calcEMA(closes, p);
+        return ema.length ? ema[ema.length - 1].value.toFixed(2) : '';
+      }
+    }
+    if (key === 'vwap') {
+      const v = this.calcVWAP(this.candlesData);
+      return v.length ? v[v.length - 1].value.toFixed(2) : '';
+    }
+    if (key === 'supertrend') {
+      const st = this.calcSupertrend(this.candlesData);
+      return st.length ? st[st.length - 1].value.toFixed(2) : '';
+    }
+    if (key === 'rsi') {
+      const p = this.getIndicatorSettings('rsi').period || 14;
+      if (len >= p + 1) {
+        const rsi = this.calcRSI(closes, p);
+        return rsi.length ? rsi[rsi.length - 1].value.toFixed(2) : '';
+      }
+    }
+    if (key === 'bb') {
+      const p = this.getIndicatorSettings('bb').period || 20;
+      const std = this.getIndicatorSettings('bb').stdDev || 2;
+      if (len >= p) {
+        const bb = this.calcBollingerBands(closes, p, std);
+        if (bb.upper.length) {
+          return `${bb.upper[bb.upper.length - 1].value.toFixed(2)} | ${bb.lower[bb.lower.length - 1].value.toFixed(2)}`;
+        }
+      }
+    }
+    if (key === 'macd') {
+      const fast = this.getIndicatorSettings('macd').fast || 12;
+      const slow = this.getIndicatorSettings('macd').slow || 26;
+      const sig = this.getIndicatorSettings('macd').signal || 9;
+      if (len >= slow) {
+        const macd = this.calcMACD(closes, fast, slow, sig);
+        if (macd.macdLine && macd.macdLine.length) {
+          const m = macd.macdLine[macd.macdLine.length - 1].value;
+          return m.toFixed(2);
+        }
+      }
+    }
+    if (key === 'ichimoku') {
+      const cfg = this.getIndicatorSettings('ichimoku');
+      const ich = this.calcIchimoku(this.candlesData, cfg.tenkanPeriod || 9, cfg.kijunPeriod || 26, cfg.spanBPeriod || 52);
+      if (ich.tenkan.length && ich.kijun.length) {
+        return `${ich.tenkan[ich.tenkan.length - 1].value.toFixed(2)} / ${ich.kijun[ich.kijun.length - 1].value.toFixed(2)}`;
+      }
+    }
+    if (key === 'vip_cvd') {
+      if (this.quantOverlayData && this.quantOverlayData.tape && this.quantOverlayData.tape.cvd != null) {
+        const cvd = Number(this.quantOverlayData.tape.cvd);
+        const sign = cvd > 0 ? '+' : '';
+        return Math.abs(cvd) >= 1000 ? `${sign}${(cvd / 1000).toFixed(1)}K` : `${sign}${cvd}`;
+      }
+      let runCvd = 0;
+      for (const c of this.candlesData) {
+        const rng = Math.max(0.0001, Number(c.high) - Number(c.low));
+        runCvd += Math.round(Number(c.volume || 0) * ((Number(c.close) - Number(c.open)) / rng));
+      }
+      const sign = runCvd > 0 ? '+' : '';
+      return Math.abs(runCvd) >= 1000 ? `${sign}${(runCvd / 1000).toFixed(1)}K` : `${sign}${runCvd}`;
+    }
+    if (key === 'vip_rvol') {
+      if (this.quantOverlayData && this.quantOverlayData.rvol != null) {
+        return `${Number(this.quantOverlayData.rvol).toFixed(2)}x`;
+      }
+      const vols = this.candlesData.map(c => Number(c.volume || 0));
+      const avgV = vols.length ? vols.reduce((s, v) => s + v, 0) / vols.length : 1;
+      const rv = avgV > 0 ? (Number(last.volume || 0) / avgV) : 1;
+      return `${rv.toFixed(2)}x`;
+    }
+    if (key === 'vip_vwap_bands') {
+      if (this.quantOverlayData && this.quantOverlayData.vwap && this.quantOverlayData.vwap.upper1 > 0) {
+        return `${Number(this.quantOverlayData.vwap.upper1).toFixed(2)} | ${Number(this.quantOverlayData.vwap.lower1).toFixed(2)}`;
+      }
+      const v = this.calcVWAP(this.candlesData);
+      return v.length ? v[v.length - 1].value.toFixed(2) : '';
+    }
+    if (key === 'vip_mvwap') {
+      if (this.quantOverlayData && this.quantOverlayData.vwap && this.quantOverlayData.vwap.mvwap > 0) {
+        return Number(this.quantOverlayData.vwap.mvwap).toFixed(2);
+      }
+      const v = this.calcVWAP(this.candlesData);
+      return v.length ? v[v.length - 1].value.toFixed(2) : '';
+    }
+    if (key === 'vip_smc') {
+      const smc = this.quantOverlayData?.smc;
+      if (smc) {
+        if (smc.bos?.type) return smc.bos.type === 'BULLISH_BOS' ? 'BOS صاعد' : 'BOS هابط';
+        if (smc.choch?.type) return smc.choch.type === 'BULLISH_CHOCH' ? 'CHoCH صاعد' : 'CHoCH هابط';
+        return `FVG:${(smc.fvgZones || []).length} OB:${(smc.orderBlocks || []).length}`;
+      }
+      return 'نشط';
+    }
+    if (key === 'vip_squeeze') {
+      const sqz = this.quantOverlayData?.squeeze;
+      if (sqz) {
+        return `${(sqz.isSqueezed || sqz.squeezeOn) ? '🔥 انضغاط' : 'انطلاق'} (${Number(sqz.momentum || 0).toFixed(2)})`;
+      }
+      return 'نشط';
+    }
+    if (key === 'vip_heat_zones') {
+      const hz = this.quantOverlayData?.book?.heatZones;
+      return Array.isArray(hz) && hz.length ? `${hz.length} جدران` : 'رصد الدفتر';
+    }
+    if (key === 'vip_footprint') {
+      const div = this.quantOverlayData?.tape?.cvdDivergence;
+      if (div === 'bullish') return 'امتصاص شرائي';
+      if (div === 'bearish') return 'تصريف بيعي';
+      const buyPct = this.quantOverlayData?.tape?.buyPct;
+      return buyPct != null ? `شراء ${buyPct}%` : 'متوازن';
+    }
+    if (key === 'vip_rs') {
+      if (this.quantOverlayData && this.quantOverlayData.rsVsEgx30 != null) {
+        const rs = Number(this.quantOverlayData.rsVsEgx30);
+        return `${rs > 0 ? '+' : ''}${rs.toFixed(2)}%`;
+      }
+      const firstCl = Number(this.candlesData[0]?.close || 1);
+      const pct = firstCl > 0 ? ((Number(last.close) - firstCl) / firstCl) * 100 : 0;
+      return `${pct > 0 ? '+' : ''}${pct.toFixed(2)}%`;
+    }
+    return '';
+  },
+
+  // حفظ واستعادة حالة طي/إظهار أسماء المؤشرات
+  toggleLegendCollapse() {
+    this.isLegendCollapsed = !this.isLegendCollapsed;
+    localStorage.setItem('egx_legend_collapsed', this.isLegendCollapsed ? '1' : '0');
+    this.updateIndicatorsLegend();
+  },
+
+  defaultIndicatorSettings: {
+    ema20: { name: 'المتوسط المتحرك الأسي EMA 20', period: 20, color: '#a855f7', lineWidth: 2 },
+    ema50: { name: 'المتوسط المتحرك الأسي EMA 50', period: 50, color: '#0ea5e9', lineWidth: 2 },
+    ema200: { name: 'المتوسط المتحرك الأسي EMA 200', period: 200, color: '#ec4899', lineWidth: 2 },
+    vwap: { name: 'متوسط السعر المرجح بالحجم VWAP', color: '#f59e0b', lineWidth: 2 },
+    supertrend: { name: 'مؤشر سوبر ترند Supertrend', period: 10, multiplier: 3, color: '#10b981', lineWidth: 2 },
+    ichimoku: { name: 'سحابة إيشيموكو Ichimoku', tenkanPeriod: 9, kijunPeriod: 26, spanBPeriod: 52, color: '#0284c7', kijunColor: '#dc2626', lineWidth: 2 },
+    bb: { name: 'بولينجر باندز Bollinger Bands', period: 20, stdDev: 2, color: '#06b6d4', lineWidth: 1 },
+    rsi: { name: 'مؤشر القوة النسبية RSI', period: 14, color: '#f43f5e', lineWidth: 2, overbought: 70, oversold: 30 },
+    macd: { name: 'مؤشر الماكد MACD', fast: 12, slow: 26, signal: 9, macdColor: '#38bdf8', signalColor: '#f59e0b' },
+    vip_cvd: { name: 'VIP CVD (الدلتا التراكمية)', upColor: '#10b981', downColor: '#ef4444', color: '#10b981' },
+    vip_rvol: { name: 'VIP RVOL (الحجم النسبي)', period: 20, spikeThreshold: 2.0, color: '#fbbf24' },
+    vip_vwap_bands: { name: 'VIP VWAP ±1σ/±2σ', stdDev1: 1.0, stdDev2: 2.0, color: '#fbbf24', lineWidth: 1 },
+    vip_mvwap: { name: 'VIP MVWAP Close', color: '#f59e0b', lineWidth: 2 },
+    vip_smc: { name: 'VIP SMC (BOS / FVG / OB)', showFvg: true, showOb: true, color: '#38bdf8', obColor: '#fbbf24' },
+    vip_squeeze: { name: 'VIP TTM Squeeze', period: 20, mult: 2.0, color: '#10b981' },
+    vip_heat_zones: { name: 'VIP Heat-Zones (مناطق السيولة)', maxZones: 6, bidColor: '#10b981', askColor: '#ef4444', color: '#fbbf24' },
+    vip_footprint: { name: 'VIP Footprint Delta', color: '#10b981', fontSize: 12 },
+    vip_rs: { name: 'VIP RS vs EGX30', color: '#fbbf24', lineWidth: 2 }
+  },
+
+  getIndicatorSettings(key) {
+    try {
+      const saved = JSON.parse(localStorage.getItem('egx_ind_settings') || '{}');
+      return Object.assign({}, this.defaultIndicatorSettings[key], saved[key]);
+    } catch(e) {
+      return Object.assign({}, this.defaultIndicatorSettings[key]);
+    }
+  },
+
+  saveIndicatorSettings(key, newSettings) {
+    try {
+      const saved = JSON.parse(localStorage.getItem('egx_ind_settings') || '{}');
+      saved[key] = Object.assign({}, this.getIndicatorSettings(key), newSettings);
+      localStorage.setItem('egx_ind_settings', JSON.stringify(saved));
+      this.renderAllIndicators();
+      this.updateIndicatorsLegend();
+    } catch(e) {}
+  },
+
+  resetIndicatorSettings(key) {
+    try {
+      const saved = JSON.parse(localStorage.getItem('egx_ind_settings') || '{}');
+      delete saved[key];
+      localStorage.setItem('egx_ind_settings', JSON.stringify(saved));
+      this.renderAllIndicators();
+      this.updateIndicatorsLegend();
+    } catch(e) {}
+  },
+
+  activeIndSettingKey: null,
+
+  openIndicatorSettings(key) {
+    this.activeIndSettingKey = key;
+    const modal = document.getElementById('indicatorSettingsModal');
+    const titleEl = document.getElementById('indSetTitle');
+    const bodyEl = document.getElementById('indSetBody');
+    if (!modal || !bodyEl) return;
+
+    const cfg = this.getIndicatorSettings(key);
+    if (!cfg) return;
+
+    if (titleEl) titleEl.innerText = `⚙️ إعدادات ${cfg.name || key.toUpperCase()}`;
+
+    let html = '';
+    if (key.startsWith('ema')) {
+      html = `
+        <div class="ind-set-row">
+          <label>الفترة الزمنية (Period):</label>
+          <input type="number" id="indSetPeriod" class="ind-set-input" value="${cfg.period || 20}" min="1" max="500">
+        </div>
+        <div class="ind-set-row">
+          <label>لون الخط:</label>
+          <input type="color" id="indSetColor" class="ind-set-color" value="${cfg.color || '#38bdf8'}">
+        </div>
+        <div class="ind-set-row">
+          <label>سُمْك الخط:</label>
+          <select id="indSetWidth" class="ind-set-select">
+            <option value="1" ${cfg.lineWidth === 1 ? 'selected' : ''}>1 بكسل (رفيع)</option>
+            <option value="2" ${cfg.lineWidth === 2 ? 'selected' : ''}>2 بكسل (متوسط)</option>
+            <option value="3" ${cfg.lineWidth === 3 ? 'selected' : ''}>3 بكسل (عريض)</option>
+          </select>
+        </div>
+      `;
+    } else if (key === 'vwap') {
+      html = `
+        <div class="ind-set-row">
+          <label>لون خط VWAP:</label>
+          <input type="color" id="indSetColor" class="ind-set-color" value="${cfg.color || '#f59e0b'}">
+        </div>
+        <div class="ind-set-row">
+          <label>سُمْك الخط:</label>
+          <select id="indSetWidth" class="ind-set-select">
+            <option value="1" ${cfg.lineWidth === 1 ? 'selected' : ''}>1 بكسل (رفيع)</option>
+            <option value="2" ${cfg.lineWidth === 2 ? 'selected' : ''}>2 بكسل (متوسط)</option>
+            <option value="3" ${cfg.lineWidth === 3 ? 'selected' : ''}>3 بكسل (عريض)</option>
+          </select>
+        </div>
+      `;
+    } else if (key === 'supertrend') {
+      html = `
+        <div class="ind-set-row">
+          <label>فترة ATR (Period):</label>
+          <input type="number" id="indSetPeriod" class="ind-set-input" value="${cfg.period || 10}" min="1" max="100">
+        </div>
+        <div class="ind-set-row">
+          <label>المضاعف (Multiplier):</label>
+          <input type="number" id="indSetMultiplier" class="ind-set-input" value="${cfg.multiplier || 3}" min="1" max="10" step="0.5">
+        </div>
+        <div class="ind-set-row">
+          <label>لون الخط:</label>
+          <input type="color" id="indSetColor" class="ind-set-color" value="${cfg.color || '#10b981'}">
+        </div>
+      `;
+    } else if (key === 'rsi') {
+      html = `
+        <div class="ind-set-row">
+          <label>فترة RSI (Period):</label>
+          <input type="number" id="indSetPeriod" class="ind-set-input" value="${cfg.period || 14}" min="2" max="100">
+        </div>
+        <div class="ind-set-row">
+          <label>لون خط RSI:</label>
+          <input type="color" id="indSetColor" class="ind-set-color" value="${cfg.color || '#f43f5e'}">
+        </div>
+        <div class="ind-set-row">
+          <label>مستوى تشبع الشراء (Overbought):</label>
+          <input type="number" id="indSetOverbought" class="ind-set-input" value="${cfg.overbought || 70}" min="50" max="95">
+        </div>
+        <div class="ind-set-row">
+          <label>مستوى تشبع البيع (Oversold):</label>
+          <input type="number" id="indSetOversold" class="ind-set-input" value="${cfg.oversold || 30}" min="5" max="50">
+        </div>
+      `;
+    } else if (key === 'bb') {
+      html = `
+        <div class="ind-set-row">
+          <label>الفترة (Period):</label>
+          <input type="number" id="indSetPeriod" class="ind-set-input" value="${cfg.period || 20}" min="2" max="100">
+        </div>
+        <div class="ind-set-row">
+          <label>الانحراف المعياري (StdDev):</label>
+          <input type="number" id="indSetStdDev" class="ind-set-input" value="${cfg.stdDev || 2}" min="0.5" max="5" step="0.5">
+        </div>
+        <div class="ind-set-row">
+          <label>لون الحدود الخارجية:</label>
+          <input type="color" id="indSetColor" class="ind-set-color" value="${cfg.color || '#06b6d4'}">
+        </div>
+      `;
+    } else if (key === 'macd') {
+      html = `
+        <div class="ind-set-row">
+          <label>المتوسط السريع (Fast):</label>
+          <input type="number" id="indSetFast" class="ind-set-input" value="${cfg.fast || 12}" min="2" max="50">
+        </div>
+        <div class="ind-set-row">
+          <label>المتوسط البطيء (Slow):</label>
+          <input type="number" id="indSetSlow" class="ind-set-input" value="${cfg.slow || 26}" min="5" max="100">
+        </div>
+        <div class="ind-set-row">
+          <label>فترة الإشارة (Signal):</label>
+          <input type="number" id="indSetSignal" class="ind-set-input" value="${cfg.signal || 9}" min="1" max="50">
+        </div>
+        <div class="ind-set-row">
+          <label>لون خط MACD:</label>
+          <input type="color" id="indSetMacdColor" class="ind-set-color" value="${cfg.macdColor || '#38bdf8'}">
+        </div>
+        <div class="ind-set-row">
+          <label>لون خط Signal:</label>
+          <input type="color" id="indSetSignalColor" class="ind-set-color" value="${cfg.signalColor || '#f59e0b'}">
+        </div>
+      `;
+    } else if (key === 'ichimoku') {
+      html = `
+        <div class="ind-set-row">
+          <label>فترة Tenkan-Sen:</label>
+          <input type="number" id="indSetTenkan" class="ind-set-input" value="${cfg.tenkanPeriod || 9}" min="2" max="60">
+        </div>
+        <div class="ind-set-row">
+          <label>فترة Kijun-Sen:</label>
+          <input type="number" id="indSetKijun" class="ind-set-input" value="${cfg.kijunPeriod || 26}" min="5" max="120">
+        </div>
+        <div class="ind-set-row">
+          <label>لون خط Tenkan:</label>
+          <input type="color" id="indSetColor" class="ind-set-color" value="${cfg.color || '#0284c7'}">
+        </div>
+      `;
+    } else if (key === 'vip_cvd') {
+      html = `
+        <div class="ind-set-row">
+          <label>لون الدلتا الشرائية (+):</label>
+          <input type="color" id="indSetUpColor" class="ind-set-color" value="${cfg.upColor || '#10b981'}">
+        </div>
+        <div class="ind-set-row">
+          <label>لون الدلتا البيعية (-):</label>
+          <input type="color" id="indSetDownColor" class="ind-set-color" value="${cfg.downColor || '#ef4444'}">
+        </div>
+      `;
+    } else if (key === 'vip_rvol') {
+      html = `
+        <div class="ind-set-row">
+          <label>حد فوران السيولة (Spike Threshold x):</label>
+          <input type="number" id="indSetSpikeThreshold" class="ind-set-input" value="${cfg.spikeThreshold || 2.0}" min="1.1" max="10" step="0.1">
+        </div>
+        <div class="ind-set-row">
+          <label>لون الفوران الذهبي:</label>
+          <input type="color" id="indSetColor" class="ind-set-color" value="${cfg.color || '#fbbf24'}">
+        </div>
+      `;
+    } else if (key === 'vip_vwap_bands') {
+      html = `
+        <div class="ind-set-row">
+          <label>الانحراف الأول (±σ1):</label>
+          <input type="number" id="indSetStdDev1" class="ind-set-input" value="${cfg.stdDev1 || 1.0}" min="0.5" max="4" step="0.25">
+        </div>
+        <div class="ind-set-row">
+          <label>الانحراف الثاني (±σ2):</label>
+          <input type="number" id="indSetStdDev2" class="ind-set-input" value="${cfg.stdDev2 || 2.0}" min="1" max="5" step="0.25">
+        </div>
+        <div class="ind-set-row">
+          <label>لون النطاق الأول:</label>
+          <input type="color" id="indSetColor" class="ind-set-color" value="${cfg.color || '#fbbf24'}">
+        </div>
+        <div class="ind-set-row">
+          <label>سُمْك الخط:</label>
+          <select id="indSetWidth" class="ind-set-select">
+            <option value="1" ${cfg.lineWidth === 1 ? 'selected' : ''}>1 بكسل (رفيع)</option>
+            <option value="2" ${cfg.lineWidth === 2 ? 'selected' : ''}>2 بكسل (متوسط)</option>
+            <option value="3" ${cfg.lineWidth === 3 ? 'selected' : ''}>3 بكسل (عريض)</option>
+          </select>
+        </div>
+      `;
+    } else if (key === 'vip_mvwap' || key === 'vip_rs') {
+      html = `
+        <div class="ind-set-row">
+          <label>لون الخط:</label>
+          <input type="color" id="indSetColor" class="ind-set-color" value="${cfg.color || '#fbbf24'}">
+        </div>
+        <div class="ind-set-row">
+          <label>سُمْك الخط:</label>
+          <select id="indSetWidth" class="ind-set-select">
+            <option value="1" ${cfg.lineWidth === 1 ? 'selected' : ''}>1 بكسل (رفيع)</option>
+            <option value="2" ${cfg.lineWidth === 2 ? 'selected' : ''}>2 بكسل (متوسط)</option>
+            <option value="3" ${cfg.lineWidth === 3 ? 'selected' : ''}>3 بكسل (عريض)</option>
+          </select>
+        </div>
+      `;
+    } else if (key === 'vip_squeeze') {
+      html = `
+        <div class="ind-set-row">
+          <label>الفترة الزمنية (Period):</label>
+          <input type="number" id="indSetPeriod" class="ind-set-input" value="${cfg.period || 20}" min="5" max="100">
+        </div>
+        <div class="ind-set-row">
+          <label>لون الزخم الإيجابي:</label>
+          <input type="color" id="indSetColor" class="ind-set-color" value="${cfg.color || '#10b981'}">
+        </div>
+      `;
+    } else if (key === 'vip_heat_zones') {
+      html = `
+        <div class="ind-set-row">
+          <label>أقصى عدد جدران معروضة:</label>
+          <input type="number" id="indSetMaxZones" class="ind-set-input" value="${cfg.maxZones || 6}" min="1" max="15">
+        </div>
+        <div class="ind-set-row">
+          <label>لون جدران الطلب (BID):</label>
+          <input type="color" id="indSetBidColor" class="ind-set-color" value="${cfg.bidColor || '#10b981'}">
+        </div>
+        <div class="ind-set-row">
+          <label>لون جدران العرض (ASK):</label>
+          <input type="color" id="indSetAskColor" class="ind-set-color" value="${cfg.askColor || '#ef4444'}">
+        </div>
+      `;
+    } else if (key === 'vip_smc') {
+      html = `
+        <div class="ind-set-row">
+          <label>لون مناطق الفجوات السعرية (FVG):</label>
+          <input type="color" id="indSetColor" class="ind-set-color" value="${cfg.color || '#38bdf8'}">
+        </div>
+        <div class="ind-set-row">
+          <label>لون البلوكات الشرائية/البيعية (OB):</label>
+          <input type="color" id="indSetObColor" class="ind-set-color" value="${cfg.obColor || '#fbbf24'}">
+        </div>
+      `;
+    } else if (key === 'vip_footprint') {
+      html = `
+        <div class="ind-set-row">
+          <label>لون شارة الامتصاص الشرائي:</label>
+          <input type="color" id="indSetColor" class="ind-set-color" value="${cfg.color || '#10b981'}">
+        </div>
+        <div class="ind-set-row">
+          <label>حجم الخط على الشارت:</label>
+          <input type="number" id="indSetFontSize" class="ind-set-input" value="${cfg.fontSize || 12}" min="10" max="20">
+        </div>
+      `;
+    }
+
+    bodyEl.innerHTML = html;
+    modal.classList.remove('hidden');
+  },
+
+  closeIndicatorSettings() {
+    const modal = document.getElementById('indicatorSettingsModal');
+    if (modal) modal.classList.add('hidden');
+    this.activeIndSettingKey = null;
+  },
+
+  onSaveIndicatorSettings() {
+    const key = this.activeIndSettingKey;
+    if (!key) return;
+    const newSettings = {};
+
+    const pEl = document.getElementById('indSetPeriod');
+    if (pEl) newSettings.period = Math.max(1, parseInt(pEl.value) || 20);
+
+    const multEl = document.getElementById('indSetMultiplier');
+    if (multEl) newSettings.multiplier = Math.max(1, parseFloat(multEl.value) || 3);
+
+    const cEl = document.getElementById('indSetColor');
+    if (cEl) newSettings.color = cEl.value;
+
+    const wEl = document.getElementById('indSetWidth');
+    if (wEl) newSettings.lineWidth = parseInt(wEl.value) || 2;
+
+    const obEl = document.getElementById('indSetOverbought');
+    if (obEl) newSettings.overbought = parseInt(obEl.value) || 70;
+
+    const osEl = document.getElementById('indSetOversold');
+    if (osEl) newSettings.oversold = parseInt(osEl.value) || 30;
+
+    const stdEl = document.getElementById('indSetStdDev');
+    if (stdEl) newSettings.stdDev = parseFloat(stdEl.value) || 2;
+
+    const std1El = document.getElementById('indSetStdDev1');
+    if (std1El) newSettings.stdDev1 = parseFloat(std1El.value) || 1.0;
+
+    const std2El = document.getElementById('indSetStdDev2');
+    if (std2El) newSettings.stdDev2 = parseFloat(std2El.value) || 2.0;
+
+    const fEl = document.getElementById('indSetFast');
+    if (fEl) newSettings.fast = parseInt(fEl.value) || 12;
+
+    const slEl = document.getElementById('indSetSlow');
+    if (slEl) newSettings.slow = parseInt(slEl.value) || 26;
+
+    const sigEl = document.getElementById('indSetSignal');
+    if (sigEl) newSettings.signal = parseInt(sigEl.value) || 9;
+
+    const mcEl = document.getElementById('indSetMacdColor');
+    if (mcEl) newSettings.macdColor = mcEl.value;
+
+    const scEl = document.getElementById('indSetSignalColor');
+    if (scEl) newSettings.signalColor = scEl.value;
+
+    const tkEl = document.getElementById('indSetTenkan');
+    if (tkEl) newSettings.tenkanPeriod = parseInt(tkEl.value) || 9;
+
+    const kjEl = document.getElementById('indSetKijun');
+    if (kjEl) newSettings.kijunPeriod = parseInt(kjEl.value) || 26;
+
+    const upColEl = document.getElementById('indSetUpColor');
+    if (upColEl) { newSettings.upColor = upColEl.value; newSettings.color = upColEl.value; }
+
+    const dnColEl = document.getElementById('indSetDownColor');
+    if (dnColEl) newSettings.downColor = dnColEl.value;
+
+    const spkEl = document.getElementById('indSetSpikeThreshold');
+    if (spkEl) newSettings.spikeThreshold = parseFloat(spkEl.value) || 2.0;
+
+    const mzEl = document.getElementById('indSetMaxZones');
+    if (mzEl) newSettings.maxZones = Math.max(1, parseInt(mzEl.value) || 6);
+
+    const bidColEl = document.getElementById('indSetBidColor');
+    if (bidColEl) newSettings.bidColor = bidColEl.value;
+
+    const askColEl = document.getElementById('indSetAskColor');
+    if (askColEl) newSettings.askColor = askColEl.value;
+
+    const obColEl = document.getElementById('indSetObColor');
+    if (obColEl) newSettings.obColor = obColEl.value;
+
+    const fsEl = document.getElementById('indSetFontSize');
+    if (fsEl) newSettings.fontSize = Math.max(10, parseInt(fsEl.value) || 12);
+
+    this.saveIndicatorSettings(key, newSettings);
+    this.redrawCanvas();
+    this.closeIndicatorSettings();
+  },
+
+  onResetIndicatorSettings() {
+    const key = this.activeIndSettingKey;
+    if (!key) return;
+    this.resetIndicatorSettings(key);
+    this.redrawCanvas();
+    this.closeIndicatorSettings();
+  },
+
+  getAllIndicatorsCatalog() {
+    return [
+      { key: 'volume', label: 'Vol', fullLabel: 'حجم التداول (Volume)', color: '#26a69a', isVip: false },
+      { key: 'rsi', label: `RSI ${this.getIndicatorSettings('rsi').period || 14}`, fullLabel: `مؤشر القوة النسبية RSI (${this.getIndicatorSettings('rsi').period || 14})`, color: this.getIndicatorSettings('rsi').color || '#f43f5e', isVip: false },
+      { key: 'ema20', label: `EMA ${this.getIndicatorSettings('ema20').period || 20}`, fullLabel: `متوسط أسي EMA (${this.getIndicatorSettings('ema20').period || 20})`, color: this.getIndicatorSettings('ema20').color || '#a855f7', isVip: false },
+      { key: 'ema50', label: `EMA ${this.getIndicatorSettings('ema50').period || 50}`, fullLabel: `متوسط أسي EMA (${this.getIndicatorSettings('ema50').period || 50})`, color: this.getIndicatorSettings('ema50').color || '#0ea5e9', isVip: false },
+      { key: 'ema200', label: `EMA ${this.getIndicatorSettings('ema200').period || 200}`, fullLabel: `متوسط أسي EMA (${this.getIndicatorSettings('ema200').period || 200})`, color: this.getIndicatorSettings('ema200').color || '#ec4899', isVip: false },
+      { key: 'vwap', label: 'VWAP', fullLabel: 'متوسط السعر المرجح بالحجم (VWAP)', color: this.getIndicatorSettings('vwap').color || '#f59e0b', isVip: false },
+      { key: 'supertrend', label: 'Supertrend', fullLabel: 'سوبر تريند (Supertrend)', color: this.getIndicatorSettings('supertrend').color || '#10b981', isVip: false },
+      { key: 'ichimoku', label: 'Ichimoku', fullLabel: 'سحابة إيشيموكو (Ichimoku)', color: this.getIndicatorSettings('ichimoku').color || '#0284c7', isVip: false },
+      { key: 'bb', label: `BB ${this.getIndicatorSettings('bb').period || 20}`, fullLabel: `بولينجر باندز Bollinger (${this.getIndicatorSettings('bb').period || 20})`, color: this.getIndicatorSettings('bb').color || '#06b6d4', isVip: false },
+      { key: 'macd', label: 'MACD', fullLabel: 'مؤشر الماكد (MACD)', color: this.getIndicatorSettings('macd').macdColor || '#38bdf8', isVip: false },
+      { key: 'vip_cvd', label: 'CVD', fullLabel: 'VIP CVD (الدلتا التراكمية)', color: this.getIndicatorSettings('vip_cvd').upColor || '#10b981', isVip: true },
+      { key: 'vip_rvol', label: 'RVOL', fullLabel: 'VIP RVOL (الحجم النسبي)', color: this.getIndicatorSettings('vip_rvol').color || '#fbbf24', isVip: true },
+      { key: 'vip_vwap_bands', label: 'VWAP ±σ', fullLabel: 'VIP VWAP ±1σ/±2σ', color: this.getIndicatorSettings('vip_vwap_bands').color || '#fbbf24', isVip: true },
+      { key: 'vip_mvwap', label: 'MVWAP', fullLabel: 'VIP MVWAP Close', color: this.getIndicatorSettings('vip_mvwap').color || '#f59e0b', isVip: true },
+      { key: 'vip_smc', label: 'SMC', fullLabel: 'VIP SMC (BOS / FVG / OB)', color: this.getIndicatorSettings('vip_smc').color || '#38bdf8', isVip: true },
+      { key: 'vip_squeeze', label: 'Squeeze', fullLabel: 'VIP TTM Squeeze', color: this.getIndicatorSettings('vip_squeeze').color || '#10b981', isVip: true },
+      { key: 'vip_heat_zones', label: 'Heat-Zones', fullLabel: 'VIP Heat-Zones (مناطق السيولة)', color: this.getIndicatorSettings('vip_heat_zones').bidColor || '#fbbf24', isVip: true },
+      { key: 'vip_footprint', label: 'Footprint', fullLabel: 'VIP Footprint Delta', color: this.getIndicatorSettings('vip_footprint').color || '#10b981', isVip: true },
+      { key: 'vip_rs', label: 'RS/EGX30', fullLabel: 'VIP RS vs EGX30', color: this.getIndicatorSettings('vip_rs').color || '#fbbf24', isVip: true }
+    ];
+  },
+
+  // أشرطة المؤشرات التفاعلية المدمجة أعلى الشارت (Legend شفاف ومختصر يشمل مؤشرات VIP)
+  updateIndicatorsLegend() {
+    const legendEl = document.getElementById('chartIndicatorsLegend');
+    if (!legendEl) return;
+
+    const list = this.getAllIndicatorsCatalog().filter(item => this.activeIndicators[item.key]);
+    const countBadge = document.getElementById('tvIndCountNum');
+    if (countBadge) countBadge.innerText = list.length;
+
+    if (!list.length) {
+      legendEl.innerHTML = '';
+      return;
+    }
+
+    if (this.isLegendCollapsed) {
+      legendEl.innerHTML = `
+        <div class="legend-badge legend-collapsed-badge" onclick="CustomChartEngine.toggleLegendCollapse()" title="إظهار قائمة المؤشرات (${list.length})">
+          <span class="leg-arrow">▼</span>
+          <span class="leg-label">المؤشرات (${list.length})</span>
+        </div>
+      `;
+      return;
+    }
+
+    const itemsHtml = list.map(item => {
+      const val = this.getIndicatorValue(item.key);
+      const isConfigurable = item.key !== 'volume';
+      const vipBadge = item.isVip ? `<span class="vip-mini-tag" style="margin-left:3px;">VIP</span>` : '';
+      return `
+        <div class="legend-badge ${item.isVip ? 'legend-badge-vip' : ''}" data-key="${item.key}">
+          <span class="leg-dot" style="background:${item.color};"></span>
+          ${vipBadge}<span class="leg-label">${item.label}</span>
+          ${val ? `<strong class="leg-val" style="color:${item.color};">${val}</strong>` : ''}
+          ${isConfigurable ? `<button class="btn-leg-ctrl" onclick="event.stopPropagation(); CustomChartEngine.openIndicatorSettings('${item.key}')" title="تعديل الإعدادات">⚙️</button>` : ''}
+          <button class="btn-leg-ctrl" onclick="event.stopPropagation(); CustomChartEngine.toggleIndicator('${item.key}')" title="إخفاء/إظهار">👁️</button>
+          <button class="btn-leg-ctrl btn-leg-del" onclick="event.stopPropagation(); CustomChartEngine.setIndicatorState('${item.key}', false)" title="حذف">✕</button>
+        </div>
+      `;
+    }).join('');
+
+    legendEl.innerHTML = `
+      <div class="legend-header-row">
+        <button class="btn-leg-collapse" onclick="CustomChartEngine.toggleLegendCollapse()" title="طي وإخفاء قائمة المؤشرات">▲</button>
+      </div>
+      ${itemsHtml}
+    `;
+  },
+
+  // ========================================================
+  // لوحة أدوات الرسم التفاعلية اليسارية والكانفاس المدمج
+  // ========================================================
+  toggleLeftToolbar() {
+    this.isLeftToolbarCollapsed = !this.isLeftToolbarCollapsed;
+    localStorage.setItem('egx_left_tb_collapsed', this.isLeftToolbarCollapsed ? '1' : '0');
+    const tb = document.getElementById('chartLeftToolbar');
+    const btn = document.getElementById('cltToggleBtn');
+    const sideTab = document.getElementById('cltSideTab');
+    if (tb) tb.classList.toggle('collapsed', this.isLeftToolbarCollapsed);
+    if (btn) btn.innerText = this.isLeftToolbarCollapsed ? '▶' : '◀';
+    if (sideTab) sideTab.style.display = this.isLeftToolbarCollapsed ? 'flex' : 'none';
+  },
+
+  toggleMagnet() {
+    this.isMagnetActive = !this.isMagnetActive;
+    localStorage.setItem('egx_magnet_active', this.isMagnetActive ? '1' : '0');
+    const magnetBtn = document.querySelector('[data-tool="magnet"]');
+    if (magnetBtn) magnetBtn.classList.toggle('active', this.isMagnetActive);
+  },
+
+  toggleVolumeProfile() {
+    this.isVolumeProfileActive = !this.isVolumeProfileActive;
+    localStorage.setItem('egx_vol_profile', this.isVolumeProfileActive ? '1' : '0');
+    const btn = document.getElementById('btnToggleVolProfile');
+    if (btn) btn.classList.toggle('active', this.isVolumeProfileActive);
+    this.redrawCanvas();
+  },
+
+  updateScrollRealTimeBtn(range) {
+    const btn = document.getElementById('btnScrollRealTime');
+    if (!btn || !this.candlesData || !this.candlesData.length) return;
+    const r = range || (this.mainChart ? this.mainChart.timeScale().getVisibleLogicalRange() : null);
+    if (r && r.to < this.candlesData.length - 3) {
+      btn.classList.remove('hidden');
+    } else {
+      btn.classList.add('hidden');
+    }
+  },
+
+  scrollToRealTimeNow() {
+    if (!this.mainChart) return;
+    try {
+      this.mainChart.timeScale().scrollToRealTime();
+      this.mainChart.priceScale('right').applyOptions({ autoScale: true });
+      const btn = document.getElementById('btnScrollRealTime');
+      if (btn) btn.classList.add('hidden');
+      this.redrawCanvas();
+    } catch (e) {}
+  },
+
+  setTool(tool) {
+    this.activeTool = this.activeTool === tool ? null : tool;
+    const toolGroups = {
+      trendline: ['trendline', 'ray', 'hline', 'vline', 'channel'],
+      fibonacci: ['fibonacci', 'fib_ext'],
+      box: ['box', 'circle', 'measure']
+    };
+    document.querySelectorAll('.clt-tool-btn').forEach(b => {
+      const dt = b.getAttribute('data-tool');
+      const isMatch = dt === this.activeTool || (toolGroups[dt] && toolGroups[dt].includes(this.activeTool));
+      b.classList.toggle('active', Boolean(isMatch));
+    });
+
+    const canvas = document.getElementById('chartDrawingCanvas');
+    if (canvas) {
+      canvas.style.pointerEvents = this.activeTool ? 'auto' : 'none';
+      canvas.style.cursor = this.activeTool ? 'crosshair' : 'default';
+    }
+  },
+
+  initDrawingCanvas() {
+    let canvas = document.getElementById('chartDrawingCanvas');
+    const wrapper = document.getElementById('customChartWrapper');
+    if (!wrapper) return;
+
+    if (!canvas) {
+      canvas = document.createElement('canvas');
+      canvas.id = 'chartDrawingCanvas';
+      canvas.className = 'chart-drawing-canvas';
+      wrapper.appendChild(canvas);
+    }
+
+    this.resizeDrawingCanvas();
+    this.setupDrawingEvents(canvas);
+
+    // تفعيل فتح القوائم الفرعية للأدوات بالـ Hover السلس والمباشر مطابقاً لقائمة الفريم
+    document.querySelectorAll('.clt-group-wrap').forEach(wrap => {
+      if (wrap._hasFlyoutHover) return;
+      wrap._hasFlyoutHover = true;
+      let hideTimer = null;
+      wrap.addEventListener('mouseenter', () => {
+        if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+        wrap.classList.add('hover-active');
+      });
+      wrap.addEventListener('mouseleave', () => {
+        hideTimer = setTimeout(() => {
+          wrap.classList.remove('hover-active');
+        }, 140);
+      });
+    });
+
+    // تطبيق حالة الشريط الأولي المخزن
+    const tb = document.getElementById('chartLeftToolbar');
+    const btn = document.getElementById('cltToggleBtn');
+    const sideTab = document.getElementById('cltSideTab');
+    if (tb) tb.classList.toggle('collapsed', this.isLeftToolbarCollapsed);
+    if (btn) btn.innerText = this.isLeftToolbarCollapsed ? '▶' : '◀';
+    if (sideTab) sideTab.style.display = this.isLeftToolbarCollapsed ? 'flex' : 'none';
+
+    const magnetBtn = document.querySelector('[data-tool="magnet"]');
+    if (magnetBtn) magnetBtn.classList.toggle('active', this.isMagnetActive);
+
+    const vpBtn = document.getElementById('btnToggleVolProfile');
+    if (vpBtn) vpBtn.classList.toggle('active', this.isVolumeProfileActive);
+
+    const ctSelect = document.getElementById('candleTypeSelect');
+    if (ctSelect && this.activeCandleType) {
+      ctSelect.value = this.activeCandleType;
+    }
+  },
+
+  resizeDrawingCanvas() {
+    const canvas = document.getElementById('chartDrawingCanvas');
+    const mainEl = document.getElementById('lwMainChart');
+    if (!canvas || !mainEl) return;
+
+    const w = mainEl.clientWidth || 800;
+    const h = mainEl.clientHeight || 380;
+    const dpr = window.devicePixelRatio || 1;
+
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+    canvas.style.width = w + 'px';
+    canvas.style.height = h + 'px';
+
+    const ctx = canvas.getContext('2d');
+    if (ctx) ctx.scale(dpr, dpr);
+  },
+
+  // البحث السريع عن أقرب شمعة بالبحث الثنائي O(log N) لضمان سلاسة حركة الماوس 60fps
+  findNearestCandle(targetTime, x) {
+    const data = this.candlesData;
+    if (!data || !data.length) return null;
+    if (targetTime == null) {
+      return data[data.length - 1];
+    }
+    const tVal = typeof targetTime === 'object' && targetTime !== null
+      ? Math.floor(new Date(targetTime.year, targetTime.month - 1, targetTime.day).getTime() / 1000)
+      : Number(targetTime);
+
+    let low = 0, high = data.length - 1;
+    while (low <= high) {
+      const mid = (low + high) >> 1;
+      const c = data[mid];
+      const cTime = typeof c.time === 'object' && c.time !== null
+        ? Math.floor(new Date(c.time.year, c.time.month - 1, c.time.day).getTime() / 1000)
+        : Number(c.time);
+      if (cTime === tVal) return c;
+      if (cTime < tVal) low = mid + 1;
+      else high = mid - 1;
+    }
+    let best = data[Math.min(Math.max(0, low), data.length - 1)];
+    let minDiff = Infinity;
+    for (let i = Math.max(0, low - 2); i <= Math.min(data.length - 1, low + 2); i++) {
+      const c = data[i];
+      const cTime = typeof c.time === 'object' && c.time !== null
+        ? Math.floor(new Date(c.time.year, c.time.month - 1, c.time.day).getTime() / 1000)
+        : Number(c.time);
+      const diff = Math.abs(cTime - tVal);
+      if (diff < minDiff) {
+        minDiff = diff;
+        best = c;
+      }
+    }
+    return best;
+  },
+
+  // البحث عن أقرب نقطة شمعة مع المغناطيس Snap to OHLC
+  getSnappedPoint(x, y) {
+    if (!this.candleSeries || !this.mainChart || !this.candlesData || !this.candlesData.length) {
+      return { x, y, price: 0, time: null, logical: 0 };
+    }
+
+    const timeScale = this.mainChart.timeScale();
+    const candlePrice = this.candleSeries.coordinateToPrice(y) || 0;
+    const candleTime = timeScale.coordinateToTime(x);
+    const logical = timeScale.coordinateToLogical(x);
+
+    if (!this.isMagnetActive) {
+      return { x, y, price: candlePrice, time: candleTime, logical: logical != null ? logical : 0 };
+    }
+
+    // المغناطيس نشط: إيجاد أقرب شمعة ومحاذاة السعر لأقرب مستوى من (Open, High, Low, Close)
+    let bestCandle = null;
+    let candleLogical = logical != null ? Math.round(logical) : 0;
+    if (this.candlesData[candleLogical]) {
+      bestCandle = this.candlesData[candleLogical];
+    } else {
+      bestCandle = this.findNearestCandle(candleTime, x);
+    }
+
+    if (!bestCandle) {
+      return { x, y, price: candlePrice, time: candleTime, logical: logical != null ? logical : 0 };
+    }
+
+    let snappedX = timeScale.timeToCoordinate(bestCandle.time);
+    if (snappedX == null && candleLogical != null) snappedX = timeScale.logicalToCoordinate(candleLogical);
+    if (snappedX == null) snappedX = x;
+
+    const ohlc = [bestCandle.open, bestCandle.high, bestCandle.low, bestCandle.close];
+    let bestPrice = candlePrice;
+    let minPriceDist = Infinity;
+
+    ohlc.forEach(p => {
+      const cy = this.candleSeries.priceToCoordinate(p);
+      if (cy != null) {
+        const dist = Math.abs(cy - y);
+        if (dist < minPriceDist) {
+          minPriceDist = dist;
+          bestPrice = p;
+        }
+      }
+    });
+
+    const snappedY = this.candleSeries.priceToCoordinate(bestPrice) || y;
+    return {
+      x: snappedX,
+      y: snappedY,
+      price: bestPrice,
+      time: bestCandle.time,
+      logical: candleLogical != null ? candleLogical : logical
+    };
+  },
+
+  // تحويل إحداثيات الرسم ديناميكياً من الوقت والسعر لضمان تحرك الرسم والتصاقه بالشارت عند التحريك والزووم
+  getDrawingCoordinates(d) {
+    if (!d || !d.p1 || !d.p2) return null;
+    let x1 = null, y1 = null, x2 = null, y2 = null;
+
+    if (this.mainChart && this.candleSeries) {
+      const timeScale = this.mainChart.timeScale();
+      // محاولة التحويل من التوقيت أولاً ثم من المعرف المنطقي للشمعة logical
+      if (d.p1.time != null) x1 = timeScale.timeToCoordinate(d.p1.time);
+      if (x1 == null && d.p1.logical != null) x1 = timeScale.logicalToCoordinate(d.p1.logical);
+
+      if (d.p1.price != null) y1 = this.candleSeries.priceToCoordinate(d.p1.price);
+
+      if (d.p2.time != null) x2 = timeScale.timeToCoordinate(d.p2.time);
+      if (x2 == null && d.p2.logical != null) x2 = timeScale.logicalToCoordinate(d.p2.logical);
+
+      if (d.p2.price != null) y2 = this.candleSeries.priceToCoordinate(d.p2.price);
+    }
+
+    if (x1 == null) x1 = d.p1.x;
+    if (y1 == null) y1 = d.p1.y;
+    if (x2 == null) x2 = d.p2.x;
+    if (y2 == null) y2 = d.p2.y;
+
+    if (x1 == null || y1 == null || x2 == null || y2 == null) return null;
+    return { x1, y1, x2, y2 };
+  },
+
+  // فحص ما إذا كان المؤشر فوق أحد مقابض التوجيه (●━━━━●) أو جسم الرسم بدقة وحساسية عالية
+  hitTestHandles(x, y, d) {
+    if (!d || !d.p1 || !d.p2) return null;
+    const coords = this.getDrawingCoordinates(d);
+    if (!coords) return null;
+
+    // مقبض النقطة الأولى p1
+    if (Math.hypot(x - coords.x1, y - coords.y1) <= 18) return 'p1';
+    // مقبض النقطة الثانية p2
+    if (Math.hypot(x - coords.x2, y - coords.y2) <= 18) return 'p2';
+
+    // فحص جسم الرسم
+    if (d.tool === 'trendline' || d.tool === 'ray' || d.tool === 'channel') {
+      let dist = this.distToSegment({ x, y }, { x: coords.x1, y: coords.y1 }, { x: coords.x2, y: coords.y2 });
+      if (d.tool === 'ray' || d.extendRight) {
+        const dxLine = coords.x2 - coords.x1;
+        const dyLine = coords.y2 - coords.y1;
+        const dot = (x - coords.x1) * dxLine + (y - coords.y1) * dyLine;
+        if (dot > 0) {
+          const lineLen = Math.hypot(dxLine, dyLine);
+          const perpDist = Math.abs((coords.y2 - coords.y1) * x - (coords.x2 - coords.x1) * y + coords.x2 * coords.y1 - coords.y2 * coords.x1) / (lineLen || 1);
+          dist = Math.min(dist, perpDist);
+        }
+      }
+      if (d.extendLeft) {
+        const lineLen = Math.hypot(coords.x2 - coords.x1, coords.y2 - coords.y1);
+        const perpDist = Math.abs((coords.y2 - coords.y1) * x - (coords.x2 - coords.x1) * y + coords.x2 * coords.y1 - coords.y2 * coords.x1) / (lineLen || 1);
+        dist = Math.min(dist, perpDist);
+      }
+      if (dist <= 18) return 'body';
+    } else if (d.tool === 'hline') {
+      if (Math.abs(y - coords.y1) <= 15) return 'body';
+    } else if (d.tool === 'vline') {
+      if (Math.abs(x - coords.x1) <= 15) return 'body';
+    } else {
+      const minX = Math.min(coords.x1, coords.x2) - 12;
+      const maxX = Math.max(coords.x1, coords.x2) + 12;
+      const minY = Math.min(coords.y1, coords.y2) - 12;
+      const maxY = Math.max(coords.y1, coords.y2) + 12;
+      if (x >= minX && x <= maxX && y >= minY && y <= maxY) return 'body';
+    }
+    return null;
+  },
+
+  setupDrawingEvents(canvas) {
+    if (!canvas || canvas._hasDrawingEvents) return;
+    canvas._hasDrawingEvents = true;
+    let clickCount = 0;
+    let clickStartTime = 0;
+
+    const getCanvasPos = (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      return {
+        x: clientX - rect.left,
+        y: clientY - rect.top
+      };
+    };
+
+    const finalizeDrawing = (pos) => {
+      if (!this.tempDrawing) return;
+      const p1 = this.tempDrawing.p1;
+      const p2 = this.getSnappedPoint(pos.x, pos.y);
+      const dx = Math.abs(p2.x - p1.x);
+      const dy = Math.abs(p2.y - p1.y);
+
+      if (dx > 3 || dy > 3 || this.tempDrawing.tool === 'hline' || this.tempDrawing.tool === 'vline') {
+        const tool = this.tempDrawing.tool;
+        const isExt = tool === 'fib_ext';
+        const isFib = tool === 'fibonacci' || isExt;
+        const newDrawing = {
+          id: Date.now(),
+          tool: tool,
+          p1: { time: p1.time, price: p1.price, logical: p1.logical, x: p1.x, y: p1.y },
+          p2: { time: p2.time, price: p2.price, logical: p2.logical, x: p2.x, y: p2.y },
+          color: this.tempDrawing.color || '#2962ff',
+          opacity: 100,
+          lineWidth: 2,
+          lineStyle: 'solid',
+          isLocked: false
+        };
+        if (isFib) {
+          newDrawing.fibLevels = isExt ? [
+            { lvl: 0.0, label: '0.0', color: '#94a3b8', enabled: true },
+            { lvl: 0.236, label: '0.236', color: '#38bdf8', enabled: true },
+            { lvl: 0.382, label: '0.382', color: '#10b981', enabled: true },
+            { lvl: 0.5, label: '0.5', color: '#f59e0b', enabled: true },
+            { lvl: 0.618, label: '0.618', color: '#ec4899', enabled: true },
+            { lvl: 0.786, label: '0.786', color: '#8b5cf6', enabled: true },
+            { lvl: 1.0, label: '1.0', color: '#ef4444', enabled: true },
+            { lvl: 1.272, label: '1.272', color: '#a855f7', enabled: true },
+            { lvl: 1.414, label: '1.414', color: '#06b6d4', enabled: true },
+            { lvl: 1.618, label: '1.618', color: '#22c55e', enabled: true },
+            { lvl: 2.0, label: '2.0', color: '#eab308', enabled: true },
+            { lvl: 2.618, label: '2.618', color: '#f97316', enabled: true }
+          ] : [
+            { lvl: 0.0, label: '0.0', color: '#94a3b8', enabled: true },
+            { lvl: 0.236, label: '0.236', color: '#38bdf8', enabled: true },
+            { lvl: 0.382, label: '0.382', color: '#10b981', enabled: true },
+            { lvl: 0.5, label: '0.5', color: '#f59e0b', enabled: true },
+            { lvl: 0.618, label: '0.618', color: '#ec4899', enabled: true },
+            { lvl: 0.786, label: '0.786', color: '#8b5cf6', enabled: true },
+            { lvl: 1.0, label: '1.0', color: '#ef4444', enabled: true },
+            { lvl: 1.618, label: '1.618', color: '#22c55e', enabled: true }
+          ];
+        }
+        this.saveStateForUndo();
+        this.drawings.push(newDrawing);
+        this.saveDrawings();
+        this.selectedDrawing = newDrawing;
+        canvas.style.pointerEvents = 'auto';
+        this.showContextBar(p2.x || p1.x, (p2.y || p1.y) - 45);
+      }
+
+      this.tempDrawing = null;
+      this.isDrawingAiming = false;
+      this.isDrawingMouseDown = false;
+      this.drawingDragDistance = 0;
+      clickCount = 0;
+      this.setTool(null);
+      this.redrawCanvas();
+    };
+
+    // معالجة الضغط بالماوس أو اللمس بنظام النقر المزدوج أو السحب والإفلات
+    canvas.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) {
+        // زر الفأرة الأيمن: إلغاء الرسم قيد التوجيه
+        if (this.isDrawingAiming) {
+          this.tempDrawing = null;
+          this.isDrawingAiming = false;
+          this.isDrawingMouseDown = false;
+          this.drawingDragDistance = 0;
+          this.setTool(null);
+          this.redrawCanvas();
+        }
+        return;
+      }
+      const pos = getCanvasPos(e);
+      clickStartTime = Date.now();
+
+      // 1. إذا كنا في وضع توجيه النقطة الثانية (Click 2: تثبيت النقطة الثانية وإنهاء الرسم)
+      if (this.isDrawingAiming && this.tempDrawing) {
+        finalizeDrawing(pos);
+        return;
+      }
+
+      // 2. إذا كان هناك رسم محدد وتم النقر على أحد المقابض p1 أو p2 أو جسم الخط
+      if (this.selectedDrawing && !this.activeTool) {
+        const handleHit = this.hitTestHandles(pos.x, pos.y, this.selectedDrawing);
+        if (handleHit) {
+          this.draggingHandle = handleHit;
+          this.isDraggingHandle = true;
+          this.dragStartPos = pos;
+          this.dragStartP1 = { ...this.selectedDrawing.p1 };
+          this.dragStartP2 = { ...this.selectedDrawing.p2 };
+          return;
+        }
+      }
+
+      // 3. إذا كانت هناك أداة رسم نشطة (Click 1: وضع النقطة الأولى وبدء توجيه النقطة الثانية بحرية تامة)
+      if (this.activeTool) {
+        const p1 = this.getSnappedPoint(pos.x, pos.y);
+        this.tempDrawing = {
+          tool: this.activeTool,
+          p1: p1,
+          p2: p1,
+          color: '#2962ff',
+          opacity: 100,
+          lineWidth: 2,
+          lineStyle: 'solid'
+        };
+        this.isDrawingAiming = true;
+        this.isDrawingMouseDown = true;
+        this.drawingDragDistance = 0;
+        clickCount = 1;
+        canvas.style.pointerEvents = 'auto';
+        this.redrawCanvas();
+        return;
+      }
+
+      // 4. فحص النقر على أي رسم هندسي لتحديده
+      const hit = this.hitTestDrawing(pos.x, pos.y);
+      if (hit) {
+        this.selectedDrawing = hit.drawing;
+        canvas.style.pointerEvents = 'auto';
+        this.redrawCanvas();
+        this.showContextBar(pos.x, pos.y - 45);
+      } else {
+        // النقر في الفراغ: إلغاء التحديد وإخفاء الأشرطة
+        this.selectedDrawing = null;
+        this.hideContextBar();
+        this.closeAlertBubble();
+        this.closeDeleteAlertBubble();
+        canvas.style.pointerEvents = 'none';
+        this.redrawCanvas();
+      }
+    });
+
+    // معالجة حركة الماوس الحرة وتحديث معاينة الرسم والمقابض
+    window.addEventListener('mousemove', (e) => {
+      const pos = getCanvasPos(e);
+
+      if (this.isDrawingMouseDown) {
+        this.drawingDragDistance = (this.drawingDragDistance || 0) + Math.hypot(e.movementX || 0, e.movementY || 0);
+      }
+
+      // الحالة الأولى: تحريك وتوجيه النقطة الثانية بحرية تامة مع الماوس بدون الحاجة للضغط المستمر
+      if (this.isDrawingAiming && this.tempDrawing) {
+        const cur = this.getSnappedPoint(pos.x, pos.y);
+        this.tempDrawing.p2 = cur;
+        this.redrawCanvas();
+        return;
+      }
+
+      // الحالة الثانية: تعديل نقاط توجيه الرسم بسحب المقبض (p1 أو p2) أو تحريك الرسم بالكامل
+      if (this.isDraggingHandle && this.selectedDrawing) {
+        const cur = this.getSnappedPoint(pos.x, pos.y);
+        if (this.draggingHandle === 'p1') {
+          this.selectedDrawing.p1 = { time: cur.time, price: cur.price, logical: cur.logical, x: cur.x, y: cur.y };
+        } else if (this.draggingHandle === 'p2') {
+          this.selectedDrawing.p2 = { time: cur.time, price: cur.price, logical: cur.logical, x: cur.x, y: cur.y };
+        } else if (this.draggingHandle === 'body') {
+          const dx = pos.x - this.dragStartPos.x;
+          const dy = pos.y - this.dragStartPos.y;
+          const snap1 = this.getSnappedPoint(this.dragStartP1.x + dx, this.dragStartP1.y + dy);
+          const snap2 = this.getSnappedPoint(this.dragStartP2.x + dx, this.dragStartP2.y + dy);
+          this.selectedDrawing.p1 = snap1;
+          this.selectedDrawing.p2 = snap2;
+        }
+        this.redrawCanvas();
+        return;
+      }
+
+      // الحالة الثالثة: تحديث مؤشر الماوس عند التمرير فوق المقابض بعد الرسم
+      if (this.selectedDrawing && !this.activeTool) {
+        const handleHit = this.hitTestHandles(pos.x, pos.y, this.selectedDrawing);
+        if (handleHit === 'p1' || handleHit === 'p2') {
+          canvas.style.cursor = 'crosshair';
+        } else if (handleHit === 'body') {
+          canvas.style.cursor = 'grab';
+        } else {
+          canvas.style.cursor = 'default';
+        }
+      }
+    });
+
+    window.addEventListener('mouseup', (e) => {
+      // إنهاء الرسم عند سحب الماوس والإفلات (Drag & Drop Mode)
+      if (this.isDrawingAiming && this.tempDrawing && this.isDrawingMouseDown && (this.drawingDragDistance || 0) > 15) {
+        this.isDrawingMouseDown = false;
+        this.drawingDragDistance = 0;
+        finalizeDrawing(getCanvasPos(e));
+        return;
+      }
+      this.isDrawingMouseDown = false;
+      this.drawingDragDistance = 0;
+
+      // إنهاء تعديل المقبض وحفظ التعديلات في التاريخ للتراجع
+      if (this.isDraggingHandle && this.selectedDrawing) {
+        this.isDraggingHandle = false;
+        this.draggingHandle = null;
+        this.saveStateForUndo();
+        this.saveDrawings();
+        const coords = this.getDrawingCoordinates(this.selectedDrawing);
+        if (coords) {
+          this.showContextBar(coords.x2, coords.y2 - 45);
+        }
+      }
+    });
+
+    // إلغاء الرسم أو التحديد عند الضغط على مفتاح Escape
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (this.isDrawingAiming) {
+          this.tempDrawing = null;
+          this.isDrawingAiming = false;
+          this.setTool(null);
+          this.redrawCanvas();
+        } else if (this.selectedDrawing) {
+          this.selectedDrawing = null;
+          this.hideContextBar();
+          canvas.style.pointerEvents = 'none';
+          this.redrawCanvas();
+        }
+      }
+    });
+
+    // أحداث اللمس للموبايل Touch Events
+    canvas.addEventListener('touchstart', (e) => {
+      const pos = getCanvasPos(e);
+      if (this.isDrawingAiming && this.tempDrawing) {
+        finalizeDrawing(pos);
+        return;
+      }
+      if (this.selectedDrawing && !this.activeTool) {
+        const handleHit = this.hitTestHandles(pos.x, pos.y, this.selectedDrawing);
+        if (handleHit) {
+          this.draggingHandle = handleHit;
+          this.isDraggingHandle = true;
+          this.dragStartPos = pos;
+          this.dragStartP1 = { ...this.selectedDrawing.p1 };
+          this.dragStartP2 = { ...this.selectedDrawing.p2 };
+          return;
+        }
+      }
+      if (this.activeTool) {
+        const p1 = this.getSnappedPoint(pos.x, pos.y);
+        this.tempDrawing = {
+          tool: this.activeTool,
+          p1: p1,
+          p2: p1,
+          color: '#38bdf8',
+          opacity: 100,
+          lineWidth: 2,
+          lineStyle: 'solid'
+        };
+        this.isDrawingAiming = true;
+        this.redrawCanvas();
+      }
+    }, { passive: false });
+
+    window.addEventListener('touchmove', (e) => {
+      const pos = getCanvasPos(e);
+      if (this.isDrawingAiming && this.tempDrawing) {
+        const cur = this.getSnappedPoint(pos.x, pos.y);
+        this.tempDrawing.p2 = cur;
+        this.redrawCanvas();
+      } else if (this.isDraggingHandle && this.selectedDrawing) {
+        const cur = this.getSnappedPoint(pos.x, pos.y);
+        if (this.draggingHandle === 'p1') {
+          this.selectedDrawing.p1 = { time: cur.time, price: cur.price, x: cur.x, y: cur.y };
+        } else if (this.draggingHandle === 'p2') {
+          this.selectedDrawing.p2 = { time: cur.time, price: cur.price, x: cur.x, y: cur.y };
+        }
+        this.redrawCanvas();
+      }
+    }, { passive: true });
+
+    window.addEventListener('touchend', (e) => {
+      if (this.isDraggingHandle && this.selectedDrawing) {
+        this.isDraggingHandle = false;
+        this.draggingHandle = null;
+        this.saveStateForUndo();
+        this.saveDrawings();
+      }
+    });
+  },
+
+  // التحقق من النقر على الشارت: فحص التنبيهات، والرسومات، أو النقر في الفراغ
+  handleChartClick(x, y) {
+    // 1. فحص النقر على خط تنبيه نشط
+    const alertHit = this.hitTestAlert(y);
+    if (alertHit) {
+      this.showDeleteAlertBubble(alertHit, y);
+      return;
+    }
+
+    // 2. فحص النقر على رسم هندسي لتحديده
+    const drawHit = this.hitTestDrawing(x, y);
+    if (drawHit) {
+      this.selectedDrawing = drawHit.drawing;
+      const canvas = document.getElementById('chartDrawingCanvas');
+      if (canvas) canvas.style.pointerEvents = 'auto';
+      this.redrawCanvas();
+      this.showContextBar(x, y - 45);
+      return;
+    }
+
+    // 3. النقر في الفراغ: إلغاء تحديد الرسم وإخفاء الشريط العائم والفقاعات
+    this.selectedDrawing = null;
+    this.hideContextBar();
+    this.closeAlertBubble();
+    this.closeDeleteAlertBubble();
+    const canvas = document.getElementById('chartDrawingCanvas');
+    if (canvas && !this.activeTool) canvas.style.pointerEvents = 'none';
+    this.redrawCanvas();
+  },
+
+  // فحص النقر على خطوط التنبيهات
+  hitTestAlert(y) {
+    if (!this.alertLines || !this.alertLines.length || !this.candleSeries) return null;
+    for (const a of this.alertLines) {
+      const p = a.price != null ? a.price : a;
+      const cy = this.candleSeries.priceToCoordinate(p);
+      if (cy != null && Math.abs(y - cy) <= 10) {
+        return a;
+      }
+    }
+    return null;
+  },
+
+  // حساب أقصر مسافة بين نقطة وقطعة مستقيمة
+  distToSegment(p, v, w) {
+    const l2 = (v.x - w.x) * (v.x - w.x) + (v.y - w.y) * (v.y - w.y);
+    if (l2 === 0) return Math.hypot(p.x - v.x, p.y - v.y);
+    let t = ((p.x - v.x) * (w.x - v.x) + (p.y - v.y) * (w.y - v.y)) / l2;
+    t = Math.max(0, Math.min(1, t));
+    return Math.hypot(p.x - (v.x + t * (w.x - v.x)), p.y - (v.y + t * (w.y - v.y)));
+  },
+
+  // فحص النقر على الرسومات الهندسية على الكانفاس
+  hitTestDrawing(x, y) {
+    if (!this.drawings || !this.drawings.length) return null;
+
+    for (let i = this.drawings.length - 1; i >= 0; i--) {
+      const d = this.drawings[i];
+      const coords = this.getDrawingCoordinates(d);
+      if (!coords) continue;
+
+      const { x1, y1, x2, y2 } = coords;
+
+      if (d.tool === 'trendline' || d.tool === 'ray' || d.tool === 'channel') {
+        const dist = this.distToSegment({ x, y }, { x: x1, y: y1 }, { x: x2, y: y2 });
+        if (dist <= 14) return { drawing: d, index: i };
+      } else if (d.tool === 'hline') {
+        if (Math.abs(y - y1) <= 12) return { drawing: d, index: i };
+      } else if (d.tool === 'vline') {
+        if (Math.abs(x - x1) <= 12) return { drawing: d, index: i };
+      } else if (d.tool === 'box' || d.tool === 'measure' || d.tool === 'circle') {
+        const minX = Math.min(x1, x2) - 8;
+        const maxX = Math.max(x1, x2) + 8;
+        const minY = Math.min(y1, y2) - 8;
+        const maxY = Math.max(y1, y2) + 8;
+        if (x >= minX && x <= maxX && y >= minY && y <= maxY) {
+          return { drawing: d, index: i };
+        }
+      } else if (d.tool === 'fibonacci' || d.tool === 'fib_ext') {
+        const minY = Math.min(y1, y2) - 10;
+        const maxY = Math.max(y1, y2) + 10;
+        const minX = Math.min(x1, x2) - 10;
+        const maxX = Math.max(x1, x2, minX + 80) + 10;
+        if (x >= minX && x <= maxX && y >= minY && y <= maxY) {
+          return { drawing: d, index: i };
+        }
+      }
+    }
+    return null;
+  },
+
+  // إعادة رسم الكانفاس بالكامل
+  redrawCanvas() {
+    const canvas = document.getElementById('chartDrawingCanvas');
+    if (!canvas || !this.mainChart || !this.candleSeries) return;
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    ctx.clearRect(0, 0, w, h);
+
+    // 1. رسم بروفايل الحجم والسيولة الأفقي (Volume Profile / POC)
+    if (this.isVolumeProfileActive) {
+      this.drawVolumeProfile(ctx, w, h);
+    }
+    this.drawVipOverlays(ctx, w, h);
+
+    // 2. رسم الرسومات المحفوظة
+    this.drawings.forEach(d => {
+      this.renderSingleDrawing(ctx, d, false, d === this.selectedDrawing);
+    });
+
+    // 3. رسم العنصر الجاري سحبه
+    if (this.tempDrawing) {
+      this.renderSingleDrawing(ctx, this.tempDrawing, true, false);
+    }
+  },
+
+  // تحويل كود اللون السداسي ونسبة الشفافية إلى صيغة RGBA
+  hexToRgba(hex, alphaPercent = 100) {
+    if (!hex) return 'rgba(56, 189, 248, 1)';
+    if (hex.startsWith('rgba')) return hex;
+    let clean = hex.replace('#', '');
+    if (clean.length === 3) {
+      clean = clean.split('').map(c => c + c).join('');
+    }
+    const num = parseInt(clean, 16);
+    const r = (num >> 16) & 255;
+    const g = (num >> 8) & 255;
+    const b = num & 255;
+    const a = Math.max(0, Math.min(1, alphaPercent / 100));
+    return `rgba(${r}, ${g}, ${b}, ${a})`;
+  },
+
+  renderSingleDrawing(ctx, d, isTemp = false, isSelected = false) {
+    if (!d || !d.p1 || !d.p2) return;
+
+    const coords = this.getDrawingCoordinates(d);
+    if (!coords) return;
+
+    const { x1, y1, x2, y2 } = coords;
+
+    const canvasW = ctx.canvas.width / (window.devicePixelRatio || 1);
+    const canvasH = ctx.canvas.height / (window.devicePixelRatio || 1);
+
+    const baseColor = d.color || '#38bdf8';
+    const opacity = d.opacity != null ? d.opacity : 100;
+    const strokeColor = this.hexToRgba(baseColor, opacity);
+    const fillColor = this.hexToRgba(baseColor, Math.min(opacity, 18));
+    const lineWidth = d.lineWidth || 2;
+
+    ctx.save();
+    ctx.strokeStyle = strokeColor;
+    ctx.fillStyle = strokeColor;
+    ctx.lineWidth = lineWidth;
+
+    // تطبيق نمط الخط
+    if (d.lineStyle === 'dashed') ctx.setLineDash([6, 6]);
+    else if (d.lineStyle === 'dotted') ctx.setLineDash([2, 4]);
+    else ctx.setLineDash([]);
+
+    if (d.tool === 'trendline' || d.tool === 'ray') {
+      let renderX2 = x2;
+      let renderY2 = y2;
+      if (d.tool === 'ray' || d.extendRight) {
+        const slope = (y2 - y1) / (x2 - x1 || 0.001);
+        renderX2 = canvasW;
+        renderY2 = y1 + slope * (canvasW - x1);
+      }
+      let renderX1 = x1;
+      let renderY1 = y1;
+      if (d.extendLeft) {
+        const slope = (y2 - y1) / (x2 - x1 || 0.001);
+        renderX1 = 0;
+        renderY1 = y1 - slope * x1;
+      }
+
+      ctx.beginPath();
+      ctx.moveTo(renderX1, renderY1);
+      ctx.lineTo(renderX2, renderY2);
+      ctx.stroke();
+
+      if (d.text) {
+        const fSize = d.fontSize || 12;
+        ctx.font = `${d.textBold ? 'bold ' : ''}${fSize}px Inter, sans-serif`;
+        ctx.fillStyle = strokeColor;
+        ctx.fillText(d.text, Math.min(x1, x2) + 10, Math.min(y1, y2) - 6);
+      }
+
+    } else if (d.tool === 'hline') {
+      ctx.beginPath();
+      ctx.moveTo(0, y1);
+      ctx.lineTo(canvasW, y1);
+      ctx.stroke();
+
+      const priceVal = d.p1.price || (this.candleSeries ? this.candleSeries.coordinateToPrice(y1) : 0) || 0;
+      ctx.font = 'bold 10px Inter, sans-serif';
+      ctx.fillText(`خط أفقي: ${priceVal.toFixed(2)}`, 10, y1 - 4);
+
+    } else if (d.tool === 'vline') {
+      ctx.beginPath();
+      ctx.moveTo(x1, 0);
+      ctx.lineTo(x1, canvasH);
+      ctx.stroke();
+
+    } else if (d.tool === 'channel') {
+      const channelOffset = 30;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(x1, y1 + channelOffset);
+      ctx.lineTo(x2, y2 + channelOffset);
+      ctx.stroke();
+
+      ctx.fillStyle = fillColor;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.lineTo(x2, y2 + channelOffset);
+      ctx.lineTo(x1, y1 + channelOffset);
+      ctx.closePath();
+      ctx.fill();
+
+    } else if (d.tool === 'box') {
+      const minX = Math.min(x1, x2);
+      const minY = Math.min(y1, y2);
+      const bw = Math.abs(x2 - x1);
+      const bh = Math.abs(y2 - y1);
+
+      ctx.fillStyle = fillColor;
+      ctx.fillRect(minX, minY, bw, bh);
+      ctx.strokeRect(minX, minY, bw, bh);
+
+      if (d.text) {
+        const fSize = d.fontSize || 12;
+        ctx.font = `${d.textBold ? 'bold ' : ''}${fSize}px Inter, sans-serif`;
+        ctx.fillStyle = strokeColor;
+        ctx.fillText(d.text, minX + 8, minY + 16);
+      }
+
+    } else if (d.tool === 'circle') {
+      const minX = Math.min(x1, x2);
+      const minY = Math.min(y1, y2);
+      const rx = Math.abs(x2 - x1) / 2;
+      const ry = Math.abs(y2 - y1) / 2;
+      const cx = minX + rx;
+      const cy = minY + ry;
+
+      ctx.fillStyle = fillColor;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, Math.max(rx, 2), Math.max(ry, 2), 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+    } else if (d.tool === 'fibonacci' || d.tool === 'fib_ext') {
+      const isExt = d.tool === 'fib_ext';
+      const defaultRetracement = [
+        { lvl: 0.0, label: '0.0', color: '#94a3b8', enabled: true },
+        { lvl: 0.236, label: '0.236', color: '#38bdf8', enabled: true },
+        { lvl: 0.382, label: '0.382', color: '#10b981', enabled: true },
+        { lvl: 0.5, label: '0.5', color: '#f59e0b', enabled: true },
+        { lvl: 0.618, label: '0.618', color: '#ec4899', enabled: true },
+        { lvl: 0.786, label: '0.786', color: '#8b5cf6', enabled: true },
+        { lvl: 1.0, label: '1.0', color: '#ef4444', enabled: true },
+        { lvl: 1.618, label: '1.618', color: '#22c55e', enabled: true }
+      ];
+      const defaultExtension = [
+        { lvl: 0.0, label: '0.0', color: '#94a3b8', enabled: true },
+        { lvl: 0.236, label: '0.236', color: '#38bdf8', enabled: true },
+        { lvl: 0.382, label: '0.382', color: '#10b981', enabled: true },
+        { lvl: 0.5, label: '0.5', color: '#f59e0b', enabled: true },
+        { lvl: 0.618, label: '0.618', color: '#ec4899', enabled: true },
+        { lvl: 0.786, label: '0.786', color: '#8b5cf6', enabled: true },
+        { lvl: 1.0, label: '1.0', color: '#ef4444', enabled: true },
+        { lvl: 1.272, label: '1.272', color: '#a855f7', enabled: true },
+        { lvl: 1.414, label: '1.414', color: '#06b6d4', enabled: true },
+        { lvl: 1.618, label: '1.618', color: '#22c55e', enabled: true },
+        { lvl: 2.0, label: '2.0', color: '#eab308', enabled: true },
+        { lvl: 2.618, label: '2.618', color: '#f97316', enabled: true }
+      ];
+
+      const levels = (d.fibLevels && d.fibLevels.length) ? d.fibLevels : (isExt ? defaultExtension : defaultRetracement);
+      if (!d.fibLevels) d.fibLevels = JSON.parse(JSON.stringify(levels));
+
+      // حساب الأسعار الحقيقية من نقاط البداية والنهاية
+      let p1Price = d.p1 && d.p1.price != null ? Number(d.p1.price) : (this.candleSeries ? this.candleSeries.coordinateToPrice(y1) : 0);
+      let p2Price = d.p2 && d.p2.price != null ? Number(d.p2.price) : (this.candleSeries ? this.candleSeries.coordinateToPrice(y2) : 0);
+
+      const hasValidPrices = (p1Price > 0 && p2Price > 0 && p1Price !== p2Price);
+
+      const leftX = Math.min(x1, x2);
+      const rightX = (d.fibExtendLines || d.extendRight) ? canvasW : Math.max(x1, x2, leftX + 80);
+
+      // حساب إحداثيات Y لكل مستوى بالاعتماد المباشر على السعر priceToCoordinate
+      const computedLevels = levels.map(item => {
+        let lvlPrice = 0;
+        let curY = 0;
+        if (hasValidPrices && this.candleSeries) {
+          if (isExt) {
+            lvlPrice = p1Price + (p2Price - p1Price) * item.lvl;
+          } else {
+            // تصحيح فيبوناتشي: المستوى 0% عند نقطة النهاية p2 والمستوى 100% عند نقطة البداية p1
+            lvlPrice = p2Price - (p2Price - p1Price) * item.lvl;
+          }
+          curY = this.candleSeries.priceToCoordinate(lvlPrice);
+          if (curY == null) {
+            curY = isExt ? (y1 + (y2 - y1) * item.lvl) : (y2 - (y2 - y1) * item.lvl);
+          }
+        } else {
+          curY = isExt ? (y1 + (y2 - y1) * item.lvl) : (y2 - (y2 - y1) * item.lvl);
+          lvlPrice = this.candleSeries ? (this.candleSeries.coordinateToPrice(curY) || 0) : 0;
+        }
+        return { ...item, curY, lvlPrice };
+      });
+
+      // رسم أشرطة الخلفية الملونة إذا كانت مفعلة (Background Fill Bands)
+      if (d.fibFillBg !== false && computedLevels.length >= 2) {
+        for (let j = 0; j < computedLevels.length - 1; j++) {
+          const l1 = computedLevels[j];
+          const l2 = computedLevels[j + 1];
+          if (l1.enabled !== false && l2.enabled !== false) {
+            ctx.fillStyle = this.hexToRgba(l2.color, 12);
+            ctx.fillRect(leftX, Math.min(l1.curY, l2.curY), rightX - leftX, Math.abs(l2.curY - l1.curY));
+          }
+        }
+      }
+
+      // رسم خطوط المستويات والتسميات الدقيقة
+      computedLevels.forEach(item => {
+        if (item.enabled === false) return;
+        ctx.strokeStyle = item.color;
+        ctx.beginPath();
+        ctx.moveTo(leftX, item.curY);
+        ctx.lineTo(rightX, item.curY);
+        ctx.stroke();
+
+        ctx.font = 'bold 10px Inter, sans-serif';
+        ctx.fillStyle = item.color;
+        const priceStr = item.lvlPrice > 0 ? ` (${item.lvlPrice.toFixed(2)})` : '';
+        ctx.fillText(`Fib ${(item.lvl * 100).toFixed(1)}%${priceStr}`, leftX + 6, item.curY - 4);
+      });
+
+    } else if (d.tool === 'measure') {
+      const minX = Math.min(x1, x2);
+      const minY = Math.min(y1, y2);
+      const bw = Math.abs(x2 - x1);
+      const bh = Math.abs(y2 - y1);
+
+      ctx.fillStyle = 'rgba(16, 185, 129, 0.12)';
+      ctx.fillRect(minX, minY, bw, bh);
+      ctx.strokeStyle = '#10b981';
+      ctx.strokeRect(minX, minY, bw, bh);
+
+      const p1Val = d.p1.price || this.candleSeries.coordinateToPrice(y1) || 0;
+      const p2Val = d.p2.price || this.candleSeries.coordinateToPrice(y2) || 0;
+      const diff = p2Val - p1Val;
+      const diffPct = p1Val > 0 ? (diff / p1Val) * 100 : 0;
+
+      ctx.font = 'bold 11px Inter, sans-serif';
+      ctx.fillStyle = diff >= 0 ? '#10b981' : '#ef4444';
+      ctx.fillText(`${diff >= 0 ? '+' : ''}${diff.toFixed(2)} (${diffPct.toFixed(2)}%)`, minX + 6, minY + 16);
+    }
+
+    // رسم مقابض التحكم الدائرية الزرقاء عند اختيار الرسم (Selection Grab Handles ●━━━━●)
+    if (isSelected && !isTemp) {
+      ctx.setLineDash([]);
+      [ { x: x1, y: y1 }, { x: x2, y: y2 } ].forEach(pt => {
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 5, 0, Math.PI * 2);
+        ctx.fillStyle = '#060a12';
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = '#38bdf8';
+        ctx.stroke();
+      });
+    }
+
+    ctx.restore();
+  },
+
+  // ========================================================
+  // الشريط العائم القابل للتحريك لتعديل الرسومات (Floating Context Bar)
+  // ========================================================
+  showContextBar(x, y) {
+    const bar = document.getElementById('chartDrawingContextBar');
+    if (!bar || !this.selectedDrawing) return;
+
+    this.initContextBar();
+    bar.classList.remove('hidden');
+
+    const d = this.selectedDrawing;
+    const colorLine = document.getElementById('ctxColorLine');
+    if (colorLine) colorLine.style.background = d.color || '#38bdf8';
+
+    const thickLabel = document.getElementById('ctxThicknessLabel');
+    if (thickLabel) thickLabel.innerText = `${d.lineWidth || 2}px`;
+
+    const lockIcon = document.getElementById('ctxLockIcon');
+    if (lockIcon) lockIcon.innerText = d.isLocked ? '🔒' : '🔓';
+
+    // تموضع الشريط العائم فوق الرسم دون الخروج من الحاوية
+    const wrapper = document.getElementById('customChartWrapper');
+    const wrapW = wrapper ? wrapper.clientWidth : window.innerWidth;
+    const clampX = Math.max(10, Math.min(x - 120, wrapW - 320));
+    const clampY = Math.max(40, y);
+
+    bar.style.left = `${clampX}px`;
+    bar.style.top = `${clampY}px`;
+  },
+
+  hideContextBar() {
+    const bar = document.getElementById('chartDrawingContextBar');
+    if (bar) bar.classList.add('hidden');
+    this.closeColorPicker();
+  },
+
+  initContextBar() {
+    const bar = document.getElementById('chartDrawingContextBar');
+    const handle = document.getElementById('ctxDragHandle');
+    if (!bar || !handle || bar._isDragInit) return;
+    bar._isDragInit = true;
+
+    let isDragging = false;
+    let startX = 0;
+    let startY = 0;
+    let origLeft = 0;
+    let origTop = 0;
+
+    const onMouseDown = (e) => {
+      isDragging = true;
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      startX = clientX;
+      startY = clientY;
+      origLeft = parseInt(bar.style.left, 10) || 100;
+      origTop = parseInt(bar.style.top, 10) || 50;
+      e.preventDefault();
+    };
+
+    const onMouseMove = (e) => {
+      if (!isDragging) return;
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      const dx = clientX - startX;
+      const dy = clientY - startY;
+      bar.style.left = `${origLeft + dx}px`;
+      bar.style.top = `${origTop + dy}px`;
+    };
+
+    const onMouseUp = () => { isDragging = false; };
+
+    handle.addEventListener('mousedown', onMouseDown);
+    handle.addEventListener('touchstart', onMouseDown, { passive: false });
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('touchmove', onMouseMove, { passive: true });
+    window.addEventListener('mouseup', onMouseUp);
+    window.addEventListener('touchend', onMouseUp);
+  },
+
+  cycleQuickColor() {
+    if (!this.selectedDrawing) return;
+    const colors = ['#38bdf8', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#ffffff'];
+    const curIdx = colors.indexOf(this.selectedDrawing.color || '#38bdf8');
+    const nextColor = colors[(curIdx + 1) % colors.length];
+    this.saveStateForUndo();
+    this.selectedDrawing.color = nextColor;
+    const line = document.getElementById('ctxColorLine');
+    if (line) line.style.background = nextColor;
+    this.redrawCanvas();
+    this.saveDrawings();
+  },
+
+  cycleDrawingThickness() {
+    if (!this.selectedDrawing) return;
+    const thicks = [1, 2, 3, 4];
+    const cur = this.selectedDrawing.lineWidth || 2;
+    const next = thicks[(thicks.indexOf(cur) + 1) % thicks.length];
+    this.saveStateForUndo();
+    this.selectedDrawing.lineWidth = next;
+    const lbl = document.getElementById('ctxThicknessLabel');
+    if (lbl) lbl.innerText = `${next}px`;
+    this.redrawCanvas();
+    this.saveDrawings();
+  },
+
+  cycleDrawingPattern() {
+    if (!this.selectedDrawing) return;
+    const patterns = ['solid', 'dashed', 'dotted'];
+    const cur = this.selectedDrawing.lineStyle || 'solid';
+    const next = patterns[(patterns.indexOf(cur) + 1) % patterns.length];
+    this.saveStateForUndo();
+    this.selectedDrawing.lineStyle = next;
+    const prev = document.getElementById('ctxPatternPreview');
+    if (prev) {
+      prev.innerText = next === 'dashed' ? '‒ ‒' : (next === 'dotted' ? '••••' : '━━');
+    }
+    this.redrawCanvas();
+    this.saveDrawings();
+  },
+
+  promptDrawingText() {
+    if (!this.selectedDrawing) return;
+    const cur = this.selectedDrawing.text || '';
+    const txt = prompt('أدخل نصاً لعرضه على الرسم:', cur);
+    if (txt !== null) {
+      this.saveStateForUndo();
+      this.selectedDrawing.text = txt.trim();
+      this.redrawCanvas();
+      this.saveDrawings();
+    }
+  },
+
+  toggleDrawingLock() {
+    if (!this.selectedDrawing) return;
+    this.selectedDrawing.isLocked = !this.selectedDrawing.isLocked;
+    const icon = document.getElementById('ctxLockIcon');
+    if (icon) icon.innerText = this.selectedDrawing.isLocked ? '🔒' : '🔓';
+    this.saveDrawings();
+  },
+
+  deleteSelectedDrawing() {
+    if (!this.selectedDrawing) return;
+    this.saveStateForUndo();
+    this.drawings = this.drawings.filter(d => d !== this.selectedDrawing);
+    this.selectedDrawing = null;
+    this.hideContextBar();
+    this.redrawCanvas();
+    this.saveDrawings();
+  },
+
+  cloneSelectedDrawing() {
+    if (!this.selectedDrawing) return;
+    const d = this.selectedDrawing;
+    this.saveStateForUndo();
+    const cloned = JSON.parse(JSON.stringify(d));
+    cloned.id = Date.now();
+    if (cloned.p1 && cloned.p1.price) cloned.p1.price *= 1.01;
+    if (cloned.p2 && cloned.p2.price) cloned.p2.price *= 1.01;
+    this.drawings.push(cloned);
+    this.selectedDrawing = cloned;
+    this.redrawCanvas();
+    this.saveDrawings();
+  },
+
+  saveStateForUndo() {
+    this.drawingHistory.push(JSON.stringify(this.drawings));
+    if (this.drawingHistory.length > 30) this.drawingHistory.shift();
+    this.drawingRedoHistory = [];
+  },
+
+  undoDrawing() {
+    if (!this.drawingHistory.length) return;
+    this.drawingRedoHistory.push(JSON.stringify(this.drawings));
+    const prev = this.drawingHistory.pop();
+    this.drawings = JSON.parse(prev);
+    this.selectedDrawing = null;
+    this.hideContextBar();
+    this.redrawCanvas();
+    this.saveDrawings();
+  },
+
+  redoDrawing() {
+    if (!this.drawingRedoHistory.length) return;
+    this.drawingHistory.push(JSON.stringify(this.drawings));
+    const next = this.drawingRedoHistory.pop();
+    this.drawings = JSON.parse(next);
+    this.selectedDrawing = null;
+    this.hideContextBar();
+    this.redrawCanvas();
+    this.saveDrawings();
+  },
+
+  // ========================================================
+  // نافذة اختيار اللون والشفافية المنبثقة (TradingView 10x8 Palette with 0-100% Opacity)
+  // ========================================================
+  initColorPickerPopup() {
+    const TV_PALETTE = [
+      // Row 1: Grayscale (10 items)
+      '#000000', '#131722', '#1e222d', '#2a2e39', '#363a45', '#50535e', '#787b86', '#b2b5be', '#d1d4dc', '#ffffff',
+      // Row 2: Pure Vibrant Hues (10 items)
+      '#e91e63', '#9c27b0', '#673ab7', '#2962ff', '#00b0ff', '#00bfa5', '#00c853', '#ffd600', '#ff6d00', '#d50000',
+      // Row 3: Bright Tints
+      '#f06292', '#ba68c8', '#9575cd', '#448aff', '#40c4ff', '#1de9b6', '#69f0ae', '#ffff00', '#ff9e80', '#ff5252',
+      // Row 4: Pastel / Light Tints
+      '#f8bbd0', '#e1bee7', '#d1c4e9', '#82b1ff', '#80d8ff', '#a7ffeb', '#b9f6ca', '#ffff8d', '#ffd180', '#ff8a80',
+      // Row 5: Deep Shades
+      '#c2185b', '#7b1fa2', '#512da8', '#1d4ed8', '#0288d1', '#00897b', '#2e7d32', '#f57f17', '#e65100', '#b71c1c',
+      // Row 6: Dark Tones
+      '#880e4f', '#4a148c', '#311b92', '#1e3a8a', '#01579b', '#004d40', '#1b5e20', '#e65100', '#bf360c', '#7f1d1d',
+      // Row 7: Muted / Earthy
+      '#fce4ec', '#f3e5f5', '#ede7f6', '#dbeafe', '#e0f2fe', '#e0f2f1', '#e8f5e9', '#fffde7', '#fff3e0', '#fee2e2',
+      // Row 8: Soft Low-contrast
+      '#4c1d95', '#581c87', '#3b0764', '#172554', '#082f49', '#042f2e', '#052e16', '#713f12', '#7c2d12', '#450a0a'
+    ];
+
+    ['tvCpSwatchesGrid', 'tvModalSwatchesGrid'].forEach(id => {
+      const grid = document.getElementById(id);
+      if (!grid || grid._isInit) return;
+      grid._isInit = true;
+      grid.innerHTML = TV_PALETTE.map(c => `
+        <div class="tv-cp-swatch" style="background:${c};" data-color="${c}" onclick="CustomChartEngine.selectColorSwatch('${c}')"></div>
+      `).join('');
+    });
+  },
+
+  toggleContextColorPicker(event) {
+    if (event) event.stopPropagation();
+    const popup = document.getElementById('tvColorPickerPopup');
+    if (!popup) return;
+
+    if (!popup.classList.contains('hidden')) {
+      this.closeColorPicker();
+      return;
+    }
+
+    this.initColorPickerPopup();
+    this.activeColorPickerTarget = 'drawing';
+    popup.classList.remove('hidden');
+
+    const curColor = (this.selectedDrawing && this.selectedDrawing.color) ? this.selectedDrawing.color : '#2962ff';
+    const curOpacity = (this.selectedDrawing && this.selectedDrawing.opacity != null) ? this.selectedDrawing.opacity : 100;
+
+    this.updateOpacityValue(curOpacity);
+
+    // تموضع النافذة المنبثقة
+    const btn = document.getElementById('ctxBtnColor');
+    if (btn) {
+      const rect = btn.getBoundingClientRect();
+      popup.style.left = `${Math.max(10, rect.left - 60)}px`;
+      popup.style.top = `${rect.bottom + 8}px`;
+    }
+  },
+
+  openColorPickerForModal(event) {
+    if (event) event.stopPropagation();
+    this.initColorPickerPopup();
+    const curColor = (this.selectedDrawing && this.selectedDrawing.color) ? this.selectedDrawing.color : '#2962ff';
+    const curOpacity = (this.selectedDrawing && this.selectedDrawing.opacity != null) ? this.selectedDrawing.opacity : 100;
+    this.updateOpacityValue(curOpacity);
+  },
+
+  closeColorPicker() {
+    const popup = document.getElementById('tvColorPickerPopup');
+    if (popup) popup.classList.add('hidden');
+    this.activeColorPickerTarget = null;
+  },
+
+  selectColorSwatch(hex) {
+    document.querySelectorAll('.tv-cp-swatch').forEach(s => {
+      s.classList.toggle('active', s.getAttribute('data-color') === hex);
+    });
+
+    ['tvCpOpacitySlider', 'tvModalOpacitySlider'].forEach(id => {
+      const slider = document.getElementById(id);
+      if (slider) {
+        slider.style.background = `linear-gradient(to right, transparent, ${hex})`;
+      }
+    });
+
+    const slider = document.getElementById('tvCpOpacitySlider') || document.getElementById('tvModalOpacitySlider');
+    const opacity = slider ? parseInt(slider.value, 10) : 100;
+
+    if (this.selectedDrawing) {
+      this.saveStateForUndo();
+      this.selectedDrawing.color = hex;
+      this.selectedDrawing.opacity = opacity;
+      const line = document.getElementById('ctxColorLine');
+      const textLine = document.getElementById('ctxTextColorLine');
+      if (line) line.style.background = hex;
+      if (textLine) textLine.style.background = hex;
+      this.redrawCanvas();
+      this.saveDrawings();
+    }
+  },
+
+  onOpacitySliderChange(val) {
+    this.updateOpacityValue(parseInt(val, 10));
+  },
+
+  onModalOpacitySliderChange(val) {
+    this.updateOpacityValue(parseInt(val, 10));
+  },
+
+  updateOpacityValue(opacity) {
+    ['tvCpOpacityVal', 'tvModalOpacityVal'].forEach(id => {
+      const badge = document.getElementById(id);
+      if (badge) badge.innerText = `%${opacity}`;
+    });
+    ['tvCpOpacitySlider', 'tvModalOpacitySlider'].forEach(id => {
+      const slider = document.getElementById(id);
+      if (slider && Number(slider.value) !== opacity) slider.value = opacity;
+    });
+
+    if (this.selectedDrawing) {
+      this.selectedDrawing.opacity = opacity;
+      this.redrawCanvas();
+      this.saveDrawings();
+    }
+  },
+
+  promptCustomColor() {
+    const cur = (this.selectedDrawing && this.selectedDrawing.color) ? this.selectedDrawing.color : '#2962ff';
+    const c = prompt('أدخل كود اللون السداسي (Hex Code):', cur);
+    if (c && /^#([0-9a-fA-F]{3}){1,2}$/.test(c.trim())) {
+      this.selectColorSwatch(c.trim());
+    }
+  },
+
+  setThicknessFromPicker(thick) {
+    document.querySelectorAll('.tv-cp-thick-btn').forEach(b => {
+      b.classList.toggle('active', parseInt(b.getAttribute('data-thick'), 10) === thick);
+    });
+    if (this.selectedDrawing) {
+      this.saveStateForUndo();
+      this.selectedDrawing.lineWidth = thick;
+      const lbl = document.getElementById('ctxThicknessLabel');
+      if (lbl) lbl.innerText = `${thick}px`;
+      this.redrawCanvas();
+      this.saveDrawings();
+    }
+  },
+
+  setPatternFromPicker(pattern) {
+    document.querySelectorAll('.tv-cp-pattern-btn').forEach(b => {
+      b.classList.toggle('active', b.getAttribute('data-pattern') === pattern);
+    });
+    if (this.selectedDrawing) {
+      this.saveStateForUndo();
+      this.selectedDrawing.lineStyle = pattern;
+      this.redrawCanvas();
+      this.saveDrawings();
+    }
+  },
+
+  toggleContextMoreMenu(e) {
+    if (e) e.stopPropagation();
+    const menu = document.getElementById('tvCtxMoreMenu');
+    if (menu) menu.classList.toggle('hidden');
+  },
+
+  bringSelectedDrawingToFront() {
+    if (!this.selectedDrawing) return;
+    this.saveStateForUndo();
+    const idx = this.drawings.indexOf(this.selectedDrawing);
+    if (idx > -1 && idx < this.drawings.length - 1) {
+      this.drawings.splice(idx, 1);
+      this.drawings.push(this.selectedDrawing);
+      this.redrawCanvas();
+      this.saveDrawings();
+    }
+    const menu = document.getElementById('tvCtxMoreMenu');
+    if (menu) menu.classList.add('hidden');
+  },
+
+  sendSelectedDrawingToBack() {
+    if (!this.selectedDrawing) return;
+    this.saveStateForUndo();
+    const idx = this.drawings.indexOf(this.selectedDrawing);
+    if (idx > 0) {
+      this.drawings.splice(idx, 1);
+      this.drawings.unshift(this.selectedDrawing);
+      this.redrawCanvas();
+      this.saveDrawings();
+    }
+    const menu = document.getElementById('tvCtxMoreMenu');
+    if (menu) menu.classList.add('hidden');
+  },
+
+  // ========================================================
+  // نافذة إعدادات الرسم المتقدمة ذات التبويبات (TradingView Settings Modal)
+  // ========================================================
+  openDrawingSettingsModal() {
+    if (!this.selectedDrawing) return;
+    const modal = document.getElementById('tvDrawingSettingsModal');
+    if (!modal) return;
+
+    this.hideContextBar();
+    this.initColorPickerPopup();
+    modal.classList.remove('hidden');
+
+    const d = this.selectedDrawing;
+    this.selectColorSwatch(d.color || '#2962ff');
+    this.updateOpacityValue(d.opacity != null ? d.opacity : 100);
+
+    const titleEl = document.getElementById('tvDrawingSettingsTitle');
+    const toolTitles = {
+      trendline: 'إعدادات خط الاتجاه (Trendline)',
+      ray: 'إعدادات الشعاع (Ray)',
+      hline: 'إعدادات الخط الأفقي (Horizontal Line)',
+      vline: 'إعدادات الخط الرأسي (Vertical Line)',
+      fibonacci: 'إعدادات ارتداد فيبوناتشي (Fibonacci Retracement)',
+      fib_ext: 'إعدادات امتداد فيبوناتشي (Fibonacci Extension)',
+      box: 'إعدادات المستطيل / منطقة الدعم والمقاومة (Rectangle)',
+      channel: 'إعدادات القناة السعرية المتوازية (Parallel Channel)',
+      circle: 'إعدادات الدائرة (Circle)',
+      text: 'إعدادات النص والتسمية (Text Label)'
+    };
+    if (titleEl) titleEl.innerText = toolTitles[d.tool] || 'إعدادات أداة الرسم';
+
+    // إظهار أو إخفاء تبويب فيبوناتشي حسب نوع الأداة
+    const tabBtnFib = document.getElementById('tabBtnFib');
+    const isFib = d.tool === 'fibonacci' || d.tool === 'fib_ext';
+    if (tabBtnFib) tabBtnFib.style.display = isFib ? 'inline-block' : 'none';
+
+    // إظهار أو إخفاء تبويب النص
+    const tabBtnText = document.getElementById('tabBtnText');
+    const hasText = Boolean(d.text) || d.tool === 'text' || d.tool === 'box' || d.tool === 'trendline';
+    if (tabBtnText) tabBtnText.style.display = hasText ? 'inline-block' : 'none';
+
+    // تعبئة خيارات فيبوناتشي إذا كانت الأداة فيبوناتشي
+    if (isFib) {
+      this.populateFibSettings(d);
+    }
+
+    const extL = document.getElementById('tvSetExtendLeft');
+    const extR = document.getElementById('tvSetExtendRight');
+    if (extL) extL.checked = Boolean(d.extendLeft);
+    if (extR) extR.checked = Boolean(d.extendRight);
+
+    const txtInput = document.getElementById('tvSetTextInput');
+    const txtInputPane = document.getElementById('tvSetTextInputPane');
+    if (txtInput) txtInput.value = d.text || '';
+    if (txtInputPane) txtInputPane.value = d.text || '';
+
+    const fontSizeSelect = document.getElementById('tvSetFontSize');
+    if (fontSizeSelect && d.fontSize) fontSizeSelect.value = String(d.fontSize);
+
+    const textBoldCheck = document.getElementById('tvSetTextBold');
+    if (textBoldCheck) textBoldCheck.checked = Boolean(d.textBold);
+
+    const p1Input = document.getElementById('tvSetPrice1');
+    const p2Input = document.getElementById('tvSetPrice2');
+    if (p1Input) p1Input.value = d.p1 && d.p1.price ? Number(d.p1.price).toFixed(2) : '';
+    if (p2Input) p2Input.value = d.p2 && d.p2.price ? Number(d.p2.price).toFixed(2) : '';
+
+    this.switchSettingsTab(isFib ? 'fib' : 'style');
+  },
+
+  populateFibSettings(d) {
+    const rowsCont = document.getElementById('tvFibLevelsRows');
+    const fillBgCheck = document.getElementById('tvFibFillBg');
+    const extLinesCheck = document.getElementById('tvFibExtendLines');
+
+    if (fillBgCheck) fillBgCheck.checked = d.fibFillBg !== false;
+    if (extLinesCheck) extLinesCheck.checked = Boolean(d.fibExtendLines || d.extendRight);
+
+    if (!rowsCont) return;
+
+    const isExt = d.tool === 'fib_ext';
+    const defaultRetracement = [
+      { lvl: 0.0, label: '0.0', color: '#94a3b8', enabled: true },
+      { lvl: 0.236, label: '0.236', color: '#38bdf8', enabled: true },
+      { lvl: 0.382, label: '0.382', color: '#10b981', enabled: true },
+      { lvl: 0.5, label: '0.5', color: '#f59e0b', enabled: true },
+      { lvl: 0.618, label: '0.618', color: '#ec4899', enabled: true },
+      { lvl: 0.786, label: '0.786', color: '#8b5cf6', enabled: true },
+      { lvl: 1.0, label: '1.0', color: '#ef4444', enabled: true },
+      { lvl: 1.618, label: '1.618', color: '#22c55e', enabled: true }
+    ];
+    const defaultExtension = [
+      { lvl: 0.0, label: '0.0', color: '#94a3b8', enabled: true },
+      { lvl: 0.236, label: '0.236', color: '#38bdf8', enabled: true },
+      { lvl: 0.382, label: '0.382', color: '#10b981', enabled: true },
+      { lvl: 0.5, label: '0.5', color: '#f59e0b', enabled: true },
+      { lvl: 0.618, label: '0.618', color: '#ec4899', enabled: true },
+      { lvl: 0.786, label: '0.786', color: '#8b5cf6', enabled: true },
+      { lvl: 1.0, label: '1.0', color: '#ef4444', enabled: true },
+      { lvl: 1.272, label: '1.272', color: '#a855f7', enabled: true },
+      { lvl: 1.414, label: '1.414', color: '#06b6d4', enabled: true },
+      { lvl: 1.618, label: '1.618', color: '#22c55e', enabled: true },
+      { lvl: 2.0, label: '2.0', color: '#eab308', enabled: true },
+      { lvl: 2.618, label: '2.618', color: '#f97316', enabled: true }
+    ];
+
+    if (!d.fibLevels || !d.fibLevels.length) {
+      d.fibLevels = JSON.parse(JSON.stringify(isExt ? defaultExtension : defaultRetracement));
+    }
+
+    rowsCont.innerHTML = d.fibLevels.map((item, idx) => `
+      <div class="tv-fib-level-row">
+        <div class="tv-fib-right-group">
+          <input type="checkbox" ${item.enabled !== false ? 'checked' : ''} id="fibCheck_${idx}" onchange="CustomChartEngine.onFibCheckChange(${idx}, this.checked)">
+          <input type="color" value="${item.color}" class="tv-fib-color-box" id="fibColor_${idx}" onchange="CustomChartEngine.onFibColorChange(${idx}, this.value)">
+          <span class="tv-fib-level-lbl">${item.label}</span>
+        </div>
+        <span class="tv-fib-pct-badge">${(item.lvl * 100).toFixed(1)}%</span>
+      </div>
+    `).join('');
+  },
+
+  onFibColorChange(idx, color) {
+    if (this.selectedDrawing && this.selectedDrawing.fibLevels && this.selectedDrawing.fibLevels[idx]) {
+      this.selectedDrawing.fibLevels[idx].color = color;
+      this.redrawCanvas();
+    }
+  },
+
+  onFibCheckChange(idx, enabled) {
+    if (this.selectedDrawing && this.selectedDrawing.fibLevels && this.selectedDrawing.fibLevels[idx]) {
+      this.selectedDrawing.fibLevels[idx].enabled = enabled;
+      this.redrawCanvas();
+    }
+  },
+
+  closeDrawingSettingsModal() {
+    const modal = document.getElementById('tvDrawingSettingsModal');
+    if (modal) modal.classList.add('hidden');
+    this.closeColorPicker();
+  },
+
+  switchSettingsTab(tabName) {
+    document.querySelectorAll('.tv-tab-btn').forEach(b => {
+      b.classList.toggle('active', b.getAttribute('data-tab') === tabName);
+    });
+    document.querySelectorAll('.tv-tab-pane').forEach(p => {
+      p.classList.remove('active');
+    });
+    const targetPane = document.getElementById(`pane${tabName.charAt(0).toUpperCase() + tabName.slice(1)}`);
+    if (targetPane) targetPane.classList.add('active');
+  },
+
+  applyDrawingSettings() {
+    if (!this.selectedDrawing) {
+      this.closeDrawingSettingsModal();
+      return;
+    }
+    this.saveStateForUndo();
+    const d = this.selectedDrawing;
+
+    const extL = document.getElementById('tvSetExtendLeft');
+    const extR = document.getElementById('tvSetExtendRight');
+    if (extL) d.extendLeft = extL.checked;
+    if (extR) d.extendRight = extR.checked;
+
+    const txtInput = document.getElementById('tvSetTextInput');
+    const txtInputPane = document.getElementById('tvSetTextInputPane');
+    const textVal = (txtInputPane && txtInputPane.value) ? txtInputPane.value.trim() : (txtInput ? txtInput.value.trim() : '');
+    d.text = textVal;
+
+    const fontSizeSelect = document.getElementById('tvSetFontSize');
+    if (fontSizeSelect) d.fontSize = parseInt(fontSizeSelect.value, 10);
+
+    const textBoldCheck = document.getElementById('tvSetTextBold');
+    if (textBoldCheck) d.textBold = textBoldCheck.checked;
+
+    const fillBgCheck = document.getElementById('tvFibFillBg');
+    if (fillBgCheck) d.fibFillBg = fillBgCheck.checked;
+
+    const extLinesCheck = document.getElementById('tvFibExtendLines');
+    if (extLinesCheck) d.fibExtendLines = extLinesCheck.checked;
+
+    const p1Input = document.getElementById('tvSetPrice1');
+    const p2Input = document.getElementById('tvSetPrice2');
+    if (p1Input && p1Input.value) d.p1.price = parseFloat(p1Input.value);
+    if (p2Input && p2Input.value) d.p2.price = parseFloat(p2Input.value);
+
+    this.redrawCanvas();
+    this.saveDrawings();
+    this.closeDrawingSettingsModal();
+  },
+
+  // ========================================================
+  // التنبيهات المباشرة باللمس / النقر (+) وإدارتها وحذفها
+  // ========================================================
+  updatePriceScalePlus(y) {
+    const plusBtn = document.getElementById('chartScalePlusBadge');
+    if (!plusBtn || !this.candleSeries) return;
+
+    if (this._plusHideTimeout) {
+      clearTimeout(this._plusHideTimeout);
+      this._plusHideTimeout = null;
+    }
+
+    plusBtn.style.top = `${y - 11}px`;
+    plusBtn.classList.remove('hidden');
+
+    if (!plusBtn._hasHoverBound) {
+      plusBtn._hasHoverBound = true;
+      plusBtn.addEventListener('mouseenter', () => {
+        this._isHoveringPlusBadge = true;
+        if (this._plusHideTimeout) clearTimeout(this._plusHideTimeout);
+      });
+      plusBtn.addEventListener('mouseleave', () => {
+        this._isHoveringPlusBadge = false;
+        this.hidePriceScalePlus();
+      });
+    }
+
+    plusBtn.onclick = (e) => {
+      e.stopPropagation();
+      const price = this.candleSeries.coordinateToPrice(y);
+      if (price && price > 0) {
+        this.openQuickAlertBubble(price, y);
+      }
+    };
+  },
+
+  hidePriceScalePlus() {
+    if (this._isHoveringPlusBadge) return;
+    if (this._plusHideTimeout) clearTimeout(this._plusHideTimeout);
+    this._plusHideTimeout = setTimeout(() => {
+      if (!this._isHoveringPlusBadge) {
+        const plusBtn = document.getElementById('chartScalePlusBadge');
+        if (plusBtn) plusBtn.classList.add('hidden');
+      }
+    }, 900);
+  },
+
+  // إدارة قوائم الهيدر المنسدلة المدمجة (Hover للكمبيوتر / Click للموبايل)
+  initHeaderDropdowns() {
+    // 1. قائمة الفريم الزمني
+    const tfWrap = document.getElementById('tvTfDropdownWrap');
+    const tfMenu = document.getElementById('tvTfDropdownMenu');
+    if (tfWrap && tfMenu && !tfWrap._hasHoverBound) {
+      tfWrap._hasHoverBound = true;
+      tfWrap.addEventListener('mouseenter', () => tfMenu.classList.remove('hidden'));
+      tfWrap.addEventListener('mouseleave', () => tfMenu.classList.add('hidden'));
+      const tfBtn = document.getElementById('tvCurrentTfBtn');
+      if (tfBtn) {
+        tfBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          tfMenu.classList.toggle('hidden');
+        });
+      }
+    }
+
+    // 2. قائمة نوع الشموع
+    const cndWrap = document.getElementById('tvCandleDropdownWrap');
+    const cndMenu = document.getElementById('tvCandleDropdownMenu');
+    if (cndWrap && cndMenu && !cndWrap._hasHoverBound) {
+      cndWrap._hasHoverBound = true;
+      cndWrap.addEventListener('mouseenter', () => cndMenu.classList.remove('hidden'));
+      cndWrap.addEventListener('mouseleave', () => cndMenu.classList.add('hidden'));
+      const cndBtn = document.getElementById('tvCandleCurrentBtn');
+      if (cndBtn) {
+        cndBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          cndMenu.classList.toggle('hidden');
+        });
+      }
+    }
+
+    window.addEventListener('click', () => {
+      if (tfMenu) tfMenu.classList.add('hidden');
+      if (cndMenu) cndMenu.classList.add('hidden');
+    });
+  },
+
+  // إدارة قائمة الفريم الزمني المنسدلة المدمجة (TradingView-style Interval Dropdown)
+  setTimeframeLabel(tf) {
+    this.activeInterval = tf;
+    const lbl = document.getElementById('tvCurrentTfLabel');
+    const tfMap = {
+      '1': '1د',
+      '5': '5د',
+      '15': '15د',
+      '60': '1س',
+      'D': 'يومي',
+      'W': 'أسبوعي',
+      'M': 'شهري'
+    };
+    if (lbl) lbl.innerText = tfMap[tf] || tf;
+
+    document.querySelectorAll('.tv-tf-menu-item').forEach(el => {
+      el.classList.toggle('active', el.getAttribute('data-tf') === tf);
+    });
+    this.closeTfMenu();
+  },
+
+  toggleTfMenu(e) {
+    if (e) e.stopPropagation();
+    const menu = document.getElementById('tvTfDropdownMenu');
+    if (!menu) return;
+    menu.classList.toggle('hidden');
+  },
+
+  closeTfMenu() {
+    const menu = document.getElementById('tvTfDropdownMenu');
+    if (menu) menu.classList.add('hidden');
+  },
+
+  openQuickAlertBubble(price, y) {
+    const bubble = document.getElementById('tvAlertQuickBubble');
+    if (!bubble) return;
+
+    this.pendingAlertPrice = price;
+    const sym = this.currentSymbol;
+    const title = document.getElementById('tvAlertTitleText');
+    if (title) title.innerText = `${sym} عند ${price.toFixed(2)} ج.م`;
+
+    const step1 = document.getElementById('tvAlertBubbleStep1');
+    const step2 = document.getElementById('tvAlertBubbleStep2');
+    if (step1) step1.classList.remove('hidden');
+    if (step2) step2.classList.add('hidden');
+
+    bubble.style.top = `${Math.max(20, y - 25)}px`;
+    bubble.classList.remove('hidden');
+  },
+
+  proceedToAlertSetup() {
+    const step1 = document.getElementById('tvAlertBubbleStep1');
+    const step2 = document.getElementById('tvAlertBubbleStep2');
+    if (step1) step1.classList.add('hidden');
+    if (step2) step2.classList.remove('hidden');
+
+    const sym = this.currentSymbol;
+    const price = this.pendingAlertPrice || 0;
+    const confirmText = document.getElementById('tvAlertConfirmText');
+    if (confirmText) confirmText.innerText = `إنشاء تنبيه سعر لـ ${sym} عند ${Number(price).toFixed(2)} ج.م؟`;
+
+    const input = document.getElementById('tvAlertCustomPriceInput');
+    if (input) {
+      input.value = Number(price).toFixed(2);
+      setTimeout(() => {
+        input.focus();
+        input.select();
+      }, 50);
+    }
+  },
+
+  selectAlertType(type) {
+    this.selectedAlertType = type;
+    const btnOnce = document.getElementById('tvTypeOnce');
+    const btnRecur = document.getElementById('tvTypeRecur');
+    if (btnOnce) btnOnce.classList.toggle('active', type === 'once');
+    if (btnRecur) btnRecur.classList.toggle('active', type === 'recur');
+  },
+
+  executeCreateAlert() {
+    const input = document.getElementById('tvAlertCustomPriceInput');
+    const customP = input ? parseFloat(input.value) : null;
+    const price = (customP && !isNaN(customP) && customP > 0) ? customP : this.pendingAlertPrice;
+
+    if (!price) {
+      this.closeAlertBubble();
+      return;
+    }
+    const sym = this.currentSymbol;
+    const isRecurring = this.selectedAlertType === 'recur';
+
+    if (typeof addTargetAlertDirectly === 'function') {
+      addTargetAlertDirectly(sym, price, isRecurring);
+    } else {
+      const line = this.candleSeries.createPriceLine({
+        price: price,
+        color: 'rgba(255, 255, 255, 0.75)',
+        lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dotted,
+        axisLabelVisible: true,
+        title: '⚠️',
+        axisLabelColor: '#ea580c',
+        axisLabelTextColor: '#ffffff'
+      });
+      this.alertLines.push({ price, line, recurring: isRecurring });
+    }
+
+    this.closeAlertBubble();
+  },
+
+  closeAlertBubble() {
+    const bubble = document.getElementById('tvAlertQuickBubble');
+    if (bubble) bubble.classList.add('hidden');
+    this.pendingAlertPrice = null;
+  },
+
+  showDeleteAlertBubble(alertObj, y) {
+    const bubble = document.getElementById('tvAlertDeleteBubble');
+    if (!bubble) return;
+
+    this.pendingDeleteAlert = alertObj;
+    const sym = this.currentSymbol;
+    const p = alertObj.price != null ? alertObj.price : alertObj;
+    const title = document.getElementById('tvAlertDeleteTitle');
+    if (title) title.innerText = `حذف تنبيه السعر لـ ${sym} عند ${Number(p).toFixed(2)} ج.م؟`;
+
+    bubble.style.top = `${Math.max(20, y - 25)}px`;
+    bubble.classList.remove('hidden');
+  },
+
+  executeDeleteAlert() {
+    if (!this.pendingDeleteAlert) {
+      this.closeDeleteAlertBubble();
+      return;
+    }
+    const alertObj = this.pendingDeleteAlert;
+    const p = alertObj.price != null ? alertObj.price : alertObj;
+
+    try {
+      if (alertObj.line) this.candleSeries.removePriceLine(alertObj.line);
+    } catch(e) {}
+
+    this.alertLines = this.alertLines.filter(a => a !== alertObj);
+
+    if (typeof onChartAlertDelete === 'function') {
+      onChartAlertDelete(this.currentSymbol, p);
+    }
+
+    this.closeDeleteAlertBubble();
+  },
+
+  closeDeleteAlertBubble() {
+    const bubble = document.getElementById('tvAlertDeleteBubble');
+    if (bubble) bubble.classList.add('hidden');
+    this.pendingDeleteAlert = null;
+  },
+
+  // ========================================================
+  // القائمة الفرعية لشريط الأدوات اليساري والقائمة المجمعة للمؤشرات [ 7 ˅ ]
+  // ========================================================
+  selectSubTool(group, subTool) {
+    this.setTool(subTool);
+    document.querySelectorAll('.clt-flyout-menu').forEach(m => m.classList.remove('active'));
+  },
+
+  toggleIndicatorsListMenu() {
+    const menu = document.getElementById('tvIndQuickMenu');
+    if (!menu) return;
+    if (!menu.classList.contains('hidden')) {
+      menu.classList.add('hidden');
+      return;
+    }
+    this.renderIndicatorsQuickMenu();
+    menu.classList.remove('hidden');
+  },
+
+  renderIndicatorsQuickMenu() {
+    const menu = document.getElementById('tvIndQuickMenu');
+    if (!menu) return;
+
+    const list = this.getAllIndicatorsCatalog().filter(item => this.activeIndicators[item.key]);
+
+    // تحديث رقم الشارة المجمعة [ 7 ˅ ]
+    const countBadge = document.getElementById('tvIndCountNum');
+    if (countBadge) countBadge.innerText = list.length;
+
+    menu.innerHTML = `
+      <div class="tv-iq-header">
+        <span>المؤشرات النشطة (${list.length})</span>
+        <button class="tv-iq-add-btn" onclick="openIndicatorsModal()">+ إضافة مؤشر</button>
+      </div>
+      <div class="tv-iq-items">
+        ${list.map(item => `
+          <div class="tv-iq-row">
+            <span class="tv-iq-dot" style="background:${item.color};"></span>
+            <span class="tv-iq-name">${item.isVip ? '<span class="vip-mini-tag">VIP</span> ' : ''}${item.fullLabel || item.label}</span>
+            <div class="tv-iq-actions">
+              ${item.key !== 'volume' ? `<button class="tv-iq-btn" onclick="event.stopPropagation(); CustomChartEngine.openIndicatorSettings('${item.key}')" title="الإعدادات">⚙️</button>` : ''}
+              <button class="tv-iq-btn" onclick="event.stopPropagation(); CustomChartEngine.toggleIndicator('${item.key}'); CustomChartEngine.renderIndicatorsQuickMenu();" title="إخفاء/إظهار">👁️</button>
+              <button class="tv-iq-btn tv-iq-del" onclick="event.stopPropagation(); CustomChartEngine.setIndicatorState('${item.key}', false); CustomChartEngine.renderIndicatorsQuickMenu();" title="حذف">✕</button>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  },
+
+  // رسم بروفايل الحجم والسيولة الأفقي (Volume Profile / POC)
+  drawVolumeProfile(ctx, w, h) {
+    if (!this.candlesData || this.candlesData.length < 5 || !this.mainChart || !this.candleSeries) return;
+
+    const visibleRange = this.mainChart.timeScale().getVisibleRange();
+    if (!visibleRange) return;
+
+    const visibleCandles = this.candlesData.filter(c => c.time >= visibleRange.from && c.time <= visibleRange.to);
+    if (visibleCandles.length < 2) return;
+
+    let minPrice = Infinity;
+    let maxPrice = -Infinity;
+    visibleCandles.forEach(c => {
+      if (c.low < minPrice) minPrice = c.low;
+      if (c.high > maxPrice) maxPrice = c.high;
+    });
+
+    if (minPrice >= maxPrice || minPrice === Infinity) return;
+
+    const binsCount = 28;
+    const step = (maxPrice - minPrice) / binsCount;
+    const bins = new Array(binsCount).fill(0);
+
+    visibleCandles.forEach(c => {
+      const v = Number(c.volume) || 1;
+      const binIdx = Math.min(binsCount - 1, Math.max(0, Math.floor((c.close - minPrice) / step)));
+      bins[binIdx] += v;
+    });
+
+    let maxBinVol = Math.max(...bins, 1);
+    let pocIdx = bins.indexOf(maxBinVol);
+    const maxBarW = Math.min(180, w * 0.28);
+
+    ctx.save();
+    for (let i = 0; i < binsCount; i++) {
+      const binBottomPrice = minPrice + i * step;
+      const binTopPrice = binBottomPrice + step;
+      const yBottom = this.candleSeries.priceToCoordinate(binBottomPrice);
+      const yTop = this.candleSeries.priceToCoordinate(binTopPrice);
+      if (yBottom == null || yTop == null) continue;
+
+      const barH = Math.max(2, Math.abs(yBottom - yTop) - 1);
+      const barY = Math.min(yBottom, yTop);
+      const barW = (bins[i] / maxBinVol) * maxBarW;
+
+      const isPoc = (i === pocIdx);
+      if (isPoc) {
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.75)';
+      } else {
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
+      }
+
+      ctx.fillRect(w - barW - 65, barY, barW, barH);
+
+      // خط مستوى الـ POC الممتد بعرض الشارت
+      if (isPoc) {
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(0, barY + barH / 2);
+        ctx.lineTo(w - 65, barY + barH / 2);
+        ctx.stroke();
+
+        ctx.font = 'bold 10px Inter, sans-serif';
+        ctx.fillStyle = '#f59e0b';
+        ctx.fillText(`POC: ${binBottomPrice.toFixed(2)}`, w - 145, barY - 2);
+      }
+    }
+    ctx.restore();
+  },
+
+  // حفظ واستعادة الرسومات بحسب رمز السهم
+  saveDrawings() {
+    try {
+      const key = 'egx_drawings_' + (this.currentSymbol || 'COMI');
+      localStorage.setItem(key, JSON.stringify(this.drawings));
+    } catch(e) {}
+  },
+
+  loadDrawings() {
+    try {
+      const key = 'egx_drawings_' + (this.currentSymbol || 'COMI');
+      const saved = localStorage.getItem(key);
+      this.drawings = saved ? JSON.parse(saved) : [];
+      this.redrawCanvas();
+    } catch(e) {
+      this.drawings = [];
+    }
+  },
+
+  clearAllDrawings() {
+    this.drawings = [];
+    this.saveDrawings();
+    if (this.candleSeries) {
+      this.drawnLines.forEach(l => {
+        try { this.candleSeries.removePriceLine(l); } catch(e) {}
+      });
+      this.alertLines.forEach(l => {
+        try {
+          if (l.line) this.candleSeries.removePriceLine(l.line);
+          else this.candleSeries.removePriceLine(l);
+        } catch(e) {}
+      });
+    }
+    this.drawnLines = [];
+    this.alertLines = [];
+    this.redrawCanvas();
+  },
+
+  // التقاط صورة عالية الدقة للشارت وحفظها ونسخها للحافظة (Snapshot 📸)
+  takeChartSnapshot() {
+    if (!this.mainChart) return;
+    try {
+      const mainCanvas = this.mainChart.takeScreenshot();
+      if (!mainCanvas) return;
+
+      const subCanvas = (this.subChart && this.hasSubIndicators()) ? this.subChart.takeScreenshot() : null;
+      const drawCanvas = document.getElementById('chartDrawingCanvas');
+
+      const totalW = mainCanvas.width;
+      const headerH = 45;
+      const totalH = mainCanvas.height + (subCanvas ? subCanvas.height : 0) + headerH;
+
+      const outCanvas = document.createElement('canvas');
+      outCanvas.width = totalW;
+      outCanvas.height = totalH;
+      const ctx = outCanvas.getContext('2d');
+
+      // خلفية راقية
+      ctx.fillStyle = '#060a12';
+      ctx.fillRect(0, 0, totalW, totalH);
+
+      // هيدر المنصة الرسمي
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, totalW, headerH);
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = 'bold 16px Inter, sans-serif';
+      ctx.fillText('EGX PRO | ' + this.currentSymbol + ' (' + (this.activeInterval || 'D') + ')', 20, 28);
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '12px Inter, sans-serif';
+      const cairoNow = new Date().toLocaleString('ar-EG', { timeZone: 'Africa/Cairo' });
+      ctx.fillText(cairoNow, totalW - 220, 28);
+
+      // رسم الشارت الرئيسي
+      ctx.drawImage(mainCanvas, 0, headerH);
+
+      // دمج الرسومات التفاعلية
+      if (drawCanvas) {
+        ctx.drawImage(drawCanvas, 0, headerH, mainCanvas.width, mainCanvas.height);
+      }
+
+      // رسم شارت المذبذبات الفرعي
+      if (subCanvas) {
+        ctx.drawImage(subCanvas, 0, headerH + mainCanvas.height);
+      }
+
+      outCanvas.toBlob((blob) => {
+        if (!blob) return;
+
+        // نسخ تلقائي للحافظة Clipboard
+        if (navigator.clipboard && navigator.clipboard.write) {
+          try {
+            navigator.clipboard.write([
+              new ClipboardItem({ 'image/png': blob })
+            ]);
+          } catch(e) {}
+        }
+
+        // تحميل كملف PNG
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `EGX_PRO_${this.currentSymbol}_${Date.now()}.png`;
+        a.click();
+
+        if (typeof showToast === 'function') {
+          showToast('📸 تم التقاط وحفظ لقطة الشارت ونسخها للحافظة بنجاح!');
+        } else {
+          alert('📸 تم حفظ لقطة الشارت بنجاح!');
+        }
+      });
+    } catch(e) {
+      console.warn('Snapshot error:', e);
+    }
+  },
+
+  addHorizontalLine(price, title = 'مستوى') {
+    if (!this.candleSeries) return;
+    const line = this.candleSeries.createPriceLine({
+      price: Number(price),
+      color: '#38bdf8',
+      lineWidth: 2,
+      lineStyle: LightweightCharts.LineStyle.Dashed,
+      axisLabelVisible: true,
+      title: `${title}: ${Number(price).toFixed(2)}`
+    });
+    this.drawnLines.push(line);
+  },
+
+  handleChartAlertClick(price) {
+    if (!this.candleSeries) return;
+    const numPrice = Number(price);
+    const sym = (typeof currentChartSymbol !== 'undefined' ? currentChartSymbol : 'COMI').replace(/^EGX:/i, '');
+
+    const existingIndex = this.alertLines.findIndex(a => {
+      const p = a.price != null ? a.price : a;
+      return Math.abs(p - numPrice) / numPrice < 0.015;
+    });
+
+    if (existingIndex !== -1) {
+      const removed = this.alertLines[existingIndex];
+      try {
+        if (removed.line) this.candleSeries.removePriceLine(removed.line);
+        else this.candleSeries.removePriceLine(removed);
+      } catch (e) {}
+      this.alertLines.splice(existingIndex, 1);
+
+      if (typeof onChartAlertDelete === 'function') {
+        onChartAlertDelete(sym, removed.price || numPrice);
+      }
+      return;
+    }
+
+    const line = this.candleSeries.createPriceLine({
+      price: numPrice,
+      color: 'rgba(255, 255, 255, 0.75)',
+      lineWidth: 1,
+      lineStyle: LightweightCharts.LineStyle.Dotted,
+      axisLabelVisible: true,
+      title: '⚠️',
+      axisLabelColor: '#ea580c',
+      axisLabelTextColor: '#ffffff'
+    });
+    this.alertLines.push({ price: numPrice, line });
+
+    if (typeof openAlertModal === 'function') {
+      openAlertModal(sym, numPrice);
+    }
+  },
+
+  addChartPriceAlert(price) {
+    this.handleChartAlertClick(price);
+  },
+
+  removePriceAlert(targetPrice) {
+    if (!this.candleSeries) return;
+    const idx = this.alertLines.findIndex(a => Math.abs((a.price || a) - targetPrice) < 0.02);
+    if (idx !== -1) {
+      const removed = this.alertLines[idx];
+      try {
+        if (removed.line) this.candleSeries.removePriceLine(removed.line);
+      } catch (e) {}
+      this.alertLines.splice(idx, 1);
+    }
+  },
+
+  syncSymbolAlerts(alerts) {
+    if (!this.candleSeries) return;
+    this.alertLines.forEach(a => {
+      try {
+        if (a.line) this.candleSeries.removePriceLine(a.line);
+        else this.candleSeries.removePriceLine(a);
+      } catch (e) {}
+    });
+    this.alertLines = [];
+
+    if (!Array.isArray(alerts)) return;
+    alerts.forEach(a => {
+      if (a.triggered) return;
+      const numPrice = Number(a.target);
+      if (isNaN(numPrice) || numPrice <= 0) return;
+      const line = this.candleSeries.createPriceLine({
+        price: numPrice,
+        color: 'rgba(255, 255, 255, 0.75)',
+        lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dotted,
+        axisLabelVisible: true,
+        title: '⚠️',
+        axisLabelColor: '#ea580c',
+        axisLabelTextColor: '#ffffff'
+      });
+      this.alertLines.push({ id: a.id, price: numPrice, line });
+    });
+  },
+
+  // ========================================================
+  // الخوارزميات الرياضية للمؤشرات الفنية
+  // ========================================================
+  calcEMA(data, period) {
+    const res = [];
+    const k = 2 / (period + 1);
+    let prev = 0;
+    for (let i = 0; i < data.length; i++) {
+      if (i < period - 1) {
+        prev += data[i].val;
+        continue;
+      }
+      if (i === period - 1) {
+        prev = (prev + data[i].val) / period;
+        res.push({ time: data[i].time, value: prev });
+      } else {
+        const val = data[i].val * k + prev * (1 - k);
+        prev = val;
+        res.push({ time: data[i].time, value: val });
+      }
+    }
+    return res;
+  },
+
+  calcVWAP(candles) {
+    const res = [];
+    let cumVol = 0;
+    let cumVolPrice = 0;
+    let currentDay = null;
+
+    for (const c of candles) {
+      const d = new Date(c.time * 1000).toDateString();
+      if (d !== currentDay) {
+        currentDay = d;
+        cumVol = 0;
+        cumVolPrice = 0;
+      }
+      const typical = (Number(c.high) + Number(c.low) + Number(c.close)) / 3;
+      const v = Number(c.volume) || 1;
+      cumVol += v;
+      cumVolPrice += typical * v;
+      res.push({ time: c.time, value: cumVol > 0 ? cumVolPrice / cumVol : typical });
+    }
+    return res;
+  },
+
+  calcSupertrend(candles, period = 10, multiplier = 3) {
+    const res = [];
+    if (!candles || candles.length < period) return res;
+
+    // True Range
+    const tr = [];
+    for (let i = 0; i < candles.length; i++) {
+      if (i === 0) {
+        tr.push(candles[i].high - candles[i].low);
+      } else {
+        const hl = candles[i].high - candles[i].low;
+        const hc = Math.abs(candles[i].high - candles[i - 1].close);
+        const lc = Math.abs(candles[i].low - candles[i - 1].close);
+        tr.push(Math.max(hl, hc, lc));
+      }
+    }
+
+    // ATR
+    let atr = 0;
+    for (let i = 0; i < period; i++) atr += tr[i];
+    atr /= period;
+
+    let inUptrend = true;
+    let prevLower = (candles[period - 1].high + candles[period - 1].low) / 2 - multiplier * atr;
+    let prevUpper = (candles[period - 1].high + candles[period - 1].low) / 2 + multiplier * atr;
+
+    for (let i = period; i < candles.length; i++) {
+      atr = (atr * (period - 1) + tr[i]) / period;
+      const c = candles[i];
+      const hl2 = (c.high + c.low) / 2;
+      let lower = hl2 - multiplier * atr;
+      let upper = hl2 + multiplier * atr;
+
+      if (candles[i - 1].close > prevLower) lower = Math.max(lower, prevLower);
+      if (candles[i - 1].close < prevUpper) upper = Math.min(upper, prevUpper);
+
+      if (c.close > prevUpper) inUptrend = true;
+      else if (c.close < prevLower) inUptrend = false;
+
+      prevLower = lower;
+      prevUpper = upper;
+
+      res.push({
+        time: c.time,
+        value: inUptrend ? lower : upper
+      });
+    }
+    return res;
+  },
+
+  calcIchimoku(candles, tenkanP = 9, kijunP = 26, spanBP = 52) {
+    const tenkan = [];
+    const kijun = [];
+    const spanA = [];
+    const spanB = [];
+
+    const getHighLow = (start, end) => {
+      let maxH = -Infinity;
+      let minL = Infinity;
+      for (let i = start; i <= end; i++) {
+        if (candles[i].high > maxH) maxH = candles[i].high;
+        if (candles[i].low < minL) minL = candles[i].low;
+      }
+      return (maxH + minL) / 2;
+    };
+
+    for (let i = 0; i < candles.length; i++) {
+      if (i >= tenkanP - 1) {
+        tenkan.push({ time: candles[i].time, value: getHighLow(i - (tenkanP - 1), i) });
+      }
+      if (i >= kijunP - 1) {
+        kijun.push({ time: candles[i].time, value: getHighLow(i - (kijunP - 1), i) });
+      }
+      if (i >= kijunP - 1 && tenkan.length && kijun.length) {
+        const lastT = tenkan[tenkan.length - 1].value;
+        const lastK = kijun[kijun.length - 1].value;
+        spanA.push({ time: candles[i].time, value: (lastT + lastK) / 2 });
+      }
+      if (i >= spanBP - 1) {
+        spanB.push({ time: candles[i].time, value: getHighLow(i - (spanBP - 1), i) });
+      }
+    }
+
+    return { tenkan, kijun, spanA, spanB };
+  },
+
+  calcBollingerBands(data, period, mult = 2) {
+    const upper = [], lower = [], mid = [];
+    for (let i = period - 1; i < data.length; i++) {
+      let sum = 0;
+      for (let j = 0; j < period; j++) sum += data[i - j].val;
+      const avg = sum / period;
+      let variance = 0;
+      for (let j = 0; j < period; j++) variance += Math.pow(data[i - j].val - avg, 2);
+      const sd = Math.sqrt(variance / period);
+
+      mid.push({ time: data[i].time, value: avg });
+      upper.push({ time: data[i].time, value: avg + sd * mult });
+      lower.push({ time: data[i].time, value: avg - sd * mult });
+    }
+    return { upper, lower, mid };
+  },
+
+  calcRSI(data, period = 14) {
+    const res = [];
+    if (data.length <= period) return res;
+
+    let gains = 0, losses = 0;
+    for (let i = 1; i <= period; i++) {
+      const diff = data[i].val - data[i - 1].val;
+      if (diff >= 0) gains += diff;
+      else losses -= diff;
+    }
+
+    let avgGain = gains / period;
+    let avgLoss = losses / period;
+
+    let rs = avgLoss === 0 ? 100 : avgGain / avgLoss;
+    res.push({ time: data[period].time, value: 100 - (100 / (1 + rs)) });
+
+    for (let i = period + 1; i < data.length; i++) {
+      const diff = data[i].val - data[i - 1].val;
+      const currentGain = diff >= 0 ? diff : 0;
+      const currentLoss = diff < 0 ? -diff : 0;
+
+      avgGain = (avgGain * (period - 1) + currentGain) / period;
+      avgLoss = (avgLoss * (period - 1) + currentLoss) / period;
+
+      rs = avgLoss === 0 ? 100 : avgGain / avgLoss;
+      res.push({ time: data[i].time, value: 100 - (100 / (1 + rs)) });
+    }
+    return res;
+  },
+
+  calcMACD(data, fastPeriod = 12, slowPeriod = 26, signalPeriod = 9) {
+    const fastEMA = this.calcEMA(data, fastPeriod);
+    const slowEMA = this.calcEMA(data, slowPeriod);
+
+    const slowMap = new Map(slowEMA.map(d => [d.time, d.value]));
+    const macdRaw = [];
+
+    fastEMA.forEach(f => {
+      if (slowMap.has(f.time)) {
+        macdRaw.push({ time: f.time, val: f.value - slowMap.get(f.time) });
+      }
+    });
+
+    const signalRaw = this.calcEMA(macdRaw, signalPeriod);
+    const signalMap = new Map(signalRaw.map(s => [s.time, s.value]));
+
+    const macdLine = [];
+    const signalLine = [];
+    const hist = [];
+
+    macdRaw.forEach(m => {
+      macdLine.push({ time: m.time, value: m.val });
+      if (signalMap.has(m.time)) {
+        const sigVal = signalMap.get(m.time);
+        signalLine.push({ time: m.time, value: sigVal });
+        const hVal = m.val - sigVal;
+        hist.push({
+          time: m.time,
+          value: hVal,
+          color: hVal >= 0 ? '#10b981' : '#ef4444'
+        });
+      }
+    });
+
+    return { macdLine, signalLine, hist };
+  },
+
+  setQuantOverlayData(analysis) {
+    this.quantOverlayData = analysis || null;
+    this.updateIndicatorsLegend();
+    this.redrawCanvas();
+  },
+
+  toggleTradeSetupOverlay() {
+    this.showTradeSetupOverlay = !this.showTradeSetupOverlay;
+    this.setTradeSetupOverlay(this.activeTradeSetup);
+    return this.showTradeSetupOverlay;
+  },
+
+  setTradeSetupOverlay(setup) {
+    const newSig = (setup && this.showTradeSetupOverlay)
+      ? `${this.currentSymbol}_${setup.entry}_${setup.tp1}_${setup.tp2}_${setup.sl}_${setup.netTp1Pct}_${setup.rrRatio}_${setup.riskPct}`
+      : 'NONE';
+    this.activeTradeSetup = setup || null;
+    if (newSig === this._lastTradeOverlaySig && this.tradePriceLines && this.tradePriceLines.length > 0) {
+      this.redrawCanvas();
+      return;
+    }
+    this._lastTradeOverlaySig = newSig;
+
+    if (this.candleSeries && Array.isArray(this.tradePriceLines)) {
+      this.tradePriceLines.forEach(l => { try { this.candleSeries.removePriceLine(l); } catch(e) {} });
+    }
+    this.tradePriceLines = [];
+
+    if (this.candleSeries && setup && this.showTradeSetupOverlay) {
+      // إظهار بطاقات الأسعار على المحور الأيمن فقط بدون مد خطوط لليسار (الرسم يتم على الكانفاس مرتبطاً بشمعة التوصية)
+      const specs = [
+        { price: setup.entry, color: '#38bdf8', title: `ENTRY`, style: 0 },
+        { price: setup.tp1, color: '#10b981', title: `TP1`, style: 2 },
+        { price: setup.tp2, color: '#22c55e', title: `TP2`, style: 2 },
+        { price: setup.sl, color: '#ef4444', title: `SL`, style: 2 }
+      ];
+      specs.forEach(sp => {
+        if (sp.price > 0) {
+          const line = this.candleSeries.createPriceLine({
+            price: Number(sp.price),
+            color: sp.color,
+            lineWidth: 1,
+            lineStyle: sp.style,
+            lineVisible: false,
+            axisLabelVisible: true,
+            title: sp.title
+          });
+          this.tradePriceLines.push(line);
+        }
+      });
+    }
+    this.redrawCanvas();
+  },
+
+  drawVipOverlays(ctx, w, h) {
+    if (!this.candleSeries || !this.mainChart) return;
+    ctx.save();
+
+    const isMobile = window.innerWidth <= 768;
+    const priceScaleW = isMobile ? 62 : 75;
+    const maxPlotX = Math.max(40, w - priceScaleW);
+    const timeScale = this.mainChart.timeScale();
+
+    // A. رسم الصفقة بأسلوب TradingView Long Position مرتبطاً بشمعة التوصية ومتحركاً مع الشموع 100%
+    if (this.activeTradeSetup && this.showTradeSetupOverlay && this.candlesData && this.candlesData.length > 0) {
+      const st = this.activeTradeSetup;
+      const yEntry = this.candleSeries.priceToCoordinate(Number(st.entry));
+      const yTp1 = this.candleSeries.priceToCoordinate(Number(st.tp1));
+      const yTp2 = st.tp2 > 0 ? this.candleSeries.priceToCoordinate(Number(st.tp2)) : yTp1;
+      const ySl = this.candleSeries.priceToCoordinate(Number(st.sl));
+
+      // تحديد الشمعة التي انطلقت عندها التوصية لربط بداية الصندوق والخطوط بها
+      let startLogical = Math.max(0, this.candlesData.length - 9);
+      if (st.signalTime && st.signalTime > 0) {
+        let bestIdx = -1;
+        let minDiff = Infinity;
+        for (let i = Math.max(0, this.candlesData.length - 40); i < this.candlesData.length; i++) {
+          const cTime = Number(this.candlesData[i].time || 0);
+          const diff = Math.abs(cTime - Number(st.signalTime));
+          if (diff < minDiff) {
+            minDiff = diff;
+            bestIdx = i;
+          }
+        }
+        if (bestIdx >= 0) startLogical = bestIdx;
+      }
+      const endLogical = (this.candlesData.length - 1) + 7;
+
+      let rawX1 = timeScale.logicalToCoordinate(startLogical);
+      let rawX2 = timeScale.logicalToCoordinate(endLogical);
+      if (rawX1 == null && this.candlesData[startLogical]) {
+        rawX1 = timeScale.timeToCoordinate(this.candlesData[startLogical].time);
+      }
+      if (rawX2 == null && this.candlesData.length) {
+        const lastX = timeScale.timeToCoordinate(this.candlesData[this.candlesData.length - 1].time);
+        if (lastX != null) rawX2 = lastX + 65;
+      }
+
+      if (rawX1 != null && rawX2 != null) {
+        const boxLeft = Math.max(2, Math.min(rawX1, maxPlotX - 10));
+        const boxRight = Math.max(boxLeft, Math.min(rawX2, maxPlotX));
+        const boxW = boxRight - boxLeft;
+
+        // يرسم فقط إذا كان نطاق شموع الصفقة ظاهراً داخل الشارت الحالي
+        if (rawX2 > 4 && rawX1 < maxPlotX - 4 && boxW >= 12) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(0, 0, maxPlotX, h);
+          ctx.clip();
+
+          const topTargetY = (yTp2 != null && yTp1 != null) ? Math.min(yTp2, yTp1) : (yTp1 != null ? yTp1 : yTp2);
+
+          // 1. منطقة الربح الخضراء (TradingView Profit Zone) بتدرج واضح واحترافي لا يغطي الشموع
+          if (yEntry != null && topTargetY != null) {
+            const pTop = Math.min(yEntry, topTargetY);
+            const pHeight = Math.max(2, Math.abs(yEntry - topTargetY));
+            const profGrad = ctx.createLinearGradient(0, pTop, 0, pTop + pHeight);
+            profGrad.addColorStop(0, 'rgba(16, 185, 129, 0.18)');
+            profGrad.addColorStop(1, 'rgba(16, 185, 129, 0.06)');
+            ctx.fillStyle = profGrad;
+            ctx.fillRect(boxLeft, pTop, boxW, pHeight);
+
+            ctx.strokeStyle = 'rgba(16, 185, 129, 0.45)';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([]);
+            ctx.strokeRect(boxLeft, pTop, boxW, pHeight);
+          }
+
+          // 2. منطقة وقف الخسارة الحمراء (TradingView Stop-Loss Zone)
+          if (yEntry != null && ySl != null) {
+            const sTop = Math.min(yEntry, ySl);
+            const sHeight = Math.max(2, Math.abs(ySl - yEntry));
+            const slGrad = ctx.createLinearGradient(0, sTop, 0, sTop + sHeight);
+            slGrad.addColorStop(0, 'rgba(239, 68, 68, 0.06)');
+            slGrad.addColorStop(1, 'rgba(239, 68, 68, 0.18)');
+            ctx.fillStyle = slGrad;
+            ctx.fillRect(boxLeft, sTop, boxW, sHeight);
+
+            ctx.strokeStyle = 'rgba(239, 68, 68, 0.45)';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([]);
+            ctx.strokeRect(boxLeft, sTop, boxW, sHeight);
+          }
+
+          // 3. خطوط الصفقة (بدون امتداد لليسار وبدون أي نقاط دائرية تحجب الشموع)
+          const drawBoundedLine = (yVal, color, lineW, dashArr, badgeText) => {
+            if (yVal == null || yVal < 4 || yVal > h - 4) return;
+            ctx.save();
+            ctx.strokeStyle = color;
+            ctx.lineWidth = lineW;
+            ctx.setLineDash(dashArr);
+            ctx.beginPath();
+            ctx.moveTo(boxLeft, yVal);
+            ctx.lineTo(boxRight, yVal);
+            ctx.stroke();
+
+            if (badgeText && boxW >= 58) {
+              ctx.font = 'bold 10px Inter, sans-serif';
+              const tw = ctx.measureText(badgeText).width;
+              const padX = 5;
+              const pillW = tw + padX * 2;
+              const pillH = 15;
+              const pillX = Math.min(boxRight - pillW - 4, Math.max(boxLeft + 6, boxRight - pillW - 6));
+              const pillY = yVal - pillH / 2;
+
+              ctx.fillStyle = 'rgba(6, 10, 18, 0.88)';
+              ctx.fillRect(pillX, pillY, pillW, pillH);
+              ctx.strokeStyle = color;
+              ctx.lineWidth = 1;
+              ctx.strokeRect(pillX, pillY, pillW, pillH);
+
+              ctx.fillStyle = color;
+              ctx.textBaseline = 'middle';
+              ctx.fillText(badgeText, pillX + padX, yVal);
+            }
+            ctx.restore();
+          };
+
+          drawBoundedLine(yTp2, '#22c55e', 1.6, [5, 3], `TP2 ${Number(st.tp2).toFixed(2)}`);
+          drawBoundedLine(yTp1, '#10b981', 1.8, [4, 3], `TP1 +${st.netTp1Pct}%`);
+          drawBoundedLine(yEntry, '#38bdf8', 2.2, [], `ENTRY ${Number(st.entry).toFixed(2)}`);
+          drawBoundedLine(ySl, '#ef4444', 1.8, [4, 3], `SL -${st.riskPct}%`);
+
+          // شارة R:R العلوية المدمجة بأسلوب TradingView
+          if (topTargetY != null && boxW >= 72) {
+            const rrText = `🎯 R:R 1:${st.rrRatio}`;
+            ctx.font = 'bold 10px Inter, sans-serif';
+            const rtw = ctx.measureText(rrText).width + 12;
+            const rth = 16;
+            const rx = boxLeft + 4;
+            const ry = Math.max(6, topTargetY - rth - 3);
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+            ctx.fillRect(rx, ry, rtw, rth);
+            ctx.strokeStyle = 'rgba(16, 185, 129, 0.7)';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(rx, ry, rtw, rth);
+            ctx.fillStyle = '#34d399';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(rrText, rx + 6, ry + rth / 2);
+          }
+
+          ctx.restore();
+        }
+      }
+    }
+
+    // B. VIP Heat-Zones (Persistent Bid/Ask Walls)
+    if (this.activeIndicators.vip_heat_zones && this.quantOverlayData?.book?.heatZones?.length) {
+      const hzCfg = this.getIndicatorSettings('vip_heat_zones');
+      const maxZ = Math.max(1, Number(hzCfg.maxZones || 6));
+      const bidCol = hzCfg.bidColor || '#10b981';
+      const askCol = hzCfg.askColor || '#ef4444';
+      for (const hz of this.quantOverlayData.book.heatZones.slice(0, maxZ)) {
+        const y = this.candleSeries.priceToCoordinate(hz.price);
+        if (y == null) continue;
+        const isBid = hz.side === 'BID';
+        ctx.fillStyle = isBid ? 'rgba(16, 185, 129, 0.16)' : 'rgba(239, 68, 68, 0.16)';
+        ctx.fillRect(0, y - 5, maxPlotX, 10);
+        ctx.font = 'bold 10px Inter, sans-serif';
+        ctx.fillStyle = isBid ? bidCol : askCol;
+        ctx.fillText(`🔥 ${hz.side} ${hz.price.toFixed(2)} (${(hz.avgQty/1000).toFixed(0)}k)`, 14, y - 7);
+      }
+    }
+
+    // C. VIP SMC (FVG & Order Blocks)
+    if (this.activeIndicators.vip_smc && this.quantOverlayData?.smc) {
+      const smcCfg = this.getIndicatorSettings('vip_smc');
+      const fvgCol = smcCfg.color || '#38bdf8';
+      const obCol = smcCfg.obColor || '#fbbf24';
+      const smc = this.quantOverlayData.smc;
+      for (const fvg of (smc.fvgZones || [])) {
+        const yTop = this.candleSeries.priceToCoordinate(fvg.top);
+        const yBot = this.candleSeries.priceToCoordinate(fvg.bottom);
+        if (yTop == null || yBot == null) continue;
+        ctx.fillStyle = fvg.type === 'bullish' ? 'rgba(56, 189, 248, 0.14)' : 'rgba(244, 63, 94, 0.14)';
+        ctx.fillRect(w * 0.45, Math.min(yTop, yBot), Math.max(10, maxPlotX - w * 0.45), Math.max(3, Math.abs(yBot - yTop)));
+        ctx.font = '10px Inter, sans-serif';
+        ctx.fillStyle = fvgCol;
+        ctx.fillText('FVG', w * 0.46, Math.min(yTop, yBot) + 10);
+      }
+      for (const ob of (smc.orderBlocks || [])) {
+        const yTop = this.candleSeries.priceToCoordinate(ob.top);
+        const yBot = this.candleSeries.priceToCoordinate(ob.bottom);
+        if (yTop == null || yBot == null) continue;
+        ctx.strokeStyle = obCol;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(w * 0.35, Math.min(yTop, yBot), Math.max(10, maxPlotX - w * 0.35), Math.max(4, Math.abs(yBot - yTop)));
+        ctx.font = 'bold 10px Inter, sans-serif';
+        ctx.fillStyle = obCol;
+        ctx.fillText('OB', w * 0.36, Math.min(yTop, yBot) - 3);
+      }
+    }
+
+    // D. VIP Footprint Divergence Badge
+    if (this.activeIndicators.vip_footprint && this.quantOverlayData?.tape?.cvdDivergence && this.quantOverlayData.tape.cvdDivergence !== 'none') {
+      const fpCfg = this.getIndicatorSettings('vip_footprint');
+      const isBull = this.quantOverlayData.tape.cvdDivergence === 'bullish';
+      ctx.font = `bold ${fpCfg.fontSize || 12}px Inter, sans-serif`;
+      ctx.fillStyle = isBull ? (fpCfg.color || '#10b981') : '#ef4444';
+      ctx.fillText(isBull ? '⚡ Footprint: Bullish CVD Absorption' : '⚠️ Footprint: Bearish CVD Distribution', 18, 28);
+    }
+
+    // E. خط السعر الحالي المميز (Laser Current Price Line + Live Beacon) وبطاقة السعر الاحترافية على المقياس
+    this.drawDistinctCurrentPriceLine(ctx, w, h, maxPlotX, priceScaleW);
+
+    ctx.restore();
+  },
+
+  drawDistinctCurrentPriceLine(ctx, w, h, maxPlotX, priceScaleW) {
+    const badgeEl = document.getElementById('livePriceScaleBadge');
+    const valEl = document.getElementById('livePriceScaleVal');
+    const iconEl = document.getElementById('livePriceScaleIcon');
+
+    if (!this.candleSeries || !this.mainChart || !this.candlesData || !this.candlesData.length) {
+      if (badgeEl) badgeEl.classList.add('hidden');
+      return;
+    }
+
+    const lastIdx = this.candlesData.length - 1;
+    const lastCandle = this.candlesData[lastIdx];
+    const curPrice = Number(lastCandle.close || 0);
+    if (curPrice <= 0) {
+      if (badgeEl) badgeEl.classList.add('hidden');
+      return;
+    }
+
+    const yPrice = this.candleSeries.priceToCoordinate(curPrice);
+    if (yPrice == null || yPrice < 6 || yPrice > h - 22) {
+      if (badgeEl) badgeEl.classList.add('hidden');
+      return;
+    }
+
+    const isBull = Number(lastCandle.close) >= Number(lastCandle.open);
+    const mainColor = isBull ? '#10b981' : '#f43f5e';
+    const glowColor = isBull ? 'rgba(16, 185, 129, 0.28)' : 'rgba(244, 63, 94, 0.28)';
+    const timeScale = this.mainChart.timeScale();
+    let candleX = timeScale.logicalToCoordinate(lastIdx);
+    if (candleX == null) candleX = timeScale.timeToCoordinate(lastCandle.time);
+
+    ctx.save();
+    // 1. هالة مضيئة خفيفة على امتداد خط السعر الحالي لتمييزه عن أي خط مؤشر أو صفقة
+    ctx.strokeStyle = glowColor;
+    ctx.lineWidth = 4;
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(0, yPrice);
+    ctx.lineTo(maxPlotX, yPrice);
+    ctx.stroke();
+
+    // 2. خط ليزر متقطع دقيق من اليسار حتى الشمعة الحالية، وخط ليزر ساطع من الشمعة الحالية حتى عمود الأسعار
+    ctx.strokeStyle = isBull ? 'rgba(16, 185, 129, 0.55)' : 'rgba(244, 63, 94, 0.55)';
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([2, 4]);
+    ctx.beginPath();
+    ctx.moveTo(0, yPrice);
+    ctx.lineTo(candleX != null ? Math.min(candleX, maxPlotX) : maxPlotX, yPrice);
+    ctx.stroke();
+
+    if (candleX != null && candleX < maxPlotX) {
+      // إزاحة بداية خط الليزر ونقطة النبض إلى يمين الشمعة الأخيرة (في الهامش الفارغ قبل المقياس) حتى لا تغطي جسم الشمعة أو ذيولها إطلاقاً
+      const barHalfW = Math.max(6, Math.round((this.savedBarSpacing || 10) * 0.65));
+      const lineStartX = Math.min(maxPlotX - 4, Math.max(0, candleX + barHalfW));
+      const beaconX = Math.min(maxPlotX - 8, Math.max(lineStartX + 4, candleX + barHalfW + 8));
+
+      ctx.strokeStyle = mainColor;
+      ctx.lineWidth = 1.7;
+      ctx.setLineDash([6, 3, 2, 3]);
+      ctx.beginPath();
+      ctx.moveTo(lineStartX, yPrice);
+      ctx.lineTo(maxPlotX, yPrice);
+      ctx.stroke();
+
+      // 3. نقطة نبض حية (Live Beacon Dot) في المساحة الفارغة يمين آخر شمعة دون لمس جسم الشمعة
+      if (beaconX > candleX + 4 && beaconX <= maxPlotX - 6) {
+        ctx.setLineDash([]);
+        ctx.fillStyle = glowColor;
+        ctx.beginPath();
+        ctx.arc(beaconX, yPrice, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = mainColor;
+        ctx.beginPath();
+        ctx.arc(beaconX, yPrice, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 4. مؤشر سهم ماسي صغير عند حافة عمود الأسعار
+    ctx.setLineDash([]);
+    ctx.fillStyle = mainColor;
+    ctx.beginPath();
+    ctx.moveTo(maxPlotX, yPrice);
+    ctx.lineTo(maxPlotX - 6, yPrice - 4.5);
+    ctx.lineTo(maxPlotX - 6, yPrice + 4.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // 5. تحديث موضع وتصميم بطاقة السعر الاحترافية على عمود الأسعار الأيمن
+    if (badgeEl && valEl) {
+      badgeEl.classList.remove('hidden');
+      badgeEl.classList.toggle('is-bull', isBull);
+      badgeEl.classList.toggle('is-bear', !isBull);
+      badgeEl.style.top = `${Math.round(yPrice)}px`;
+      badgeEl.style.width = `${priceScaleW - 2}px`;
+      if (iconEl) iconEl.innerText = isBull ? '▲' : '▼';
+      valEl.innerText = curPrice >= 1000 ? curPrice.toFixed(1) : curPrice.toFixed(2);
+    }
+  }
+};
+
+window.CustomChartEngine = CustomChartEngine;

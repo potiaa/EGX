@@ -1,0 +1,21 @@
+{
+  "symbol": "NCMP",
+  "reuterCode": "NCMP.CA",
+  "securityId": 2329,
+  "isin": "EGS30761C026",
+  "name": "National Co. for maize products",
+  "updatedAt": "2026-11-15T00:16:57.260Z",
+  "candlesCount": 1,
+  "startDate": "2020-02-19",
+  "endDate": "2020-02-19",
+  "candles": [
+    {
+      "d": "2020-02-19",
+      "o": 10,
+      "h": 3,
+      "l": 3,
+      "c": 10,
+      "v": 17
+    }
+  ]
+}

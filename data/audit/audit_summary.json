@@ -1,0 +1,149 @@
+{
+  "generatedAt": "2026-11-15T01:10:42.620Z",
+  "sessionDate": "2026-11-15",
+  "stocks": {
+    "COMI": {
+      "name": "Commercial International Bank",
+      "officialTradesCount": 0,
+      "reconstructedTradesCount": 0,
+      "exactMatches": 0,
+      "discrepanciesCount": 0,
+      "accuracyPct": "100%",
+      "tapeChecksum": {
+        "recordedVolume": 0,
+        "exchangeReportedVolume": 0,
+        "volumeIntegrityPct": "100%",
+        "exchangeReportedTradesCount": 0
+      },
+      "cvd": 0,
+      "buyVolume": 0,
+      "sellVolume": 0,
+      "unknownVolume": 0,
+      "whalesCount": 0
+    },
+    "TMGH": {
+      "name": "Talaat Mostafa Group",
+      "officialTradesCount": 0,
+      "reconstructedTradesCount": 0,
+      "exactMatches": 0,
+      "discrepanciesCount": 0,
+      "accuracyPct": "100%",
+      "tapeChecksum": {
+        "recordedVolume": 0,
+        "exchangeReportedVolume": 0,
+        "volumeIntegrityPct": "100%",
+        "exchangeReportedTradesCount": 0
+      },
+      "cvd": 0,
+      "buyVolume": 0,
+      "sellVolume": 0,
+      "unknownVolume": 0,
+      "whalesCount": 0
+    },
+    "SNFC": {
+      "name": "Sharkia National Food",
+      "officialTradesCount": 0,
+      "reconstructedTradesCount": 0,
+      "exactMatches": 0,
+      "discrepanciesCount": 0,
+      "accuracyPct": "100%",
+      "tapeChecksum": {
+        "recordedVolume": 0,
+        "exchangeReportedVolume": 0,
+        "volumeIntegrityPct": "100%",
+        "exchangeReportedTradesCount": 0
+      },
+      "cvd": 0,
+      "buyVolume": 0,
+      "sellVolume": 0,
+      "unknownVolume": 0,
+      "whalesCount": 0
+    },
+    "ARAB": {
+      "name": "Arab Developers Holding",
+      "officialTradesCount": 0,
+      "reconstructedTradesCount": 0,
+      "exactMatches": 0,
+      "discrepanciesCount": 0,
+      "accuracyPct": "100%",
+      "tapeChecksum": {
+        "recordedVolume": 0,
+        "exchangeReportedVolume": 0,
+        "volumeIntegrityPct": "100%",
+        "exchangeReportedTradesCount": 0
+      },
+      "cvd": 0,
+      "buyVolume": 0,
+      "sellVolume": 0,
+      "unknownVolume": 0,
+      "whalesCount": 0
+    },
+    "ABUK": {
+      "name": "Abu Qir Fertilizers",
+      "officialTradesCount": 0,
+      "reconstructedTradesCount": 0,
+      "exactMatches": 0,
+      "discrepanciesCount": 0,
+      "accuracyPct": "100%",
+      "tapeChecksum": {
+        "recordedVolume": 0,
+        "exchangeReportedVolume": 0,
+        "volumeIntegrityPct": "100%",
+        "exchangeReportedTradesCount": 0
+      },
+      "cvd": 0,
+      "buyVolume": 0,
+      "sellVolume": 0,
+      "unknownVolume": 0,
+      "whalesCount": 0
+    },
+    "ETEL": {
+      "name": "Telecom Egypt",
+      "officialTradesCount": 0,
+      "reconstructedTradesCount": 0,
+      "exactMatches": 0,
+      "discrepanciesCount": 0,
+      "accuracyPct": "100%",
+      "tapeChecksum": {
+        "recordedVolume": 0,
+        "exchangeReportedVolume": 0,
+        "volumeIntegrityPct": "100%",
+        "exchangeReportedTradesCount": 0
+      },
+      "cvd": 0,
+      "buyVolume": 0,
+      "sellVolume": 0,
+      "unknownVolume": 0,
+      "whalesCount": 0
+    },
+    "ISPH": {
+      "name": "Ibnsina Pharma",
+      "officialTradesCount": 0,
+      "reconstructedTradesCount": 0,
+      "exactMatches": 0,
+      "discrepanciesCount": 0,
+      "accuracyPct": "100%",
+      "tapeChecksum": {
+        "recordedVolume": 0,
+        "exchangeReportedVolume": 0,
+        "volumeIntegrityPct": "100%",
+        "exchangeReportedTradesCount": 0
+      },
+      "cvd": 0,
+      "buyVolume": 0,
+      "sellVolume": 0,
+      "unknownVolume": 0,
+      "whalesCount": 0
+    }
+  },
+  "grandTotals": {
+    "officialTradesCount": 0,
+    "reconstructedTradesCount": 0,
+    "exactMatches": 0,
+    "priceMatches": 0,
+    "volumeMatches": 0,
+    "sideMatches": 0,
+    "discrepanciesCount": 0,
+    "overallAccuracyPct": "100%"
+  }
+}

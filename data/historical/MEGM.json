@@ -1,0 +1,29 @@
+{
+  "symbol": "MEGM",
+  "reuterCode": "MEGM.CA",
+  "securityId": 104510,
+  "isin": "EGS3C001C012",
+  "name": "Middle East For Glass Manufacturing",
+  "updatedAt": "2026-11-15T00:16:51.693Z",
+  "candlesCount": 2,
+  "startDate": "2020-08-10",
+  "endDate": "2022-04-28",
+  "candles": [
+    {
+      "d": "2020-08-10",
+      "o": 17.69,
+      "h": 18.35,
+      "l": 18.35,
+      "c": 17.69,
+      "v": 7
+    },
+    {
+      "d": "2022-04-28",
+      "o": 17.69,
+      "h": 17.69,
+      "l": 17.69,
+      "c": 17.69,
+      "v": 1404559
+    }
+  ]
+}

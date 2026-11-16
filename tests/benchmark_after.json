@@ -1,0 +1,36 @@
+{
+  "label": "after",
+  "timestamp": "2026-11-16T11:12:58.158Z",
+  "engineMetrics": {
+    "stockDnaBuildAvgMs": 0.63,
+    "quantAnalysisAvgMs": 0.13,
+    "cpuUserMs": 26.89,
+    "cpuSystemMs": 3.85,
+    "sampleScore": 97,
+    "sampleGrade": "A+"
+  },
+  "apiLatenciesMs": {
+    "health": 14.6,
+    "marketSummary": 2.9,
+    "trackRecord": 1.6,
+    "alphaScanner": 1.53,
+    "depth": 2.62,
+    "trades": 5.99,
+    "candles": 3.59,
+    "quantAnalysisEndpoint": 5.79
+  },
+  "payloadBytes": {
+    "marketSummary": 511,
+    "depth": 302,
+    "trades": 82
+  },
+  "concurrencyTest30Reqs": {
+    "totalMs": 23.49,
+    "avgPerReqMs": 0.78,
+    "errorCount": 0
+  },
+  "serverMemoryMB": {
+    "rss": 72,
+    "heapUsed": 8
+  }
+}

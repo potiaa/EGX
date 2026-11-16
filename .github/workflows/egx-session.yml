@@ -1,0 +1,63 @@
+name: EGX Autonomous Session Pulse & Archive
+
+permissions:
+  contents: read
+
+on:
+  schedule:
+    # كل 15 دقيقة من 07:00 إلى 13:00 UTC (09:00 إلى 15:00 بتوقيت القاهرة) من الأحد إلى الخميس
+    - cron: "*/15 7-13 * * 0-4"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "نوع العملية (auto / pre-session-init / session-pulse / post-session-archive)"
+        required: false
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - pre-session-init
+          - session-pulse
+          - post-session-archive
+
+jobs:
+  pulse-and-archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger Render EGX Session Action
+        env:
+          APP_URL: ${{ secrets.EGX_APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          INPUT_ACTION: ${{ github.event.inputs.action }}
+        run: |
+          if [ -z "$APP_URL" ]; then
+            echo "EGX_APP_URL secret is not configured. Skipping."
+            exit 0
+          fi
+          if [ -n "$CRON_SECRET" ]; then
+            echo "::add-mask::$CRON_SECRET"
+          fi
+          BASE_URL="${APP_URL%/}"
+          if [[ "$BASE_URL" != http* ]]; then
+            BASE_URL="https://$BASE_URL"
+          fi
+          CAIRO_HM=$(TZ="Africa/Cairo" date +%H%M)
+          echo "Cairo time (HHMM): $CAIRO_HM"
+
+          if [ -n "$INPUT_ACTION" ] && [ "$INPUT_ACTION" != "auto" ]; then
+            TARGET="$BASE_URL/api/ai/$INPUT_ACTION"
+          elif [ "$CAIRO_HM" -ge 0900 ] && [ "$CAIRO_HM" -lt 0945 ]; then
+            TARGET="$BASE_URL/api/ai/pre-session-init"
+          elif [ "$CAIRO_HM" -ge 1430 ] && [ "$CAIRO_HM" -le 1515 ]; then
+            TARGET="$BASE_URL/api/ai/post-session-archive"
+          else
+            TARGET="$BASE_URL/api/ai/session-pulse"
+          fi
+
+          echo "Calling endpoint: $TARGET"
+          curl -fsSL --retry 2 --retry-delay 5 --max-time 45 \
+            -H "x-cron-secret: $CRON_SECRET" \
+            -H "Accept: application/json" \
+            "$TARGET"
+          echo ""

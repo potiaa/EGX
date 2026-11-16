@@ -1,0 +1,37 @@
+{
+  "symbol": "SPHT_R3",
+  "reuterCode": "SPHT_r3.CA",
+  "securityId": 10102511,
+  "isin": "EGS92442C010",
+  "name": "Subscription rights for Shams Pyramids Hotels and Tourist Facilities Company -3",
+  "updatedAt": "2026-11-15T00:17:15.228Z",
+  "candlesCount": 3,
+  "startDate": "2025-10-02",
+  "endDate": "2025-10-12",
+  "candles": [
+    {
+      "d": "2025-10-02",
+      "o": 0.91,
+      "h": 1.29,
+      "l": 1.29,
+      "c": 0.91,
+      "v": 108
+    },
+    {
+      "d": "2025-10-08",
+      "o": 0.91,
+      "h": 1.28,
+      "l": 1.28,
+      "c": 0.91,
+      "v": 1
+    },
+    {
+      "d": "2025-10-12",
+      "o": 0.91,
+      "h": 0.52,
+      "l": 0.52,
+      "c": 0.91,
+      "v": 1
+    }
+  ]
+}
