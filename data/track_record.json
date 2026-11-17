@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-11-17T22:27:49.905Z",
+  "updatedAt": "2026-11-17T22:32:48.979Z",
   "signals": [
     {
       "id": "SIG_INFI_20261118_16206",
@@ -205,20 +205,22 @@
       "tp2Label": "هدف ثانٍ (TP2)",
       "t0Note": "",
       "status": "TP1_HIT",
-      "lifecycleStatus": "TP1",
+      "lifecycleStatus": "TP2",
       "tp1Reached": true,
-      "tp2Reached": false,
+      "tp2Reached": true,
       "earlyExitWarning": false,
-      "pnlPct": 3.45,
-      "lastPrice": 10.42,
+      "pnlPct": 5.69,
+      "lastPrice": 16.95,
       "createdAt": 1794952220919,
       "tp1HitAt": 1794952220921,
-      "tp2HitAt": null,
-      "closedAt": null,
-      "closeReason": null,
-      "notifiedEvents": {},
+      "tp2HitAt": 1794954768975,
+      "closedAt": 1794954768975,
+      "closeReason": "تحقق الهدف الثاني الكامل (TP2)",
+      "notifiedEvents": {
+        "TP2": 1794954768979
+      },
       "_isNew": true,
-      "lastTransition": "TP1"
+      "lastTransition": "TP2"
     }
   ]
 }
