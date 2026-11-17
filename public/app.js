@@ -934,9 +934,6 @@ function renderTopIndices() {
       2
     )
   ];
-      'idx-theme-cyan'
-    )
-  ];
 
   const joinedCards = cardsHtml.join('');
   if (joinedCards !== lastTopIndicesSig) {
