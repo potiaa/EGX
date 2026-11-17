@@ -828,13 +828,15 @@ function renderTopIndices() {
   const h = highlightCards;
   const isMobile = window.innerWidth <= 768;
 
-  const renderCard = (desktopTitle, mobileTitle, price, change, subText, onclickCode, unit = '', cardAccent = 'idx-theme-blue') => {
+  const renderCard = (desktopTitle, mobileTitle, price, change, subText, onclickCode, unit = '', cardAccent = 'idx-theme-blue', maxDecimals = 0) => {
     const chgNum = Number(change || 0);
     const isUp = chgNum > 0;
     const isDown = chgNum < 0;
     const colorClass = isUp ? 'up' : (isDown ? 'down' : 'neutral');
     const sign = isUp ? '▲ +' : (isDown ? '▼ ' : '');
-    const priceStr = typeof price === 'number' ? price.toLocaleString('en-US', { maximumFractionDigits: 2 }) : price;
+    const priceStr = typeof price === 'number'
+      ? (maxDecimals === 0 ? Math.round(price).toLocaleString('en-US') : price.toLocaleString('en-US', { minimumFractionDigits: maxDecimals, maximumFractionDigits: maxDecimals }))
+      : price;
     const changeStr = typeof change === 'number' ? `${sign}${chgNum.toFixed(2)}%` : '';
     const displayTitle = isMobile ? mobileTitle : desktopTitle;
 
@@ -854,7 +856,7 @@ function renderTopIndices() {
   };
 
   const cardsHtml = [
-    // 1. EGX 30
+    // 1. EGX 30 (أرقام صحيحة بدون قروش)
     renderCard(
       'EGX 30',
       'EGX 30',
@@ -863,10 +865,11 @@ function renderTopIndices() {
       '',
       "selectStockForChart('EGX:EGX30')",
       isMobile ? '' : 'نقطة',
-      'idx-theme-cyan'
+      'idx-theme-cyan',
+      0
     ),
 
-    // 2. EGX 70
+    // 2. EGX 70 EWI (أرقام صحيحة بدون قروش)
     renderCard(
       'EGX 70 EWI',
       'EGX 70',
@@ -875,10 +878,11 @@ function renderTopIndices() {
       '',
       "selectStockForChart('EGX:EGX70EWI')",
       isMobile ? '' : 'نقطة',
-      'idx-theme-emerald'
+      'idx-theme-emerald',
+      0
     ),
 
-    // 3. EGX 100
+    // 3. EGX 100 EWI (أرقام صحيحة بدون قروش)
     renderCard(
       'EGX 100 EWI',
       'EGX 100',
@@ -887,31 +891,34 @@ function renderTopIndices() {
       '',
       "selectStockForChart('EGX:EGX100EWI')",
       isMobile ? '' : 'نقطة',
-      'idx-theme-purple'
+      'idx-theme-purple',
+      0
     ),
 
-    // 4. Gold Ounce ($)
+    // 4. Gold Ounce ($) (أرقام صحيحة بدون كسور أو قروش)
     renderCard(
       'Gold ($)',
       'Gold',
-      (typeof h.gold?.ounceUsd === 'number' && h.gold.ounceUsd > 0) ? `$${h.gold.ounceUsd.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}` : '--',
+      (typeof h.gold?.ounceUsd === 'number' && h.gold.ounceUsd > 0) ? `$${Math.round(h.gold.ounceUsd).toLocaleString('en-US')}` : '--',
       h.gold?.change || 0,
       '',
       "selectStockForChart('TVC:GOLD')",
       isMobile ? '' : 'USD',
-      'idx-theme-gold'
+      'idx-theme-gold',
+      0
     ),
 
     // 5. Local Gold 21k (جولد)
     renderCard(
       'جولد عيار 21',
       'جولد',
-      (typeof h.gold.price21 === 'number' && h.gold.price21 > 0) ? h.gold.price21.toLocaleString('en-US') : '--',
+      (typeof h.gold.price21 === 'number' && h.gold.price21 > 0) ? Math.round(h.gold.price21).toLocaleString('en-US') : '--',
       h.gold.change,
-      (typeof h.gold.price24 === 'number' && h.gold.price24 > 0) ? `24k: ${h.gold.price24.toLocaleString('en-US')}` : '',
+      (typeof h.gold.price24 === 'number' && h.gold.price24 > 0) ? `24k: ${Math.round(h.gold.price24).toLocaleString('en-US')}` : '',
       "selectStockForChart('TVC:GOLD')",
       'ج.م',
-      'idx-theme-gold'
+      'idx-theme-gold',
+      0
     ),
 
     // 6. USD / EGP (سعر الدولار)
@@ -923,6 +930,10 @@ function renderTopIndices() {
       '',
       "selectStockForChart('FX_IDC:USDEGP')",
       'ج.م',
+      'idx-theme-cyan',
+      2
+    )
+  ];
       'idx-theme-cyan'
     )
   ];
@@ -1360,9 +1371,9 @@ async function loadCustomChartCandles(isUserAction = false) {
 
     const reqSeq = symbolSwitchSeq;
     let data = null;
-    // استراتيجية التحميل المرنة ذاتية التعافي (4 محاولات تلقائية مع معالجة استيقاظ السيرفر 502/503/504)
-    const candleBackoffs = [1000, 2500, 4000, 6000];
-    for (let attempt = 1; attempt <= 4; attempt++) {
+    // استراتيجية التحميل المرنة ذاتية التعافي (6 محاولات تلقائية تغطي فترات استيقاظ السيرفر السحابي 502/503/504)
+    const candleBackoffs = [800, 1500, 2500, 4000, 6000, 8000];
+    for (let attempt = 1; attempt <= 6; attempt++) {
       try {
         const res = await fetchWithTimeout(
           `/api/candles?symbol=${encodeURIComponent(rawSymbol)}&interval=${currentChartInterval}&count=400`,
@@ -1381,7 +1392,7 @@ async function loadCustomChartCandles(isUserAction = false) {
       }
       const currentCleanCheck = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '');
       if (requestedSym !== currentCleanCheck || reqSeq !== symbolSwitchSeq) return;
-      if (attempt < 4) await new Promise(r => setTimeout(r, candleBackoffs[attempt - 1]));
+      if (attempt < 6) await new Promise(r => setTimeout(r, candleBackoffs[attempt - 1]));
     }
 
     // فحص أمني لمنع Race Condition في حال قام المستخدم بتبديل السهم أو الفريم أثناء التحميل
@@ -1809,15 +1820,25 @@ function renderLeadersList() {
 
     const isSelected = String(s.symbol).toUpperCase() === activeClean;
 
-    const stMeta = allStocks.find(x => x.symbol === s.symbol);
-    const displayName = (stMeta && stMeta.name && !stMeta.name.startsWith('EGS')) ? stMeta.name : (s.name || s.symbol);
+    const stMeta = allStocks.find(x => x.symbol === s.symbol || x.cleanSymbol === s.symbol);
+    let displayTicker = s.symbol;
+    if (displayTicker.startsWith('EGS')) {
+      if (stMeta && stMeta.cleanSymbol && !stMeta.cleanSymbol.startsWith('EGS')) {
+        displayTicker = stMeta.cleanSymbol;
+      } else if (stMeta && stMeta.symbol && !stMeta.symbol.startsWith('EGS')) {
+        displayTicker = stMeta.symbol;
+      } else {
+        displayTicker = displayTicker.replace(/^EGS[A-Z0-9]+-?\s*/i, '').trim() || displayTicker.slice(0, 8);
+      }
+    }
+    const displayName = (stMeta && stMeta.name && !stMeta.name.startsWith('EGS')) ? stMeta.name : (s.name || displayTicker);
 
     return `
       <div class="leader-item deck-row-item ${dirClass} ${isSelected ? 'is-active-stock' : ''}" onclick="selectStockForChart('${s.symbol}')">
         <div class="deck-row-col col-sym">
           <div class="deck-sym-wrap">
             <span class="deck-rank-badge">#${idx + 1}</span>
-            <span class="deck-sym-ticker">${s.symbol}</span>
+            <span class="deck-sym-ticker">${displayTicker}</span>
           </div>
           <span class="deck-sym-subname" title="${displayName}">${displayName}</span>
         </div>
@@ -2692,17 +2713,26 @@ function switchRightPanelTab(tabName) {
   const btnAuction = document.getElementById('tabBtnAuction');
   const paneTrades = document.getElementById('paneTrades');
   const paneAuction = document.getElementById('paneAuction');
+  const limitBtns = document.getElementById('tapeLimitButtons');
 
   if (tabName === 'trades') {
     if (btnTrades) btnTrades.classList.add('active');
     if (btnAuction) btnAuction.classList.remove('active');
     if (paneTrades) paneTrades.classList.remove('hidden');
-    if (paneAuction) paneAuction.classList.add('hidden');
+    if (paneAuction) {
+      paneAuction.classList.add('hidden');
+      paneAuction.style.display = 'none';
+    }
+    if (limitBtns) limitBtns.style.display = 'inline-flex';
   } else {
     if (btnTrades) btnTrades.classList.remove('active');
     if (btnAuction) btnAuction.classList.add('active');
     if (paneTrades) paneTrades.classList.add('hidden');
-    if (paneAuction) paneAuction.classList.remove('hidden');
+    if (paneAuction) {
+      paneAuction.classList.remove('hidden');
+      paneAuction.style.display = 'block';
+    }
+    if (limitBtns) limitBtns.style.display = 'none';
   }
 }
 

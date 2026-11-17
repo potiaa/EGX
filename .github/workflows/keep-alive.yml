@@ -17,7 +17,7 @@ jobs:
     steps:
       - name: Send External Inbound Pulse to Render
         run: |
-          TARGET="https://egx-vuyy.onrender.com/api/health"
+          TARGET="https://egx-vuyy.onrender.com/api/health?_t=$(date +%s)"
           echo "Sending external heartbeat to: $TARGET"
           HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" --retry 3 --retry-delay 3 --max-time 25 "$TARGET" || echo "000")
           echo "Render response HTTP status: $HTTP_STATUS"
@@ -25,5 +25,5 @@ jobs:
             echo "✔ Render Free Tier is HOT and AWAKE (200 OK)."
           else
             echo "⚠ Render status $HTTP_STATUS, waking up service via root endpoint..."
-            curl -s -o /dev/null --retry 2 --max-time 40 "https://egx-vuyy.onrender.com/" || true
+            curl -s -o /dev/null --retry 3 --retry-delay 4 --max-time 45 "https://egx-vuyy.onrender.com/?_t=$(date +%s)" || true
           fi

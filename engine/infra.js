@@ -438,25 +438,37 @@ const SelfPingManager = {
     if (this.timer) return;
     const targetUrl = (process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_APP_URL || 'https://egx-vuyy.onrender.com').trim().replace(/\/+$/, '');
 
-    // إرسال نبضة أولى بعد 15 ثانية لتسجيل الاستيقاظ
+    // إرسال نبضة أولى بعد 10 ثوانٍ لتسجيل الاستيقاظ
     setTimeout(async () => {
       try {
-        await fetch(`${targetUrl}/api/health`, {
-          headers: { 'User-Agent': 'EGX-SelfPing/1.0' },
-          signal: AbortSignal.timeout(6000)
-        });
+        await Promise.allSettled([
+          fetch(`${targetUrl}/api/health?_t=${Date.now()}`, {
+            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) EGX-KeepAlive/2.0' },
+            signal: AbortSignal.timeout(8000)
+          }),
+          fetch(`${targetUrl}/?_t=${Date.now()}`, {
+            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) EGX-KeepAlive/2.0' },
+            signal: AbortSignal.timeout(8000)
+          })
+        ]);
       } catch (e) {}
-    }, 15000);
+    }, 10000);
 
-    // تكرار النبضة الخارجية كل 7 دقائق على مدار الـ 24 ساعة لضمان يقظة السيرفر الدائمة
+    // تكرار النبضة الخارجية كل 4.5 دقيقة على مدار الـ 24 ساعة لضمان يقظة السيرفر الدائمة ومنع نوم 15 دقيقة
     this.timer = setInterval(async () => {
       try {
-        await fetch(`${targetUrl}/api/health`, {
-          headers: { 'User-Agent': 'EGX-SelfPing/1.0' },
-          signal: AbortSignal.timeout(7000)
-        });
+        await Promise.allSettled([
+          fetch(`${targetUrl}/api/health?_t=${Date.now()}`, {
+            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) EGX-KeepAlive/2.0' },
+            signal: AbortSignal.timeout(9000)
+          }),
+          fetch(`${targetUrl}/?_t=${Date.now()}`, {
+            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) EGX-KeepAlive/2.0' },
+            signal: AbortSignal.timeout(9000)
+          })
+        ]);
       } catch (e) {}
-    }, 7 * 60 * 1000);
+    }, 4.5 * 60 * 1000);
     if (this.timer.unref) this.timer.unref();
   }
 };
