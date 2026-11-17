@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-11-17T18:45:59.974Z",
+  "updatedAt": "2026-11-17T18:52:34.956Z",
   "signals": [
     {
       "id": "SIG_TMGH_TEST_1794941159958_20261117_5000",
@@ -92,20 +92,22 @@
       "tp2Label": "هدف ثانٍ (TP2)",
       "t0Note": "",
       "status": "TP1_HIT",
-      "lifecycleStatus": "TP1",
+      "lifecycleStatus": "TP2",
       "tp1Reached": true,
-      "tp2Reached": false,
+      "tp2Reached": true,
       "earlyExitWarning": false,
-      "pnlPct": 3.45,
-      "lastPrice": 10.42,
+      "pnlPct": 5.69,
+      "lastPrice": 16.95,
       "createdAt": 1794940975662,
       "tp1HitAt": 1794940975664,
-      "tp2HitAt": null,
-      "closedAt": null,
-      "closeReason": null,
-      "notifiedEvents": {},
+      "tp2HitAt": 1794941554955,
+      "closedAt": 1794941554955,
+      "closeReason": "تحقق الهدف الثاني الكامل (TP2)",
+      "notifiedEvents": {
+        "TP2": 1794941554956
+      },
       "_isNew": true,
-      "lastTransition": "TP1"
+      "lastTransition": "TP2"
     }
   ]
 }
