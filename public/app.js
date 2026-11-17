@@ -3619,51 +3619,118 @@ function dismissYounitBanner() {
   }
 }
 
+let younitRetryTimer = null;
+
+function renderYounitStatusHtml(st, noticeHtml = '') {
+  const isYounit = st.activeStream === 'YOUNIT_LIVE';
+  const expStr = st.expiresAtMs ? new Date(st.expiresAtMs).toLocaleString('ar-EG', { timeZone: 'Africa/Cairo' }) : 'غير محدد';
+  return `
+    <div><strong>المصدر النشط الآن:</strong> <span style="color:${isYounit ? '#34d399' : '#fbbf24'}; font-weight:800;">${isYounit ? '🟢 Younit Live (0ms)' : '🟡 Halan V39 (تحويل تلقائي آمن)'}</span></div>
+    <div><strong>حالة البث اللحظي (Lightstreamer):</strong> ${st.lsStatus || '--'}</div>
+    <div><strong>صلاحية التوكن:</strong> ${st.tokenValid ? ('✅ ساري (ينتهي: ' + expStr + ')') : '⚠️ غير مفعّل / منتهي'}</div>
+    ${st.lastError ? `<div style="color:#f87171;"><strong>السبب:</strong> ${st.lastError}</div>` : ''}
+    ${noticeHtml ? `<div style="margin-top:6px;">${noticeHtml}</div>` : ''}
+  `;
+}
+
 async function openYounitModal() {
   const modal = document.getElementById('younitTokenModal');
   const box = document.getElementById('younitStatusBox');
   if (!modal) return;
   modal.classList.remove('hidden');
-  if (box) box.innerHTML = '<span style="color:#38bdf8;">⏳ جاري فحص حالة اتصال Younit & Halan V39...</span>';
-  
+
+  if (younitRetryTimer) {
+    clearInterval(younitRetryTimer);
+    younitRetryTimer = null;
+  }
+
+  // 1. تطبيق Stale-While-Revalidate: عرض آخر حالة معروفة فوراً في 0ms
+  if (lastYounitStatus && box) {
+    box.innerHTML = renderYounitStatusHtml(lastYounitStatus, '<span style="color:#38bdf8; font-size:11px;">🔄 جاري التحقق من أحدث حالة...</span>');
+  } else if (box) {
+    box.innerHTML = '<span style="color:#38bdf8;">⏳ جاري فحص حالة اتصال Younit & Halan V39...</span>';
+  }
+
+  const backoffs = [1200, 2500, 4000, 6000];
   let st = null;
-  for (let attempt = 1; attempt <= 2; attempt++) {
+
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    let isColdStartOrNetworkErr = false;
     try {
-      const res = await fetchWithTimeout('/api/younit/status', {}, 10000);
+      const res = await fetchWithTimeout(`/api/younit/status?_t=${Date.now()}`, {
+        cache: 'no-store',
+        headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' }
+      }, 12000);
+
       if (res && res.ok) {
         st = await res.json();
         break;
+      } else if (res && (res.status === 502 || res.status === 503 || res.status === 504)) {
+        isColdStartOrNetworkErr = true;
       }
-    } catch (e) {}
-    if (attempt < 2) {
-      if (box) box.innerHTML = '<span style="color:#38bdf8;">⏳ جاري الاتصال بالسيرفر وتأكيد حالة البث...</span>';
-      await new Promise(r => setTimeout(r, 1200));
+    } catch (e) {
+      isColdStartOrNetworkErr = true;
+    }
+
+    if (attempt < 4) {
+      const waitNotice = isColdStartOrNetworkErr
+        ? `<span style="color:#38bdf8;">⏳ جاري استيقاظ خادم المنصة السحابي (Render)... المحاولة (${attempt} من 4)... يرجى الانتظار بضع ثوانٍ.</span>`
+        : `<span style="color:#38bdf8;">⏳ جاري الاتصال بالسيرفر وتأكيد حالة البث (المحاولة ${attempt} من 4)...</span>`;
+
+      if (box) {
+        if (lastYounitStatus) {
+          box.innerHTML = renderYounitStatusHtml(lastYounitStatus, waitNotice);
+        } else {
+          box.innerHTML = waitNotice;
+        }
+      }
+      await new Promise(r => setTimeout(r, backoffs[attempt - 1]));
     }
   }
 
   if (st) {
     updateLiveStreamUI(st);
-    const isYounit = st.activeStream === 'YOUNIT_LIVE';
-    const expStr = st.expiresAtMs ? new Date(st.expiresAtMs).toLocaleString('ar-EG', { timeZone: 'Africa/Cairo' }) : 'غير محدد';
     if (box) {
-      box.innerHTML = `
-        <div><strong>المصدر النشط الآن:</strong> <span style="color:${isYounit ? '#34d399' : '#fbbf24'}; font-weight:800;">${isYounit ? '🟢 Younit Live (0ms)' : '🟡 Halan V39 (تحويل تلقائي آمن)'}</span></div>
-        <div><strong>حالة البث اللحظي (Lightstreamer):</strong> ${st.lsStatus || '--'}</div>
-        <div><strong>صلاحية التوكن:</strong> ${st.tokenValid ? ('✅ ساري (ينتهي: ' + expStr + ')') : '⚠️ غير مفعّل / منتهي'}</div>
-        ${st.lastError ? `<div style="color:#f87171;"><strong>السبب:</strong> ${st.lastError}</div>` : ''}
-      `;
+      box.innerHTML = renderYounitStatusHtml(st);
     }
   } else {
-    if (box) {
-      box.innerHTML = `
+    // فشل كافة المحاولات الأربعة: الحفاظ على آخر حالة معروفة إن وجدت + عد تنازلي لإعادة المحاولة (5 ثوانٍ) وزر يدوي
+    let secondsLeft = 5;
+    const renderFailureBox = () => {
+      if (!box) return;
+      const errorContent = `
         <div style="color:#f87171; margin-bottom:6px;">⚠️ تعذر جلب الحالة (قد يكون السيرفر في وضع الاستيقاظ المؤقت أو انتهت المهلة).</div>
-        <button type="button" onclick="openYounitModal()" style="background:rgba(56,189,248,0.2); border:1px solid rgba(56,189,248,0.4); color:#38bdf8; padding:4px 12px; border-radius:5px; font-size:12px; font-weight:700; cursor:pointer;">🔄 إعادة المحاولة الآن</button>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:4px;">
+          <button type="button" onclick="openYounitModal()" style="background:rgba(56,189,248,0.2); border:1px solid rgba(56,189,248,0.4); color:#38bdf8; padding:4px 12px; border-radius:5px; font-size:12px; font-weight:700; cursor:pointer;">🔄 إعادة المحاولة الآن</button>
+          <span style="color:#94a3b8; font-size:11px;">إعادة المحاولة تلقائياً خلال (${secondsLeft}) ثوانٍ...</span>
+        </div>
       `;
-    }
+      if (lastYounitStatus) {
+        box.innerHTML = renderYounitStatusHtml(lastYounitStatus, errorContent);
+      } else {
+        box.innerHTML = errorContent;
+      }
+    };
+
+    renderFailureBox();
+    younitRetryTimer = setInterval(() => {
+      secondsLeft--;
+      if (secondsLeft <= 0) {
+        clearInterval(younitRetryTimer);
+        younitRetryTimer = null;
+        openYounitModal();
+      } else {
+        renderFailureBox();
+      }
+    }, 1000);
   }
 }
 
 function closeYounitModal() {
+  if (younitRetryTimer) {
+    clearInterval(younitRetryTimer);
+    younitRetryTimer = null;
+  }
   const modal = document.getElementById('younitTokenModal');
   if (modal) modal.classList.add('hidden');
 }

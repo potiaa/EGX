@@ -841,13 +841,14 @@ const YounitEngine = {
     const remainingMs = this.expiresAtMs > 0 ? (this.expiresAtMs - now) : null;
     const isExpiringSoon = remainingMs !== null && remainingMs > 0 && remainingMs <= 20 * 60 * 1000;
     const isExpired = remainingMs !== null && remainingMs <= 0 && this.hasCredentials();
-    const hasAuthErr = Boolean(this.lastAuthError || (this.lsLastError && this.lsLastError.toLowerCase().includes('auth')));
+    const lsErrStr = this.lsLastError ? String(this.lsLastError.message || this.lsLastError) : '';
+    const hasAuthErr = Boolean(this.lastAuthError || (lsErrStr && lsErrStr.toLowerCase().includes('auth')));
 
     let level = 'OK';
     let message = null;
     if (hasAuthErr) {
       level = 'ERROR';
-      message = this.lastAuthError || this.lsLastError;
+      message = this.lastAuthError || lsErrStr || 'خطأ في المصادقة';
     } else if (isExpired) {
       level = 'EXPIRED';
       message = 'انتهت صلاحية توكن Younit API — المنصة تعمل الآن بخط Halan V39 الاحتياطي.';
@@ -934,24 +935,60 @@ const YounitEngine = {
     if (this.expiryMonitorTimer.unref) this.expiryMonitorTimer.unref();
   },
 
+  async reconnect(forceAuth = false) {
+    if (forceAuth || !this.isTokenValid()) {
+      if (this.credentials.tradingId && this.credentials.apiKey) {
+        await this.authenticate(true).catch(() => {});
+      }
+    }
+    this.lastReconnectAttempt = 0;
+    this.isReconnecting = false;
+    this.reconnectLightstreamer();
+    return this.getStatus();
+  },
+
   getStatus() {
-    const alert = this.getAlertState();
-    const activeStream = (this.isTokenValid() && this.lsConnected) ? 'YOUNIT_LIVE' : 'HALAN_V39';
+    let alert = { level: 'OK', message: null, remainingMs: null };
+    try {
+      alert = this.getAlertState();
+    } catch (e) {
+      alert = { level: 'ERROR', message: String(e?.message || e), remainingMs: null };
+    }
+
+    const tokenValid = Boolean(this.isTokenValid());
+    const lsConnected = Boolean(this.lsConnected);
+    const activeStream = (tokenValid && lsConnected) ? 'YOUNIT_LIVE' : 'HALAN_V39';
+
+    const lastErr = this.lastAuthError
+      ? String(this.lastAuthError.message || this.lastAuthError)
+      : (this.lsLastError ? String(this.lsLastError.message || this.lsLastError) : null);
+
+    let activeSubs = [];
+    try {
+      if (this.subscriptions && typeof this.subscriptions.keys === 'function') {
+        activeSubs = Array.from(this.subscriptions.keys());
+      }
+    } catch (_) {}
+
     return {
       activeStream,
-      younitConfigured: this.hasCredentials(),
+      younitConfigured: Boolean(this.hasCredentials()),
       lightstreamerInstalled: Boolean(LightstreamerPkg),
-      lsConnected: this.lsConnected,
-      lsStatus: this.lsStatus,
-      tokenValid: this.isTokenValid(),
-      expiresAtMs: this.expiresAtMs || null,
-      remainingMinutes: alert.remainingMs !== null ? Math.max(0, Math.round(alert.remainingMs / 60000)) : null,
-      lastError: this.lastAuthError || this.lsLastError || null,
-      activeSubscriptions: Array.from(this.subscriptions.keys()),
-      marketMasterCount: this.symbolToMeta.size,
-      marketStats: this.marketStats,
-      indicesStats: this.indicesStats,
-      alert
+      lsConnected,
+      lsStatus: typeof this.lsStatus === 'string' ? this.lsStatus : (this.lsStatus ? String(this.lsStatus) : 'DISCONNECTED'),
+      tokenValid,
+      expiresAtMs: (typeof this.expiresAtMs === 'number' && Number.isFinite(this.expiresAtMs) && this.expiresAtMs > 0) ? this.expiresAtMs : null,
+      remainingMinutes: (alert && typeof alert.remainingMs === 'number' && Number.isFinite(alert.remainingMs)) ? Math.max(0, Math.round(alert.remainingMs / 60000)) : null,
+      lastError: lastErr,
+      activeSubscriptions: activeSubs,
+      marketMasterCount: (this.symbolToMeta && typeof this.symbolToMeta.size === 'number') ? this.symbolToMeta.size : 0,
+      marketStats: this.marketStats ? { ...this.marketStats } : {},
+      indicesStats: this.indicesStats ? { ...this.indicesStats } : {},
+      alert: {
+        level: alert?.level || 'OK',
+        message: alert?.message ? String(alert.message) : null,
+        remainingMs: (typeof alert?.remainingMs === 'number' && Number.isFinite(alert.remainingMs)) ? alert.remainingMs : null
+      }
     };
   }
 };

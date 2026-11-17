@@ -2529,6 +2529,18 @@ const server = http.createServer(async (req, res) => {
   const reqUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = reqUrl.pathname;
 
+  // دعم كامل لـ CORS وطلبات OPTIONS المسبقة لمسارات /api/younit/*
+  if (pathname.startsWith('/api/younit/')) {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+  }
+
   // API 0: البث المباشر الفوري للمؤشرات العامة والسيولة ثانية بثانية (Live Market Summary)
   if (pathname === '/api/market-summary') {
     const liveLiq = MarketLiquidityTracker.getLiquidity();
@@ -4273,7 +4285,44 @@ function normalizeDigits(str) {
 
   // API 9.3: حالة نظام Younit API الهجين (Live Stream + Expiry Status)
   if (pathname === '/api/younit/status') {
-    sendJsonResponse(req, res, 200, { success: true, ...YounitEngine.getStatus() });
+    try {
+      const st = YounitEngine.getStatus();
+      sendJsonResponse(req, res, 200, { success: true, ...st });
+    } catch (err) {
+      sendJsonResponse(req, res, 200, {
+        success: false,
+        activeStream: 'HALAN_V39',
+        tokenValid: false,
+        lastError: 'تعذر قراءة حالة المحرك: ' + (err?.message || err),
+        degraded: true
+      });
+    }
+    return;
+  }
+
+  // API 9.5: إعادة الاتصال اليدوي/الديناميكي بـ Lightstreamer / Younit
+  if (pathname === '/api/younit/reconnect' && req.method === 'POST') {
+    try {
+      if (typeof YounitEngine.reconnect === 'function') {
+        await YounitEngine.reconnect(true);
+      } else {
+        YounitEngine.lastReconnectAttempt = 0;
+        YounitEngine.isReconnecting = false;
+        YounitEngine.reconnectLightstreamer();
+      }
+      const st = YounitEngine.getStatus();
+      sendJsonResponse(req, res, 200, {
+        success: true,
+        message: 'تمت محاولة إعادة الاتصال بمحرك Younit بنجاح',
+        ...st
+      });
+    } catch (err) {
+      sendJsonResponse(req, res, 200, {
+        success: false,
+        message: 'فشلت محاولة إعادة الاتصال: ' + (err?.message || err),
+        ...YounitEngine.getStatus()
+      });
+    }
     return;
   }
 
