@@ -501,17 +501,17 @@ function renderSideWatchlist() {
     const isSelected = rawSym.toUpperCase() === activeClean;
 
     return `
-      <div class="wl-row wl-chip-card ${colorClass} ${isSelected ? 'is-active-stock' : ''}" onclick="selectStockForChart('${rawSym}')">
-        <div class="wl-sym-box">
-          <div class="wl-sym-line">
-            <span class="wl-sym">${rawSym}</span>
-            <span class="wl-chg-pill ${colorClass}">${sign}${chg.toFixed(2)}%</span>
+      <div class="wl-row deck-row-item ${colorClass} ${isSelected ? 'is-active-stock' : ''}" onclick="selectStockForChart('${rawSym}')">
+        <div class="deck-row-col col-sym">
+          <div class="deck-sym-wrap">
+            <span class="deck-sym-ticker">${rawSym}</span>
           </div>
-          <span class="wl-name" title="${name}">${name}</span>
+          <span class="deck-sym-subname" title="${name}">${name}</span>
         </div>
-        <div class="wl-price-box">
-          <span class="wl-price">${price}</span>
-          <button class="wl-remove-btn" onclick="event.stopPropagation(); removeStockFromActiveWatchlist('${rawSym}')" title="حذف من القائمة">✕</button>
+        <div class="deck-row-col col-stats">
+          <span class="deck-val-price">${price} ج.م</span>
+          <span class="deck-pill-badge ${colorClass}">${sign}${chg.toFixed(2)}%</span>
+          <button class="deck-remove-btn" onclick="event.stopPropagation(); removeStockFromActiveWatchlist('${rawSym}')" title="حذف من القائمة">✕</button>
         </div>
       </div>
     `;
@@ -1360,13 +1360,14 @@ async function loadCustomChartCandles(isUserAction = false) {
 
     const reqSeq = symbolSwitchSeq;
     let data = null;
-    // استراتيجية التحميل المرنة ذاتية التعافي (3 محاولات تلقائية مع تأخير تصاعدي لمنع شاشات الخطأ المؤقتة)
-    for (let attempt = 1; attempt <= 3; attempt++) {
+    // استراتيجية التحميل المرنة ذاتية التعافي (4 محاولات تلقائية مع معالجة استيقاظ السيرفر 502/503/504)
+    const candleBackoffs = [1000, 2500, 4000, 6000];
+    for (let attempt = 1; attempt <= 4; attempt++) {
       try {
         const res = await fetchWithTimeout(
           `/api/candles?symbol=${encodeURIComponent(rawSymbol)}&interval=${currentChartInterval}&count=400`,
           { signal: getSymbolSignal() },
-          10000
+          12000
         );
         if (res && res.ok) {
           const json = await res.json();
@@ -1380,7 +1381,7 @@ async function loadCustomChartCandles(isUserAction = false) {
       }
       const currentCleanCheck = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '');
       if (requestedSym !== currentCleanCheck || reqSeq !== symbolSwitchSeq) return;
-      if (attempt < 3) await new Promise(r => setTimeout(r, attempt * 800));
+      if (attempt < 4) await new Promise(r => setTimeout(r, candleBackoffs[attempt - 1]));
     }
 
     // فحص أمني لمنع Race Condition في حال قام المستخدم بتبديل السهم أو الفريم أثناء التحميل
@@ -1420,6 +1421,11 @@ let currentIndDropSearch = '';
 
 function toggleIndicatorsDropdown(event) {
   if (event) event.stopPropagation();
+  const tfMenu = document.getElementById('tvTfDropdownMenu');
+  const cndMenu = document.getElementById('tvCandleDropdownMenu');
+  if (tfMenu) tfMenu.classList.add('hidden');
+  if (cndMenu) cndMenu.classList.add('hidden');
+
   const menu = document.getElementById('tvIndDropdownMenu');
   if (!menu) return;
   if (!menu.classList.contains('hidden')) {
@@ -1803,17 +1809,22 @@ function renderLeadersList() {
 
     const isSelected = String(s.symbol).toUpperCase() === activeClean;
 
+    const stMeta = allStocks.find(x => x.symbol === s.symbol);
+    const displayName = (stMeta && stMeta.name && !stMeta.name.startsWith('EGS')) ? stMeta.name : (s.name || s.symbol);
+
     return `
-      <div class="leader-item leader-chip-card ${dirClass} ${isSelected ? 'is-active-stock' : ''}" onclick="selectStockForChart('${s.symbol}')">
-        <div class="leader-info">
-          <div class="leader-top-line">
-            <span class="leader-rank">#${idx + 1}</span>
-            <span class="leader-sym">${s.symbol}</span>
-            <span class="leader-val-pill ${dirClass}">${primaryMetric}</span>
+      <div class="leader-item deck-row-item ${dirClass} ${isSelected ? 'is-active-stock' : ''}" onclick="selectStockForChart('${s.symbol}')">
+        <div class="deck-row-col col-sym">
+          <div class="deck-sym-wrap">
+            <span class="deck-rank-badge">#${idx + 1}</span>
+            <span class="deck-sym-ticker">${s.symbol}</span>
           </div>
-          <span class="leader-name" title="${s.name}">${s.name}</span>
+          <span class="deck-sym-subname" title="${displayName}">${displayName}</span>
         </div>
-        <div class="leader-price-tag">${subMetric}</div>
+        <div class="deck-row-col col-stats">
+          <span class="deck-val-price">${subMetric}</span>
+          <span class="deck-pill-badge ${dirClass}">${primaryMetric}</span>
+        </div>
       </div>
     `;
   }).join('');
@@ -2751,11 +2762,18 @@ function formatTradeQty(qty) {
 
 function renderTradesTape(trades, streamSource = null, fallbackReason = null) {
   const countBadge = document.getElementById('tradesBadgeCount');
-  const srcLabel = streamSource === 'YOUNIT_LIVE' ? 'Younit 0ms' : 'Halan V39';
+  const dotEl = document.getElementById('tapeStreamSourceDot');
+  const isYounit = streamSource === 'YOUNIT_LIVE';
+  if (dotEl) {
+    dotEl.className = `tape-src-micro-pill ${isYounit ? 'src-live' : 'src-fallback'}`;
+    dotEl.title = isYounit ? 'بث Younit فوري (0ms)' : (fallbackReason || 'بث Halan V39 الاحتياطي');
+    dotEl.innerHTML = isYounit ? '<span class="dot-pulse"></span>0ms' : '<span class="dot-warn"></span>V39';
+  }
+
   // إذا كانت البيانات القادمة غير صالحة أو فارغة بينما لدينا صفقات معروضة بالفعل لنفس السهم، نحافظ عليها بثبات
   if (!Array.isArray(trades) || trades.length === 0) {
     if (!lastTradesList.length) {
-      if (countBadge) countBadge.innerText = `0 صفقة • ${srcLabel}`;
+      if (countBadge) countBadge.innerText = '0';
       const tbody = document.getElementById('tradesGridBody');
       if (tbody) {
         const note = fallbackReason ? `<div style="font-size:10.5px; color:#94a3b8; margin-top:4px;">(${fallbackReason})</div>` : '<div style="font-size:10.5px; color:#94a3b8; margin-top:4px;">(تظهر الصفقات أثناء الجلسة 10:00 ص – 02:30 م عند توفر توكن حالا أو بث Younit)</div>';
@@ -2766,9 +2784,8 @@ function renderTradesTape(trades, streamSource = null, fallbackReason = null) {
   }
 
   lastTradesList = trades;
-  const srcBadgeClass = streamSource === 'YOUNIT_LIVE' ? 'src-younit-live' : 'src-halan-v39';
   if (countBadge) {
-    countBadge.innerHTML = `<strong>${lastTradesList.length}</strong> صفقة • <span class="tape-src-pill ${srcBadgeClass}">⚡ ${srcLabel}</span>`;
+    countBadge.innerText = Number(lastTradesList.length).toLocaleString('ar-EG');
   }
 
   const tbody = document.getElementById('tradesGridBody');

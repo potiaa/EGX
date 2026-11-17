@@ -11,7 +11,7 @@ services:
       - key: NODE_VERSION
         value: 20.11.0
       - key: NODE_OPTIONS
-        value: "--max-old-space-size=384"
+        value: "--max-old-space-size=384 --expose-gc"
       - key: RENDER_EXTERNAL_URL
         value: "https://egx-vuyy.onrender.com"
       - key: PORT

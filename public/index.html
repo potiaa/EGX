@@ -21,7 +21,7 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   
-  <link rel="stylesheet" href="/style.css?v=10.3">
+  <link rel="stylesheet" href="/style.css?v=10.5">
 </head>
 <body>
 
@@ -641,6 +641,12 @@
 
                 <!-- قائمة المؤشرات النشطة المدمجة مباشرة تحت بيانات الشمعة -->
                 <div class="chart-indicators-legend" id="chartIndicatorsLegend"></div>
+
+                <!-- زر التحكم اللمسي الذكي للموبايل: تصفح الصفحة vs تحريك الشارت -->
+                <button type="button" class="mobile-chart-touch-toggle" id="mobileTouchToggleBtn" onclick="CustomChartEngine.toggleTouchMode()" title="تبديل وضع اللمس (تصفح الصفحة / تحريك الشارت)">
+                  <span id="mobileTouchToggleIcon">🖐️</span>
+                  <span id="mobileTouchToggleLabel">تصفح</span>
+                </button>
               </div>
 
 
@@ -735,7 +741,11 @@
                 <div class="trading-subcard tape-main-card">
                   <div class="subcard-header tape-header-slim">
                     <div class="tape-header-top-row">
-                      <div class="subcard-title">⚡ الصفقات الحية (<span id="tradesBadgeCount">0</span>)</div>
+                      <div class="subcard-title-group">
+                        <span class="subcard-title-text">⚡ الصفقات الحية</span>
+                        <span class="tape-count-pill" id="tradesBadgeCount">0</span>
+                        <span class="tape-src-micro-pill src-live" id="tapeStreamSourceDot" title="بث Younit فوري (0ms)"><span class="dot-pulse"></span>0ms</span>
+                      </div>
                       <div class="limit-buttons">
                         <button class="btn-limit" data-limit="50" onclick="setTradesDisplayLimit(50)">50</button>
                         <button class="btn-limit active" data-limit="100" onclick="setTradesDisplayLimit(100)">100</button>
@@ -1560,8 +1570,8 @@
 
 
   <!-- سكريبتات الواجهة ومحرك الشارت -->
-  <script src="/chart-engine.js?v=10.3"></script>
-  <script src="/app.js?v=10.3"></script>
+  <script src="/chart-engine.js?v=10.5"></script>
+  <script src="/app.js?v=10.5"></script>
 
   <!-- نافذة بطاقة بصمة السهم التاريخية (Stock DNA Card) -->
   <div class="modal-backdrop hidden" id="stockDnaModal">

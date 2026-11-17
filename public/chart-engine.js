@@ -172,6 +172,17 @@ const CustomChartEngine = {
         rightOffset: window.innerWidth <= 768 ? 10 : 6,
         tickMarkFormatter: egyptTickMarkFormatter
       },
+      handleScroll: {
+        mouseWheel: true,
+        pressedMouseMove: true,
+        horzTouchDrag: true,
+        vertTouchDrag: false,
+      },
+      handleScale: {
+        axisPressedMouseMove: true,
+        mouseWheel: true,
+        pinch: true,
+      },
       localization: {
         locale: 'ar-EG',
         dateFormat: 'yyyy/MM/dd',
@@ -229,6 +240,17 @@ const CustomChartEngine = {
         timeVisible: true,
         secondsVisible: false,
         tickMarkFormatter: egyptTickMarkFormatter
+      },
+      handleScroll: {
+        mouseWheel: true,
+        pressedMouseMove: true,
+        horzTouchDrag: true,
+        vertTouchDrag: false,
+      },
+      handleScale: {
+        axisPressedMouseMove: true,
+        mouseWheel: true,
+        pinch: true,
       },
       localization: {
         locale: 'ar-EG',
@@ -469,10 +491,10 @@ const CustomChartEngine = {
       this.mainChart.applyOptions({
         watermark: {
           visible: true,
-          fontSize: window.innerWidth <= 768 ? 42 : 60,
+          fontSize: window.innerWidth <= 768 ? 32 : 54,
           horzAlign: 'center',
           vertAlign: 'center',
-          color: 'rgba(56, 189, 248, 0.12)',
+          color: 'rgba(255, 255, 255, 0.035)',
           text: clean,
         },
       });
@@ -3779,7 +3801,31 @@ const CustomChartEngine = {
     }, 900);
   },
 
-  // إدارة قوائم الهيدر المنسدلة المدمجة (Hover للكمبيوتر / Click للموبايل)
+  isTouchPanMode: false,
+
+  toggleTouchMode() {
+    this.isTouchPanMode = !this.isTouchPanMode;
+    const btn = document.getElementById('mobileTouchToggleBtn');
+    const icon = document.getElementById('mobileTouchToggleIcon');
+    const label = document.getElementById('mobileTouchToggleLabel');
+
+    const opts = {
+      handleScroll: {
+        vertTouchDrag: this.isTouchPanMode,
+        horzTouchDrag: true,
+        mouseWheel: true,
+        pressedMouseMove: true,
+      }
+    };
+    if (this.mainChart) this.mainChart.applyOptions(opts);
+    if (this.subChart) this.subChart.applyOptions(opts);
+
+    if (btn) btn.classList.toggle('active', this.isTouchPanMode);
+    if (icon) icon.innerText = this.isTouchPanMode ? '📈' : '🖐️';
+    if (label) label.innerText = this.isTouchPanMode ? 'تحريك' : 'تصفح';
+  },
+
+  // إدارة قوائم الهيدر المنسدلة المدمجة (Hover للكمبيوتر / Click & Touch للموبايل)
   initHeaderDropdowns() {
     // 1. قائمة الفريم الزمني
     const tfWrap = document.getElementById('tvTfDropdownWrap');
@@ -3790,10 +3836,14 @@ const CustomChartEngine = {
       tfWrap.addEventListener('mouseleave', () => tfMenu.classList.add('hidden'));
       const tfBtn = document.getElementById('tvCurrentTfBtn');
       if (tfBtn) {
-        tfBtn.addEventListener('click', (e) => {
+        const handleTfToggle = (e) => {
           e.stopPropagation();
+          const cndMenu = document.getElementById('tvCandleDropdownMenu');
+          if (cndMenu) cndMenu.classList.add('hidden');
+          if (typeof closeIndicatorsDropdown === 'function') closeIndicatorsDropdown();
           tfMenu.classList.toggle('hidden');
-        });
+        };
+        tfBtn.addEventListener('click', handleTfToggle);
       }
     }
 
@@ -3806,10 +3856,13 @@ const CustomChartEngine = {
       cndWrap.addEventListener('mouseleave', () => cndMenu.classList.add('hidden'));
       const cndBtn = document.getElementById('tvCandleCurrentBtn');
       if (cndBtn) {
-        cndBtn.addEventListener('click', (e) => {
+        const handleCndToggle = (e) => {
           e.stopPropagation();
+          if (tfMenu) tfMenu.classList.add('hidden');
+          if (typeof closeIndicatorsDropdown === 'function') closeIndicatorsDropdown();
           cndMenu.classList.toggle('hidden');
-        });
+        };
+        cndBtn.addEventListener('click', handleCndToggle);
       }
     }
 

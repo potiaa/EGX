@@ -90,7 +90,7 @@ const STOCK_SECTOR_MAP = sectorMatch
   ? Function('return (' + sectorMatch[1].replace(/;\s*$/, '') + ')')()
   : {};
 
-const getTradesBodyMatch = serverCode.match(/async getTrades\(isin, symbol\)\s*\{([\s\S]*?)\n  \}\n\};/);
+const getTradesBodyMatch = serverCode.match(/async getTrades\(isin, symbol\)\s*\{([\s\S]*?)\r?\n  \}\r?\n\};/);
 function createV39Matcher(mockBroker) {
   if (!getTradesBodyMatch) return async () => [];
   return new Function(

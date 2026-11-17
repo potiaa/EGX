@@ -4468,22 +4468,25 @@ const memoryGuardTimer = setInterval(() => {
         if (now - v.at > 600000) global._aiSummaryCache.delete(k);
       }
     }
-    if (rssMB > 320) {
+    if (rssMB > 280) {
       SERVER_STABILITY_METRICS.memoryPrunesCount += 1;
       for (const isin of Object.keys(HalanBrokerage.tradesCache)) {
         const tc = HalanBrokerage.tradesCache[isin];
-        if (tc && (now - tc.lastFetched > 600000)) {
+        if (tc && (now - tc.lastFetched > 300000)) {
           delete HalanBrokerage.tradesCache[isin];
         }
       }
       for (const isin of Object.keys(HalanBrokerage.depthCache)) {
         const dc = HalanBrokerage.depthCache[isin];
-        if (dc && (now - dc.cachedAt > 600000)) delete HalanBrokerage.depthCache[isin];
+        if (dc && (now - dc.cachedAt > 300000)) delete HalanBrokerage.depthCache[isin];
       }
-      if (TV_CANDLES_CACHE.size > 25) TV_CANDLES_CACHE.clear();
-      if (YounitEngine.tradesBySymbol.size > 15) {
+      if (TV_CANDLES_CACHE.size > 20) TV_CANDLES_CACHE.clear();
+      if (YounitEngine.tradesBySymbol.size > 12) {
         const firstSym = YounitEngine.tradesBySymbol.keys().next().value;
         if (firstSym) YounitEngine.tradesBySymbol.delete(firstSym);
+      }
+      if (global.gc) {
+        try { global.gc(); } catch (e) {}
       }
     }
   } catch (e) {}

@@ -11,7 +11,7 @@ async function runTradesMatchingSimulation() {
 
   const { SessionRamStore, OrderFlowAnalyzer, getCairoNow } = require('../engine/infra');
 
-  const getTradesBodyMatch = serverCode.match(/async getTrades\(isin, symbol\)\s*\{([\s\S]*?)\n  \}\n\};/);
+  const getTradesBodyMatch = serverCode.match(/async getTrades\(isin, symbol\)\s*\{([\s\S]*?)\r?\n  \}\r?\n\};/);
   assert.ok(getTradesBodyMatch, 'Could not locate getTrades method body');
 
   const mockBroker = {

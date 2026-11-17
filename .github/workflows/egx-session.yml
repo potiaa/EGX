@@ -5,8 +5,8 @@ permissions:
 
 on:
   schedule:
-    # كل 15 دقيقة من 07:00 إلى 13:00 UTC (09:00 إلى 15:00 بتوقيت القاهرة) من الأحد إلى الخميس
-    - cron: "*/15 7-13 * * 0-4"
+    # نبضات متواصلة كل 14 دقيقة 24/7 للقضاء على خمول سيرفر Render المجاني وتفادي خطأ 502 نهائياً
+    - cron: "*/14 * * * *"
   workflow_dispatch:
     inputs:
       action:
@@ -40,16 +40,25 @@ jobs:
             BASE_URL="https://$BASE_URL"
           fi
           CAIRO_HM=$(TZ="Africa/Cairo" date +%H%M)
-          echo "Cairo time (HHMM): $CAIRO_HM"
+          CAIRO_DOW=$(TZ="Africa/Cairo" date +%u) # 1=Mon .. 7=Sun (EGX trading days: 7, 1, 2, 3, 4)
+          echo "Cairo time (HHMM): $CAIRO_HM | Day of week: $CAIRO_DOW"
 
           if [ -n "$INPUT_ACTION" ] && [ "$INPUT_ACTION" != "auto" ]; then
             TARGET="$BASE_URL/api/ai/$INPUT_ACTION"
-          elif [ "$CAIRO_HM" -ge 0900 ] && [ "$CAIRO_HM" -lt 0945 ]; then
-            TARGET="$BASE_URL/api/ai/pre-session-init"
-          elif [ "$CAIRO_HM" -ge 1430 ] && [ "$CAIRO_HM" -le 1515 ]; then
-            TARGET="$BASE_URL/api/ai/post-session-archive"
+          elif [ "$CAIRO_DOW" -eq 7 ] || [ "$CAIRO_DOW" -le 4 ]; then
+            # أيام التداول الرسمية في البورصة المصرية (الأحد إلى الخميس)
+            if [ "$CAIRO_HM" -ge 0900 ] && [ "$CAIRO_HM" -lt 0945 ]; then
+              TARGET="$BASE_URL/api/ai/pre-session-init"
+            elif [ "$CAIRO_HM" -ge 1430 ] && [ "$CAIRO_HM" -le 1515 ]; then
+              TARGET="$BASE_URL/api/ai/post-session-archive"
+            elif [ "$CAIRO_HM" -ge 0945 ] && [ "$CAIRO_HM" -lt 1430 ]; then
+              TARGET="$BASE_URL/api/ai/session-pulse"
+            else
+              TARGET="$BASE_URL/api/health"
+            fi
           else
-            TARGET="$BASE_URL/api/ai/session-pulse"
+            # أيام العطلات الأسبوعية (الجمعة والسبت): نبضة صحية لإبقاء السيرفر نشطاً بدون تكليف عمليات التداول
+            TARGET="$BASE_URL/api/health"
           fi
 
           echo "Calling endpoint: $TARGET"
