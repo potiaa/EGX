@@ -3230,18 +3230,11 @@ function normalizeDigits(str) {
       }
 
       const isin = await HalanBrokerage.resolveIsin(symbol);
-      // 1. الأولوية الأولى لـ Younit Live Stream (قناة sy{SymbolID} بسرعة 0ms)
+      // 1. الأولوية الأولى لـ Younit Live Stream (قناة sy{SymbolID} بسرعة 0ms وبدون أي تأخير)
       let younitSummary = null;
       if (YounitEngine.isTokenValid() && YounitEngine.lsConnected) {
-        await YounitEngine.ensureSubscribed(clean).catch(() => false);
-        let ys = YounitEngine.summaryBySymbol.get(clean);
-        if (!ys || !ys.price) {
-          for (let i = 0; i < 6; i++) {
-            await new Promise(r => setTimeout(r, 100));
-            ys = YounitEngine.summaryBySymbol.get(clean);
-            if (ys && ys.price > 0) break;
-          }
-        }
+        YounitEngine.ensureSubscribed(clean).catch(() => false);
+        const ys = YounitEngine.summaryBySymbol.get(clean);
         if (ys && ys.price > 0) younitSummary = ys;
       }
 
@@ -3407,6 +3400,31 @@ function normalizeDigits(str) {
       if (isin && HalanBrokerage.depthCache[isin]) {
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify(HalanBrokerage.depthCache[isin].data));
+        return;
+      }
+      const cleanSym = HalanBrokerage.cleanSymbol(symbol);
+      const ySum = (typeof YounitEngine !== 'undefined' && YounitEngine.summaryBySymbol) ? YounitEngine.summaryBySymbol.get(cleanSym) : null;
+      if (ySum && (ySum.bestBid > 0 || ySum.bestAsk > 0)) {
+        const spread = (ySum.bestBid && ySum.bestAsk) ? Number((ySum.bestAsk - ySum.bestBid).toFixed(2)) : 0;
+        const spreadPct = (ySum.bestBid && spread) ? Number(((spread / ySum.bestBid) * 100).toFixed(2)) : 0;
+        const yPayload = {
+          success: true,
+          symbol: cleanSym,
+          isin: isin || '',
+          bestBid: ySum.bestBid || 0,
+          bestAsk: ySum.bestAsk || 0,
+          spread,
+          spreadPct,
+          totalBidQty: ySum.bidVol || 0,
+          totalAskQty: ySum.askVol || 0,
+          aggBids: ySum.bestBid ? [{ price: ySum.bestBid, qty: ySum.bidVol || 0, ordersCount: 1 }] : [],
+          aggAsks: ySum.bestAsk ? [{ price: ySum.bestAsk, qty: ySum.askVol || 0, ordersCount: 1 }] : [],
+          rawBids: ySum.bestBid ? [{ price: ySum.bestBid, qty: ySum.bidVol || 0, orderNumber: 'BBO_BID' }] : [],
+          rawAsks: ySum.bestAsk ? [{ price: ySum.bestAsk, qty: ySum.askVol || 0, orderNumber: 'BBO_ASK' }] : [],
+          iep: ySum.iep ? { iep: ySum.iep, iepVol: ySum.iepVol || 0 } : {}
+        };
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(yPayload));
         return;
       }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -3708,6 +3726,15 @@ function normalizeDigits(str) {
     }
 
     SessionRamStore.ensureSessionDate();
+
+    // صيانة مستمرة لنبض Younit وLightstreamer كل نبضة جلسة
+    if (typeof YounitEngine !== 'undefined' && YounitEngine.hasCredentials()) {
+      if (!YounitEngine.isTokenValid()) {
+        YounitEngine.authenticate(true).then(() => YounitEngine.reconnectLightstreamer()).catch(() => {});
+      } else if (!YounitEngine.lsConnected) {
+        YounitEngine.scheduleLsAutoReconnect(1000);
+      }
+    }
     let tokenValid = false;
     let tokenError = null;
     try {
@@ -3724,6 +3751,18 @@ function normalizeDigits(str) {
         const gh = await GitHubSync.readJson(`data/sessions/${SessionRamStore.sessionDate}.json`);
         if (gh.exists && gh.data) {
           restoredFromGitHub = SessionRamStore.restoreFromSummary(gh.data);
+        }
+      } catch (e) {}
+      try {
+        const ghYc = await GitHubSync.readJson('data/younit_config.json');
+        if (ghYc && ghYc.exists && ghYc.data && typeof YounitEngine !== 'undefined') {
+          YounitEngine.saveCredentials(ghYc.data, false);
+        }
+      } catch (e) {}
+      try {
+        const ghHalan = await GitHubSync.readJson('halan_token.json');
+        if (ghHalan && ghHalan.exists && ghHalan.data && ghHalan.data.token) {
+          HalanBrokerage.runtimeTokenOverride = String(ghHalan.data.token).trim();
         }
       } catch (e) {}
       try {
@@ -3744,6 +3783,28 @@ function normalizeDigits(str) {
         }
       } catch (e) {}
     }
+
+    // الصيانة الاستباقية لبث Younit وLightstreamer قبل بداية الجلسة
+    let younitTokenValid = false;
+    let younitTokenError = null;
+    if (typeof YounitEngine !== 'undefined' && YounitEngine.hasCredentials()) {
+      try {
+        if (!YounitEngine.isTokenValid()) {
+          await YounitEngine.authenticate(true).catch(() => {});
+        }
+        if (YounitEngine.isTokenValid()) {
+          younitTokenValid = true;
+          if (!YounitEngine.lsConnected) {
+            YounitEngine.reconnectLightstreamer();
+          }
+        } else {
+          younitTokenError = YounitEngine.lastAuthError || 'Younit token could not be renewed';
+        }
+      } catch (e) {
+        younitTokenError = e.message;
+      }
+    }
+
     if (!tokenValid && TelegramBot.isConfigured()) {
       TelegramBot.sendTokenHealthAlert(tokenError).catch(() => {});
     }
@@ -3754,6 +3815,9 @@ function normalizeDigits(str) {
       sessionDate: SessionRamStore.sessionDate,
       tokenValid,
       tokenError,
+      younitTokenValid,
+      younitTokenError,
+      younitStatus: typeof YounitEngine !== 'undefined' ? YounitEngine.getStatus() : null,
       restoredFromGitHub
     });
     return;
@@ -3769,6 +3833,15 @@ function normalizeDigits(str) {
     }
 
     SessionRamStore.ensureSessionDate();
+
+    // صيانة مستمرة لنبض Younit وLightstreamer كل نبضة جلسة
+    if (typeof YounitEngine !== 'undefined' && YounitEngine.hasCredentials()) {
+      if (!YounitEngine.isTokenValid()) {
+        YounitEngine.authenticate(true).then(() => YounitEngine.reconnectLightstreamer()).catch(() => {});
+      } else if (!YounitEngine.lsConnected) {
+        YounitEngine.scheduleLsAutoReconnect(1000);
+      }
+    }
     const watchlistPath = path.join(__dirname, 'watchlist.json');
     let wlSymbols = [];
     if (fs.existsSync(watchlistPath)) {
@@ -4379,7 +4452,13 @@ function normalizeDigits(str) {
           return;
         }
         HalanBrokerage.runtimeTokenOverride = cleanTok;
-        sendJsonResponse(req, res, 200, { success: true, message: 'تم تحديث توكن حالا في الذاكرة الحية بنجاح' });
+        try {
+          fs.writeFileSync(path.join(__dirname, 'halan_token.json'), JSON.stringify({ token: cleanTok, updatedAt: new Date().toISOString() }, null, 2), 'utf8');
+        } catch (e) {}
+        if (GitHubSync.isConfigured()) {
+          GitHubSync.writeJson('halan_token.json', { token: cleanTok, updatedAt: new Date().toISOString() }, 'chore: sync updated Halan token to GitHub').catch(() => {});
+        }
+        sendJsonResponse(req, res, 200, { success: true, message: 'تم تحديث توكن حالا في الذاكرة الحية وتأمينه بنجاح' });
       } catch (e) {
         sendJsonResponse(req, res, 400, { success: false, error: e.message });
       }
@@ -4441,6 +4520,18 @@ server.listen(PORT, '0.0.0.0', () => {
     GitHubSync.readJson('data/track_record.json')
       .then(gh => { if (gh && gh.exists && gh.data) TrackRecordStore.importAll(gh.data); })
       .catch(() => {});
+    GitHubSync.readJson('data/younit_config.json')
+      .then(gh => {
+        if (gh && gh.exists && gh.data && YounitEngine) {
+          YounitEngine.saveCredentials(gh.data, false);
+        }
+      }).catch(() => {});
+    GitHubSync.readJson('halan_token.json')
+      .then(gh => {
+        if (gh && gh.exists && gh.data && gh.data.token) {
+          HalanBrokerage.runtimeTokenOverride = String(gh.data.token).trim();
+        }
+      }).catch(() => {});
   }
   if (process.platform === 'win32' && !process.env.RENDER && !process.env.NO_OPEN_BROWSER) {
     exec(`start http://localhost:${PORT}`);

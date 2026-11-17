@@ -13,7 +13,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { GitHubSync, getCairoNow } = require('./infra');
+const { GitHubSync, getCairoNow, fastCairoParts } = require('./infra');
 const { TelegramBot, NotificationLedger } = require('./telegram');
 
 let LightstreamerPkg = null;
@@ -100,7 +100,7 @@ const YounitEngine = {
 
   // Bounded Per-Symbol Live Buffers (Preserves 100% of session trades up to 10,000 per stock for Render 512MB RAM safety)
   MAX_TRADES_BUFFER: 10000,
-  tradesBySymbol: new Map(), // symbol -> { trades: [], seenTickets: Set, totalTradesCount: 0, buyVol: 0, sellVol: 0, cvd: 0 }
+  tradesBySymbol: new Map(), // symbol -> { trades: [], seenTickets: Set, totalTradesCount: 0, buyVol: 0, sellVol: 0, cvd: 0, lastPrice: 0 }
   summaryBySymbol: new Map(), // symbol -> quote object
 
   // Market Master Dictionary (/api/stocks/market/1)
@@ -108,10 +108,28 @@ const YounitEngine = {
   secIdToSymbol: new Map(),
   marketMasterLoadedAt: 0,
   expiryMonitorTimer: null,
+  watchdogTimer: null,
   lastAuthAttempt: 0,
   lastReconnectAttempt: 0,
+  reconnectAttempts: 0,
+  maxReconnectDelay: 60000,
+  lastDataReceivedAt: Date.now(),
   isReconnecting: false,
   lsReconnectTimer: null,
+
+  isStreamHealthy() {
+    if (!this.lsConnected || !this.isTokenValid()) return false;
+    const now = Date.now();
+    try {
+      const cairo = getCairoNow();
+      // أثناء جلسة التداول الرسمية في مصر (من 10:00 إلى 14:35 بتوقيت القاهرة الأحد-الخميس)
+      const isTradingSession = (cairo.day >= 0 && cairo.day <= 4 && cairo.minutesOfDay >= 600 && cairo.minutesOfDay <= 875);
+      if (isTradingSession && (now - this.lastDataReceivedAt > 60000)) {
+        return false;
+      }
+    } catch (_) {}
+    return true;
+  },
 
   loadConfigFromDisk() {
     ensureDataDir();
@@ -141,6 +159,30 @@ const YounitEngine = {
           this.credentials.manualAccessToken = String(raw.manualAccessToken).trim();
           this.accessToken = this.credentials.manualAccessToken;
           this.expiresAtMs = parseJwtExpMs(this.accessToken) || (Date.now() + 8 * 3600 * 1000);
+        }
+      } catch (e) {}
+    }
+
+    // التحديث الديناميكي للمفاتيح من متغيرات البيئة وملف .env المحلي في حال عدم وجودها في الكاش
+    if (!this.credentials.tradingId || !this.credentials.apiKey) {
+      this.credentials.tradingId = (this.credentials.tradingId || process.env.YOUNIT_TRADING_ID || process.env.TRADING_ID || process.env.HERMES_TRADING_ID || '').trim();
+      this.credentials.apiKey = (this.credentials.apiKey || process.env.YOUNIT_API_KEY || process.env.API_KEY || process.env.YOUNIT_SECRET || process.env.HERMES_API_KEY || '').trim();
+    }
+    const envFile = path.join(__dirname, '..', '.env');
+    if ((!this.credentials.tradingId || !this.credentials.apiKey) && fs.existsSync(envFile)) {
+      try {
+        const envContent = fs.readFileSync(envFile, 'utf8');
+        for (const line of envContent.split(/\r?\n/)) {
+          const m = line.match(/^\s*([A-Za-z0-9_]+)\s*=\s*(.*)?$/);
+          if (!m) continue;
+          const k = m[1].trim();
+          const v = (m[2] || '').trim().replace(/^['"]|['"]$/g, '');
+          if ((k === 'YOUNIT_TRADING_ID' || k === 'TRADING_ID' || k === 'HERMES_TRADING_ID') && !this.credentials.tradingId) {
+            this.credentials.tradingId = v;
+          }
+          if ((k === 'YOUNIT_API_KEY' || k === 'API_KEY' || k === 'YOUNIT_SECRET' || k === 'HERMES_API_KEY') && !this.credentials.apiKey) {
+            this.credentials.apiKey = v;
+          }
         }
       } catch (e) {}
     }
@@ -299,8 +341,13 @@ const YounitEngine = {
       });
       if (res.status === 401 || res.status === 403) {
         this.lastAuthError = `انتهت صلاحية توكن Younit (${res.status})`;
-        this.accessToken = null;
-        this.triggerProactiveAlert('AUTH_ERROR', `انتهت صلاحية توكن Younit API (${res.status}) أثناء سحب قائمة الأسهم.`);
+        if (res.status === 401) {
+          this.accessToken = null;
+          this.authenticate(true).catch(() => {});
+        } else if (!this.isTokenValid()) {
+          this.accessToken = null;
+        }
+        this.triggerProactiveAlert('AUTH_ERROR', `تنبيه صلاحية توكن Younit API (${res.status}) أثناء سحب قائمة الأسهم.`);
         return this.symbolToMeta;
       }
       if (!res.ok) return this.symbolToMeta;
@@ -378,7 +425,7 @@ const YounitEngine = {
     return meta;
   },
 
-  reconnectLightstreamer() {
+  reconnectLightstreamer(forceNewClient = false) {
     if (!LightstreamerPkg || !this.isTokenValid()) {
       this.lsConnected = false;
       this.lsStatus = LightstreamerPkg ? 'NO_TOKEN' : 'CLIENT_NOT_INSTALLED';
@@ -386,7 +433,7 @@ const YounitEngine = {
     }
 
     const now = Date.now();
-    if (this.isReconnecting || (now - this.lastReconnectAttempt < 2500)) {
+    if (this.isReconnecting || (now - this.lastReconnectAttempt < 1500)) {
       return false;
     }
     this.isReconnecting = true;
@@ -398,23 +445,39 @@ const YounitEngine = {
         this.lsReconnectTimer = null;
       }
 
+      // تحديث ديناميكي لكلمة المرور واسم المستخدم على نفس كائن العميل القائم دون هدمه أو إلغاء الاشتراكات
+      if (this.lsClient && !forceNewClient) {
+        try {
+          if (this.credentials.tradingId) {
+            this.lsClient.connectionDetails.setUser(this.credentials.tradingId);
+          }
+          this.lsClient.connectionDetails.setPassword(this.accessToken);
+          if (!this.lsConnected && !String(this.lsStatus || '').startsWith('CONNECTING')) {
+            this.lsClient.connect();
+          }
+          return true;
+        } catch (_) {}
+      }
+
       if (this.lsClient) {
         try { this.lsClient.disconnect(); } catch (e) {}
       }
-      const { LightstreamerClient, Subscription } = LightstreamerPkg;
+      const { LightstreamerClient } = LightstreamerPkg;
       const client = new LightstreamerClient(YOUNIT_LS_URL, YOUNIT_LS_ADAPTER);
       if (this.credentials.tradingId) {
         client.connectionDetails.setUser(this.credentials.tradingId);
       }
       client.connectionDetails.setPassword(this.accessToken);
 
-      // Lightstreamer Enterprise Keep-Alive & Session Recovery Options (منع انقطاع البروكسي والسحابة)
+      // Lightstreamer Enterprise Keep-Alive & Session Recovery Options (حماية بروكسي سحابة Render ومنع الإنذارات الكاذبة)
       if (client.connectionOptions) {
         try {
-          client.connectionOptions.setKeepaliveInterval(5000); // 5s heartbeat keeps proxy open
-          client.connectionOptions.setIdleTimeout(15000); // 15s idle timeout
-          client.connectionOptions.setSessionRecoveryTimeout(45000); // 45s recovery
-          client.connectionOptions.setRetryDelay(1000); // 1s quick retry
+          client.connectionOptions.setKeepaliveInterval(10000); // 10s heartbeat من السيرفر
+          client.connectionOptions.setStalledTimeout(20000);   // 20s مهلة تعليق (ضعف النبضة لمنع إطلاق STALLED كاذب)
+          client.connectionOptions.setReverseHeartbeatInterval(10000); // 10s نبض صاعد لإبقاء مقبس WebSocket نشطاً في بروكسي Render
+          client.connectionOptions.setIdleTimeout(30000);      // 30s مهلة خمول
+          client.connectionOptions.setSessionRecoveryTimeout(60000); // 60s للتعافي التلقائي الذاتي للجلسة
+          client.connectionOptions.setRetryDelay(1500);        // 1.5s تأخير إعادة المحاولة
           client.connectionOptions.setFirstRetryMaxDelay(3000); // max 3s
         } catch (e) {}
       }
@@ -425,11 +488,17 @@ const YounitEngine = {
           this.lsConnected = this.lsStatus.startsWith('CONNECTED:');
           if (this.lsConnected) {
             this.lsLastError = null;
+            this.reconnectAttempts = 0; // تصفير عداد المحاولات عند استقرار الاتصال
+            this.lastDataReceivedAt = Date.now();
             this.subscribeMarketWideFeeds();
             this.resubscribeActiveSymbols();
-          } else if (this.lsStatus === 'DISCONNECTED' || this.lsStatus.startsWith('DISCONNECTED') || this.lsStatus === 'STALLED') {
-            // معالجة جراحية: عدم الانتظار السلبي عند التعليق أو الانقطاع وإعادة الاتصال فوراً
-            this.scheduleLsAutoReconnect(this.lsStatus === 'STALLED' ? 2000 : 3000);
+          } else if (this.lsStatus === 'STALLED') {
+            // احترام دورة التعافي الذاتي للعميل ومنع التدمير العشوائي؛ نتدخل فقط إذا استمر التعليق لأكثر من 15 ثانية
+            this.scheduleLsAutoReconnect(15000);
+          } else if (this.lsStatus === 'DISCONNECTED:WILL-RETRY') {
+            // العميل يتعافى ذاتياً ويحافظ على الجلسة؛ لا يتم هدم الكائن إطلاقاً
+          } else if (this.lsStatus === 'DISCONNECTED' || this.lsStatus === 'DISCONNECTED:DONE') {
+            this.scheduleLsAutoReconnect();
           }
         },
         onServerError: (errorCode, errorMessage) => {
@@ -442,11 +511,19 @@ const YounitEngine = {
             if (this.credentials.tradingId && this.credentials.apiKey) {
               setTimeout(async () => {
                 try {
-                  await this.authenticate(true);
-                  this.reconnectLightstreamer();
+                  const tok = await this.authenticate(true);
+                  if (tok && this.lsClient) {
+                    this.lsClient.connectionDetails.setPassword(tok);
+                    this.lsClient.connect();
+                  } else {
+                    this.reconnectLightstreamer(true);
+                  }
                 } catch (e) {}
               }, 1500);
             }
+          } else {
+            // معالجة أخطاء السيرفر الأخرى (مثل كود 60 Session Recovery Failed وكود 30 Server Overloaded) بالتراجع التدريجي
+            this.scheduleLsAutoReconnect();
           }
         }
       });
@@ -463,9 +540,19 @@ const YounitEngine = {
     }
   },
 
-  scheduleLsAutoReconnect(delayMs = 3000) {
+  scheduleLsAutoReconnect(overrideDelayMs = null) {
     if (this.lsReconnectTimer) return;
     if (!LightstreamerPkg) return;
+
+    this.reconnectAttempts = (this.reconnectAttempts || 0) + 1;
+    let delayMs = overrideDelayMs;
+    if (typeof delayMs !== 'number') {
+      // خوارزمية التراجع التدريجي الذكي مع الإزاحة العشوائية (Exponential Backoff with Jitter)
+      const backoff = Math.min(this.maxReconnectDelay || 60000, 2000 * Math.pow(1.5, Math.min(this.reconnectAttempts, 8)));
+      const jitter = Math.floor(Math.random() * 1000);
+      delayMs = Math.round(backoff + jitter);
+    }
+
     this.lsReconnectTimer = setTimeout(async () => {
       this.lsReconnectTimer = null;
       if (!this.lsConnected && !String(this.lsStatus || '').startsWith('CONNECTING')) {
@@ -473,7 +560,7 @@ const YounitEngine = {
           try { await this.authenticate(true); } catch (e) {}
         }
         if (this.isTokenValid()) {
-          this.reconnectLightstreamer();
+          this.reconnectLightstreamer(this.reconnectAttempts > 3);
         }
       }
     }, delayMs);
@@ -504,6 +591,7 @@ const YounitEngine = {
       mkSub.setRequestedSnapshot('yes');
       mkSub.addListener({
         onItemUpdate: (up) => {
+          this.lastDataReceivedAt = Date.now();
           this.marketStats = {
             totalTurnover: Number(up.getValue('m_TradedValue') || this.marketStats.totalTurnover || 0),
             totalVolume: Number(up.getValue('m_TradedVolume') || this.marketStats.totalVolume || 0),
@@ -527,6 +615,7 @@ const YounitEngine = {
       ixSub.setRequestedSnapshot('yes');
       ixSub.addListener({
         onItemUpdate: (up) => {
+          this.lastDataReceivedAt = Date.now();
           const item = up.getItemName();
           const val = Number(up.getValue('m_IndexValue') || 0);
           const chgPct = Number(up.getValue('m_PrecentChange') || 0);
@@ -553,16 +642,20 @@ const YounitEngine = {
       existing.lastUsedAt = Date.now();
       return true;
     }
+
+    // الاعتماد الفوري على كاش الـ 545 سهم في الذاكرة لتفادي إغراق جدار الحماية (WAF) بطلبات REST متزامنة
+    let meta = this.symbolToMeta.get(clean);
+    if (!meta || !meta.securityId) {
+      meta = await this.getTradingInfo(clean);
+    }
+    if (!meta || !meta.securityId) return false;
+
     if (existing && forceResub) {
       try {
         if (existing.tsSub) this.lsClient.unsubscribe(existing.tsSub);
         if (existing.sySub) this.lsClient.unsubscribe(existing.sySub);
       } catch (e) {}
-      this.subscriptions.delete(clean);
     }
-
-    const meta = await this.getTradingInfo(clean);
-    if (!meta || !meta.securityId) return false;
 
     // Enforce bounded active subscriptions for Render 512MB RAM
     if (this.subscriptions.size >= this.MAX_ACTIVE_SUBS) {
@@ -630,6 +723,7 @@ const YounitEngine = {
 
   handleTradeUpdate(symbol, update) {
     try {
+      this.lastDataReceivedAt = Date.now();
       const cmd = String(update.getValue('command') || 'ADD').toUpperCase();
       if (cmd === 'DELETE') return;
 
@@ -642,7 +736,7 @@ const YounitEngine = {
 
       let buf = this.tradesBySymbol.get(symbol);
       if (!buf) {
-        buf = { trades: [], seenTickets: new Set(), totalTradesCount: 0, buyVol: 0, sellVol: 0, cvd: 0 };
+        buf = { trades: [], seenTickets: new Set(), totalTradesCount: 0, buyVol: 0, sellVol: 0, cvd: 0, lastPrice: 0 };
         this.tradesBySymbol.set(symbol, buf);
       }
 
@@ -659,8 +753,7 @@ const YounitEngine = {
       const isSell = txTypeRaw === 'S' || txTypeRaw.includes('SELL') || txTypeRaw === 'ASK';
       const type = isSell ? 'SELL' : 'BUY';
 
-      // توقيت التنفيذ الدقيق بتوقيت القاهرة من صيغة HHmmss بتوقيت UTC
-      let timeStr = '';
+      // توقيت التنفيذ الدقيق بتوقيت القاهرة فائق السرعة عبر fastCairoParts (القضاء على بطء toLocaleTimeString)
       let tsMs = Date.now();
       if (rawTime && rawTime.length >= 6) {
         const hh = Number(rawTime.slice(0, 2));
@@ -669,13 +762,13 @@ const YounitEngine = {
         const d = new Date();
         d.setUTCHours(hh, mm, ss, 0);
         tsMs = d.getTime();
-        timeStr = new Date(tsMs).toLocaleTimeString('en-GB', { timeZone: 'Africa/Cairo', hour12: false });
-      } else {
-        timeStr = new Date(tsMs).toLocaleTimeString('en-GB', { timeZone: 'Africa/Cairo', hour12: false });
       }
+      const cairo = fastCairoParts(tsMs);
+      const timeStr = cairo.timeSecStr || `${cairo.timeStr}:${String(new Date(tsMs).getUTCSeconds()).padStart(2, '0')}`;
 
-      const prevP = buf.trades.length ? buf.trades[0].price : price;
+      const prevP = (buf.lastPrice && buf.lastPrice > 0) ? buf.lastPrice : (buf.trades.length ? buf.trades[0].price : price);
       const tick = price > prevP ? 1 : (price < prevP ? -1 : 0);
+      buf.lastPrice = price;
 
       const tradeObj = {
         orderNumber: ticket || `YT_${tsMs}`,
@@ -690,6 +783,7 @@ const YounitEngine = {
         source: 'YOUNIT_LIVE'
       };
 
+      // الحفاظ على أحدث صفقة في بداية المصفوفة (index 0) مع بتر الفائض O(1) لمنع استنزاف الذاكرة
       buf.trades.unshift(tradeObj);
       if (buf.trades.length > this.MAX_TRADES_BUFFER) {
         buf.trades.length = this.MAX_TRADES_BUFFER;
@@ -707,6 +801,7 @@ const YounitEngine = {
 
   handleSummaryUpdate(symbol, update) {
     try {
+      this.lastDataReceivedAt = Date.now();
       const price = Number(update.getValue('m_LastTradePrice') || 0);
       const high = Number(update.getValue('m_DailyHighPrice') || 0);
       const low = Number(update.getValue('m_DailyLowPrice') || 0);
@@ -793,21 +888,27 @@ const YounitEngine = {
     return null;
   },
 
-  // Primary Execution Router with Seamless Fallback to Halan V39
+  // Primary Execution Router with Seamless Fallback to Halan V39 & Continuous Session Tape
   async getTradesWithFailover(symbol, isin, halanFallbackFn) {
     const clean = String(symbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
-    if (this.isTokenValid() && this.lsConnected) {
-      await this.ensureSubscribed(clean).catch(() => false);
-      let buf = this.tradesBySymbol.get(clean);
-      if (!buf || buf.trades.length === 0) {
-        for (let i = 0; i < 7; i++) {
-          await new Promise(r => setTimeout(r, 100));
-          buf = this.tradesBySymbol.get(clean);
-          if (buf && buf.trades.length > 0) break;
-        }
-      }
-      if (buf && buf.trades.length > 0) {
-        const sortedTrades = [...buf.trades].sort((a, b) => (b.time - a.time) || (Number(b.orderNumber || 0) - Number(a.orderNumber || 0)));
+    if (!clean) {
+      return { source: 'HALAN_V39', latencyMs: null, trades: [], totalTrades: 0, fallbackReason: 'رمز السهم غير محدد' };
+    }
+
+    let buf = this.tradesBySymbol.get(clean);
+    if (!buf) {
+      buf = { trades: [], seenTickets: new Set(), totalTradesCount: 0, buyVol: 0, sellVol: 0, cvd: 0, lastPrice: 0 };
+      this.tradesBySymbol.set(clean, buf);
+    }
+
+    const healthy = this.isStreamHealthy();
+
+    if (healthy) {
+      // تفعيل اشتراك السهم لحظياً في الخلفية (Non-blocking) دون أي تعطيل لسرعة الاستجابة
+      this.ensureSubscribed(clean).catch(() => false);
+
+      if (buf.trades.length > 0) {
+        const sortedTrades = [...buf.trades].sort((a, b) => ((Number(b.time) || 0) - (Number(a.time) || 0)) || (Number(String(b.orderNumber || '').replace(/\D/g, '')) - Number(String(a.orderNumber || '').replace(/\D/g, ''))) || String(b.orderNumber || '').localeCompare(String(a.orderNumber || '')));
         return {
           source: 'YOUNIT_LIVE',
           latencyMs: 0,
@@ -818,20 +919,54 @@ const YounitEngine = {
       }
     }
 
-    // Seamless Automatic Fallback to Halan V39
+    // Seamless Automatic Fallback to Halan V39 (0ms فوري دون أي حلقات نوم blocking)
     const halanTrades = typeof halanFallbackFn === 'function' ? await halanFallbackFn() : [];
+
+    // بناء وتلقيح شريط الصفقات الموحد (Unified Continuous Session Tape) مع منع التكرار
+    if (Array.isArray(halanTrades) && halanTrades.length > 0) {
+      for (const ht of halanTrades) {
+        if (!ht.time) ht.time = Date.now();
+        if (!ht.orderNumber && ht.ticket) ht.orderNumber = ht.ticket;
+        const tKey = String(ht.orderNumber || ht.ticket || `${ht.timeStr || ''}_${ht.price}_${ht.qty}_${ht.type}`);
+        if (!buf.seenTickets.has(tKey)) {
+          buf.seenTickets.add(tKey);
+          buf.trades.unshift(ht);
+          buf.totalTradesCount = Math.max(buf.totalTradesCount, buf.trades.length);
+        }
+      }
+      if (buf.trades.length > this.MAX_TRADES_BUFFER) {
+        buf.trades.length = this.MAX_TRADES_BUFFER;
+      }
+    }
+
+    if (healthy && buf.trades.length > 0) {
+      const sortedTrades = [...buf.trades].sort((a, b) => ((Number(b.time) || 0) - (Number(a.time) || 0)) || (Number(String(b.orderNumber || '').replace(/\D/g, '')) - Number(String(a.orderNumber || '').replace(/\D/g, ''))) || String(b.orderNumber || '').localeCompare(String(a.orderNumber || '')));
+      return {
+        source: 'YOUNIT_LIVE',
+        latencyMs: 0,
+        trades: sortedTrades,
+        totalTrades: Math.max(buf.totalTradesCount, sortedTrades.length),
+        fallbackReason: null
+      };
+    }
+
     let reason = 'في انتظار استقبال صفقات السهم من بث Younit';
     if (!this.hasCredentials()) reason = 'مفاتيح Younit API غير مضافة';
     else if (!LightstreamerPkg) reason = 'مكتبة Lightstreamer غير مثبتة محلياً';
     else if (this.lastAuthError) reason = this.lastAuthError;
     else if (!this.isTokenValid()) reason = 'انتهت صلاحية توكن Younit';
     else if (!this.lsConnected) reason = this.lsLastError || `حالة البث: ${this.lsStatus}`;
+    else if (!healthy) reason = 'تم رصد تجمد في تدفق بيانات البث (Zombie Stream)';
+
+    const unifiedTrades = (buf && buf.trades && buf.trades.length > 0)
+      ? [...buf.trades].sort((a, b) => ((Number(b.time) || 0) - (Number(a.time) || 0)) || (Number(String(b.orderNumber || '').replace(/\D/g, '')) - Number(String(a.orderNumber || '').replace(/\D/g, ''))) || String(b.orderNumber || '').localeCompare(String(a.orderNumber || '')))
+      : (halanTrades || []);
 
     return {
       source: 'HALAN_V39',
       latencyMs: null,
-      trades: halanTrades || [],
-      totalTrades: (halanTrades || []).length,
+      trades: unifiedTrades,
+      totalTrades: Math.max(buf ? buf.totalTradesCount : 0, unifiedTrades.length),
       fallbackReason: reason
     };
   },
@@ -878,6 +1013,25 @@ const YounitEngine = {
     }
   },
 
+  startWatchdog() {
+    if (this.watchdogTimer) clearInterval(this.watchdogTimer);
+    this.watchdogTimer = setInterval(() => {
+      try {
+        if (!this.lsConnected || !this.isTokenValid()) return;
+        const cairo = getCairoNow();
+        const isTradingSession = (cairo.day >= 0 && cairo.day <= 4 && cairo.minutesOfDay >= 600 && cairo.minutesOfDay <= 875);
+        if (isTradingSession) {
+          const silenceMs = Date.now() - this.lastDataReceivedAt;
+          if (silenceMs > 60000) {
+            // رصد مقبس مجمد صامتاً (Zombie Socket) وإعادة الاتصال النظيف فوراً
+            this.reconnectLightstreamer(true);
+          }
+        }
+      } catch (e) {}
+    }, 15000);
+    if (this.watchdogTimer && this.watchdogTimer.unref) this.watchdogTimer.unref();
+  },
+
   init() {
     return this.start();
   },
@@ -903,6 +1057,8 @@ const YounitEngine = {
       }
     }
 
+    this.startWatchdog();
+
     if (this.expiryMonitorTimer) clearInterval(this.expiryMonitorTimer);
     this.expiryMonitorTimer = setInterval(async () => {
       try {
@@ -912,26 +1068,36 @@ const YounitEngine = {
         }
 
         const remainingMs = alert.remainingMs;
-        // تجديد استباقي ذكي: فقط عند بقاء 3 دقائق أو أقل، مع التحقق من وجود API Key ومرور 60 ثانية على آخر محاولة
+        // تجديد استباقي موسع: يبدأ قبل 15 دقيقة من انتهاء الصلاحية
         const shouldProactivelyRenew = this.credentials.tradingId && this.credentials.apiKey && (
           (!this.isTokenValid()) ||
-          (remainingMs !== null && remainingMs > 0 && remainingMs <= 3 * 60 * 1000)
+          (remainingMs !== null && remainingMs > 0 && remainingMs <= 15 * 60 * 1000)
         );
 
-        const canAuthNow = Date.now() - this.lastAuthAttempt >= 60000;
+        const canAuthNow = Date.now() - this.lastAuthAttempt >= 30000;
 
         if (shouldProactivelyRenew && canAuthNow) {
           const oldToken = this.accessToken;
           const tok = await this.authenticate(true).catch(() => null);
           if (tok && tok !== oldToken) {
-            this.reconnectLightstreamer();
+            // تحديث كلمة المرور لحظياً على العميل القائم دون الحاجة لهدم الجلسة
+            if (this.lsClient) {
+              try {
+                this.lsClient.connectionDetails.setPassword(tok);
+                if (!this.lsConnected) this.lsClient.connect();
+              } catch (_) {
+                this.reconnectLightstreamer(true);
+              }
+            } else {
+              this.reconnectLightstreamer(true);
+            }
             if (this.symbolToMeta.size === 0) this.loadMarketMaster().catch(() => {});
           }
         } else if (this.isTokenValid() && LightstreamerPkg && !this.lsConnected && !String(this.lsStatus || '').startsWith('CONNECTING')) {
           this.scheduleLsAutoReconnect();
         }
       } catch (e) {}
-    }, 60000);
+    }, 30000);
     if (this.expiryMonitorTimer.unref) this.expiryMonitorTimer.unref();
   },
 
@@ -977,6 +1143,8 @@ const YounitEngine = {
       lsConnected,
       lsStatus: typeof this.lsStatus === 'string' ? this.lsStatus : (this.lsStatus ? String(this.lsStatus) : 'DISCONNECTED'),
       tokenValid,
+      isStreamHealthy: Boolean(this.isStreamHealthy()),
+      lastDataReceivedAt: this.lastDataReceivedAt || 0,
       expiresAtMs: (typeof this.expiresAtMs === 'number' && Number.isFinite(this.expiresAtMs) && this.expiresAtMs > 0) ? this.expiresAtMs : null,
       remainingMinutes: (alert && typeof alert.remainingMs === 'number' && Number.isFinite(alert.remainingMs)) ? Math.max(0, Math.round(alert.remainingMs / 60000)) : null,
       lastError: lastErr,

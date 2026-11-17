@@ -36,8 +36,9 @@ function getCairoOffsetSec(refSec) {
   return _cairoOffsetSec;
 }
 function fastCairoParts(unixSec) {
-  const off = getCairoOffsetSec(unixSec);
-  const localMs = (Number(unixSec) + off) * 1000;
+  const sec = Number(unixSec) > 1e11 ? Math.floor(Number(unixSec) / 1000) : Number(unixSec);
+  const off = getCairoOffsetSec(sec);
+  const localMs = (sec + off) * 1000;
   const d = new Date(localMs);
   const yyyy = d.getUTCFullYear();
   const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
@@ -48,9 +49,11 @@ function fastCairoParts(unixSec) {
   return {
     dateStr: `${yyyy}-${mm}-${dd}`,
     timeStr: `${hh}:${mi}`,
+    timeSecStr: `${hh}:${mi}:${ss}`,
     fullStr: `${yyyy}-${mm}-${dd} ${hh}:${mi}:${ss}`,
     hh: d.getUTCHours(),
-    mi: d.getUTCMinutes()
+    mi: d.getUTCMinutes(),
+    ss: d.getUTCSeconds()
   };
 }
 
