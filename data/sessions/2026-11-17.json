@@ -1,16 +1,16 @@
 {
   "sessionDate": "2026-11-17",
-  "exportedAt": "2026-11-17T13:41:46.959Z",
+  "exportedAt": "2026-11-17T14:38:51.264Z",
   "trackedCount": 2,
   "stocks": {
     "SNFC": {
       "lastUpdated": 1794922501793,
-      "snapshotCount": 1,
+      "snapshotCount": 0,
       "orderFlow": null
     },
     "FWRY": {
       "lastUpdated": 1794922515201,
-      "snapshotCount": 1,
+      "snapshotCount": 0,
       "orderFlow": null
     }
   }
