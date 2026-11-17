@@ -8,6 +8,7 @@ const { runQuantAnalysis } = require('./engine/quant');
 const { generateAutoSignalSummary, answerCopilotQuestion, TrackRecordStore, resolveGeminiApiKey, setRuntimeGeminiKey } = require('./engine/aiAnalyst');
 const { TelegramBot, NotificationLedger } = require('./engine/telegram');
 const { YounitEngine } = require('./engine/younit');
+const { runGate1Evaluation } = require('./engine/gate1');
 
 // ربط إشعارات دورة حياة التوصية (TP1 / TP2 / SL / Closed) تلقائياً مع تيليجرام بنظام منع التكرار Idempotency
 TrackRecordStore.onLifecycleChange = (sig, eventType, price) => {
@@ -112,148 +113,142 @@ const OFFICIAL_SECTORS = [
 
 // تصنيف تفصيلي دقيق لكل سهم لتصحيح أخطاء TradingView (مثل فصل البنوك عن المالية غير المصرفية)
 const STOCK_SECTOR_MAP = {
-  // بنوك (Banks - يخضع لرقابة البنك المركزي)
-  'COMI': 'بنوك', 'ADIB': 'بنوك', 'QNBE': 'بنوك', 'FAIT': 'بنوك', 'FAITA': 'بنوك',
-  'HDBK': 'بنوك', 'CIEB': 'بنوك', 'SAUD': 'بنوك', 'EGBE': 'بنوك', 'EXPA': 'بنوك',
-  'CANA': 'بنوك', 'UBEE': 'بنوك', 'SAIB': 'بنوك', 'NBKE': 'بنوك',
+  // بنوك
+  'COMI': 'بنوك', 'EXPA': 'بنوك', 'CIEB': 'بنوك', 'ABU DHABI COMMERCIAL BANK - EGYPT': 'بنوك', 'ADIB': 'بنوك', 'AL AHLI BANK OF KUWAIT - EGYPT - DOLLARS': 'بنوك',
+  'SAUD': 'بنوك', 'ALEXANDRIA BANK.': 'بنوك', 'BQDC': 'بنوك', 'COMMERCIAL INTERNATIONAL BANK FUTURES-SEPTEMBER 20': 'بنوك', 'EGBE': 'بنوك', 'FAIT': 'بنوك',
+  'FAITA': 'بنوك', 'HDBK': 'بنوك', 'NBKE': 'بنوك', 'QNBE': 'بنوك', 'ADIB_R3': 'بنوك', 'SAIB': 'بنوك',
+  'CANA': 'بنوك', 'SUEZ CANAL BANK, .': 'بنوك', 'UNBE': 'بنوك', 'UBEE': 'بنوك',
 
-  // خدمات مالية غير مصرفية (Non-Banking Financial - رقابة الرقابة المالية)
-  'HRHO': 'خدمات مالية غير مصرفية', 'BTFH': 'خدمات مالية غير مصرفية', 'CICH': 'خدمات مالية غير مصرفية',
-  'BINV': 'خدمات مالية غير مصرفية', 'OFH': 'خدمات مالية غير مصرفية', 'ACTF': 'خدمات مالية غير مصرفية',
-  'ATLC': 'خدمات مالية غير مصرفية', 'AIH': 'خدمات مالية غير مصرفية', 'AIHC': 'خدمات مالية غير مصرفية',
-  'AMIA': 'خدمات مالية غير مصرفية', 'ASPI': 'خدمات مالية غير مصرفية', 'EBSC': 'خدمات مالية غير مصرفية',
-  'EASB': 'خدمات مالية غير مصرفية', 'EOSB': 'خدمات مالية غير مصرفية', 'ODIN': 'خدمات مالية غير مصرفية',
-  'CCAP': 'خدمات مالية غير مصرفية', 'VALU': 'خدمات مالية غير مصرفية', 'AIFI': 'خدمات مالية غير مصرفية',
-  'BONY': 'خدمات مالية غير مصرفية', 'IDRE': 'خدمات مالية غير مصرفية', 'ELWA': 'خدمات مالية غير مصرفية',
-  'CSAG': 'خدمات مالية غير مصرفية', 'CNFN': 'خدمات مالية غير مصرفية', 'GPIM': 'خدمات مالية غير مصرفية',
-  'TWSA': 'خدمات مالية غير مصرفية', 'PRMH': 'خدمات مالية غير مصرفية', 'VLMRA': 'خدمات مالية غير مصرفية',
-  'VLMR': 'خدمات مالية غير مصرفية', 'GRCA': 'خدمات مالية غير مصرفية', 'AFDI': 'خدمات مالية غير مصرفية',
-  'AMPI': 'خدمات مالية غير مصرفية', 'FIRE': 'خدمات مالية غير مصرفية', 'SEIGA': 'خدمات مالية غير مصرفية',
-  'GROV': 'خدمات مالية غير مصرفية', 'DEIN': 'خدمات مالية غير مصرفية', 'MLIC': 'خدمات مالية غير مصرفية',
-  'ICLE': 'خدمات مالية غير مصرفية', 'OCAP': 'خدمات مالية غير مصرفية', 'NAMI': 'خدمات مالية غير مصرفية',
-  'HDST': 'خدمات مالية غير مصرفية', 'AIDC': 'خدمات مالية غير مصرفية',
+  // خدمات مالية غير مصرفية
+  'VLMR': 'خدمات مالية غير مصرفية', 'HRHO': 'خدمات مالية غير مصرفية', 'CCAP': 'خدمات مالية غير مصرفية', 'CICH': 'خدمات مالية غير مصرفية', 'ASPI': 'خدمات مالية غير مصرفية', 'ACAP': 'خدمات مالية غير مصرفية',
+  'ACTF': 'خدمات مالية غير مصرفية', 'AEGIS INTEGRATED SEC': 'خدمات مالية غير مصرفية', 'ATLC': 'خدمات مالية غير مصرفية', 'AMIA': 'خدمات مالية غير مصرفية', 'AGIN': 'خدمات مالية غير مصرفية', 'AIDC': 'خدمات مالية غير مصرفية',
+  'AIHC': 'خدمات مالية غير مصرفية', 'ASPI_R3': 'خدمات مالية غير مصرفية', 'AIFI': 'خدمات مالية غير مصرفية', 'BINV': 'خدمات مالية غير مصرفية', 'BTFH': 'خدمات مالية غير مصرفية', 'BONY': 'خدمات مالية غير مصرفية',
+  'CAIRO CAPITAL FINANCIAL INVESTMENTS': 'خدمات مالية غير مصرفية', 'CAIRO CAPITAL': 'خدمات مالية غير مصرفية', 'CIRF': 'خدمات مالية غير مصرفية', 'KWIN': 'خدمات مالية غير مصرفية', 'CSAG': 'خدمات مالية غير مصرفية', 'CPME': 'خدمات مالية غير مصرفية',
+  'CCAP2': 'خدمات مالية غير مصرفية', 'CONCRETE FASHION GROUP EGP': 'خدمات مالية غير مصرفية', 'CNFN': 'خدمات مالية غير مصرفية', 'COPR_R2': 'خدمات مالية غير مصرفية', 'DEIN': 'خدمات مالية غير مصرفية', 'EFG SECURITIZATION BONDS P2-B5-S1A': 'خدمات مالية غير مصرفية',
+  'EGX30ETF': 'خدمات مالية غير مصرفية', 'MLIC': 'خدمات مالية غير مصرفية', 'EASB': 'خدمات مالية غير مصرفية', 'EGYPT-ITALY HOLDING': 'خدمات مالية غير مصرفية', 'AFDI': 'خدمات مالية غير مصرفية', 'ELWA': 'خدمات مالية غير مصرفية',
+  'EOSB': 'خدمات مالية غير مصرفية', 'FAWRY HOLDING COMPAN': 'خدمات مالية غير مصرفية', 'FBD-S17022029': 'خدمات مالية غير مصرفية', 'GPIM': 'خدمات مالية غير مصرفية', 'GRCA': 'خدمات مالية غير مصرفية', 'GRANITE': 'خدمات مالية غير مصرفية',
+  'GROV': 'خدمات مالية غير مصرفية', 'GUARDIAN EAGLE SECURITY': 'خدمات مالية غير مصرفية', 'H ALLAM': 'خدمات مالية غير مصرفية', 'HAWK INVESTMENT AND': 'خدمات مالية غير مصرفية', 'IDHC': 'خدمات مالية غير مصرفية', 'ICID': 'خدمات مالية غير مصرفية',
+  'ICLE': 'خدمات مالية غير مصرفية', 'KURTK SECURITY SYSTEMS': 'خدمات مالية غير مصرفية', 'MEDITERRANEAN SECURI': 'خدمات مالية غير مصرفية', 'HALN': 'خدمات مالية غير مصرفية', 'MOIN': 'خدمات مالية غير مصرفية', 'MUSANADA  FOR SECURI': 'خدمات مالية غير مصرفية',
+  'NAHO': 'خدمات مالية غير مصرفية', 'IDRE': 'خدمات مالية غير مصرفية', 'OFH': 'خدمات مالية غير مصرفية', 'OCAP': 'خدمات مالية غير مصرفية', 'ODIN': 'خدمات مالية غير مصرفية', 'ODID': 'خدمات مالية غير مصرفية',
+  'KASABF': 'خدمات مالية غير مصرفية', 'EBSC': 'خدمات مالية غير مصرفية', 'PRMH': 'خدمات مالية غير مصرفية', 'ICID_R1': 'خدمات مالية غير مصرفية', 'ASPI_R2': 'خدمات مالية غير مصرفية', 'AIH': 'خدمات مالية غير مصرفية',
+  'ODIN_R': 'خدمات مالية غير مصرفية', 'ARAB_R2': 'خدمات مالية غير مصرفية', 'SAHRY FOR CONSUMER F': 'خدمات مالية غير مصرفية', 'SEIG': 'خدمات مالية غير مصرفية', 'SAUDI EGYPTIAN INVESTMENT .': 'خدمات مالية غير مصرفية', 'SHARES FOR STUDIES A': 'خدمات مالية غير مصرفية',
+  'SIXTY MINU': 'خدمات مالية غير مصرفية', 'SPARK FOR ACQUISITIO': 'خدمات مالية غير مصرفية', 'STM INVESTMENT': 'خدمات مالية غير مصرفية', 'TASWIA FOR ADVISORY. AND DEBT': 'خدمات مالية غير مصرفية', 'TWSA': 'خدمات مالية غير مصرفية', 'ECSDBILLEX': 'خدمات مالية غير مصرفية',
+  'EGBILL300626': 'خدمات مالية غير مصرفية', 'ECS-DBILLEX-1': 'خدمات مالية غير مصرفية', 'EGT998064R18': 'خدمات مالية غير مصرفية', 'EGBILL070726': 'خدمات مالية غير مصرفية', 'EGBILL090227': 'خدمات مالية غير مصرفية', 'EGBILL1-20526': 'خدمات مالية غير مصرفية',
+  'EGBILL140726': 'خدمات مالية غير مصرفية', 'EGBILL160626': 'خدمات مالية غير مصرفية', 'EG.BILL210726.': 'خدمات مالية غير مصرفية', 'EGBILL230327': 'خدمات مالية غير مصرفية', 'EGBILL2306260': 'خدمات مالية غير مصرفية', 'EGBILL260127': 'خدمات مالية غير مصرفية',
+  'EGBIL..L260526': 'خدمات مالية غير مصرفية', 'EGBILL270427': 'خدمات مالية غير مصرفية', 'EGBILL0109260': 'خدمات مالية غير مصرفية', 'EGBILL011226': 'خدمات مالية غير مصرفية', 'EGBILL08122 6': 'خدمات مالية غير مصرفية', 'EGBILL-180826': 'خدمات مالية غير مصرفية',
+  'EGBILL250826': 'خدمات مالية غير مصرفية', 'EGBILL280726.': 'خدمات مالية غير مصرفية', 'THE EGYPTIAN SUDANES': 'خدمات مالية غير مصرفية', 'HCFI': 'خدمات مالية غير مصرفية', 'TRST': 'خدمات مالية غير مصرفية', 'TYCN': 'خدمات مالية غير مصرفية',
+  'VALU': 'خدمات مالية غير مصرفية', 'VLMRA': 'خدمات مالية غير مصرفية', 'VALU FOR FINANCING SMALL AND MEDIUM ENTERPRISES': 'خدمات مالية غير مصرفية', 'WADI DEGLA EGY0PRO': 'خدمات مالية غير مصرفية', 'سندات اي اف جي للحلو': 'خدمات مالية غير مصرفية', 'سندات هيرميس للوساطه': 'خدمات مالية غير مصرفية',
+  'ASHC': 'خدمات مالية غير مصرفية', 'SUKUK 2': 'خدمات مالية غير مصرفية', 'وثائق صندوق سي ثري ك': 'خدمات مالية غير مصرفية', 'AMPI': 'خدمات مالية غير مصرفية', 'FIRE': 'خدمات مالية غير مصرفية', 'SEIGA': 'خدمات مالية غير مصرفية',
+  'NAMI': 'خدمات مالية غير مصرفية', 'HDST': 'خدمات مالية غير مصرفية', 'شهادات إيداع مجموعة السلام القابضة ش.م.ك': 'خدمات مالية غير مصرفية',
 
-  // عقارات (Real Estate & Development)
-  'TMGH': 'عقارات', 'PHDC': 'عقارات', 'EMFD': 'عقارات', 'HELI': 'عقارات',
-  'MNHD': 'عقارات', 'OCDI': 'عقارات', 'AMER': 'عقارات', 'ELKA': 'عقارات',
-  'MASR': 'عقارات', 'UNIT': 'عقارات', 'AREH': 'عقارات', 'PORT': 'عقارات',
-  'ROTO': 'عقارات', 'RREI': 'عقارات', 'ARAB': 'عقارات', 'HBCO': 'عقارات',
-  'OBRI': 'عقارات', 'COPR': 'عقارات', 'ACAMD': 'عقارات', 'ADRI': 'عقارات',
-  'ZMID': 'عقارات', 'CCRS': 'عقارات', 'MAAL': 'عقارات', 'EHDR': 'عقارات',
-  'PRDC': 'عقارات', 'TANM': 'عقارات', 'GIHD': 'عقارات', 'ELSH': 'عقارات',
-  'NHPS': 'عقارات', 'UTOP': 'عقارات', 'ALXD': 'عقارات', 'DCRC': 'عقارات',
-  'MMHC': 'عقارات', 'EGS65621C012': 'عقارات', 'EGS65101C015': 'عقارات',
-  'TOUR': 'عقارات',
+  // عقارات
+  'TMGH': 'عقارات', 'OCDI': 'عقارات', 'PHDC': 'عقارات', 'EMFD': 'عقارات', 'MASR': 'عقارات', 'HELI': 'عقارات',
+  'NARE': 'عقارات', 'ENHD': 'عقارات', 'AL TAYSEER REAL ESTATE': 'عقارات', 'ALXD': 'عقارات', 'AMER': 'عقارات', 'ACAMD': 'عقارات',
+  'ARAB': 'عقارات', 'RREI': 'عقارات', 'BEDAYA REAL ESTATE FINANCE...': 'عقارات', 'CCRS': 'عقارات', 'CCRS_R1': 'عقارات', 'COPR': 'عقارات',
+  'DCRC': 'عقارات', 'DAPH': 'عقارات', 'EAST LAND FOR URBAN': 'عقارات', 'EDGE EXCLUSIVE': 'عقارات', 'EGYPT ITALY FOR URBAN DEVELOPMENT': 'عقارات', 'EGYPT ITALY REAL EST': 'عقارات',
+  'EGREF': 'عقارات', 'AREHA': 'عقارات', 'EHDR': 'عقارات', 'ELKA': 'عقارات', 'OBRI': 'عقارات', 'ELSH': 'عقارات',
+  'EMRI': 'عقارات', 'GIHD': 'عقارات', 'LOTUS COMPANY': 'عقارات', 'MANAJ FOR REAL ESTAT': 'عقارات', 'MAAL': 'عقارات', 'NHPS': 'عقارات',
+  'NILE DEVELOPMENT': 'عقارات', 'NOAF': 'عقارات', 'OBRI_R3': 'عقارات', 'ODHN': 'عقارات', 'PEOPLE AND PLACES': 'عقارات', 'PRDC': 'عقارات',
+  'AREH': 'عقارات', 'REDWOOD FOR REAL ESTATE.': 'عقارات', 'EHDR_R1': 'عقارات', 'ROTO': 'عقارات', 'CRST_R5': 'عقارات', 'TANM': 'عقارات',
+  'EIUD_R1': 'عقارات', 'TOUR': 'عقارات', 'UNIT': 'عقارات', 'ZMID': 'عقارات', 'MNHD': 'عقارات', 'PORT': 'عقارات',
+  'HBCO': 'عقارات', 'ADRI': 'عقارات', 'UTOP': 'عقارات', 'MMHC': 'عقارات', 'EGS65621C012': 'عقارات', 'EGS65101C015': 'عقارات',
 
-  // اتصالات وإعلام وتكنولوجيا المعلومات (Telecom, Media & IT)
-  'FWRY': 'اتصالات وإعلام وتكنولوجيا المعلومات',
-  'EFIH': 'اتصالات وإعلام وتكنولوجيا المعلومات',
-  'ETEL': 'اتصالات وإعلام وتكنولوجيا المعلومات',
-  'RAYA': 'اتصالات وإعلام وتكنولوجيا المعلومات',
-  'MTIE': 'اتصالات وإعلام وتكنولوجيا المعلومات',
-  'RACC': 'اتصالات وإعلام وتكنولوجيا المعلومات',
-  'MPRC': 'اتصالات وإعلام وتكنولوجيا المعلومات',
-  'OIH': 'اتصالات وإعلام وتكنولوجيا المعلومات',
-  'GTHE': 'اتصالات وإعلام وتكنولوجيا المعلومات',
-  'DGTZ': 'اتصالات وإعلام وتكنولوجيا المعلومات',
-  'SCTS': 'اتصالات وإعلام وتكنولوجيا المعلومات',
-  'EGSA': 'اتصالات وإعلام وتكنولوجيا المعلومات',
-  'EGS48271C018-EGP': 'اتصالات وإعلام وتكنولوجيا المعلومات',
+  // موارد أساسية
+  'ABUK': 'موارد أساسية', 'ESRS': 'موارد أساسية', 'SKPC': 'موارد أساسية', 'ABJI FOR CHEMICAL IN': 'موارد أساسية', 'ALEXANDRIA FOR CHEMI': 'موارد أساسية', 'NFCI': 'موارد أساسية',
+  'NMIN': 'موارد أساسية', 'ASCM': 'موارد أساسية', 'SIDC': 'موارد أساسية', 'EGAL': 'موارد أساسية', 'EGCH': 'موارد أساسية', 'EFIC': 'موارد أساسية',
+  'EFAC': 'موارد أساسية', 'IRON': 'موارد أساسية', 'IRAX': 'موارد أساسية', 'FERC': 'موارد أساسية', 'HOOK FOUR FOR FERTIL': 'موارد أساسية', 'ICFC': 'موارد أساسية',
+  'ISMQ': 'موارد أساسية', 'KZPC': 'موارد أساسية', 'MPCI': 'موارد أساسية', 'MICH': 'موارد أساسية', 'MFPC': 'موارد أساسية', 'MITAD': 'موارد أساسية',
+  'PACH': 'موارد أساسية', 'REDCON STEEL FOR MET': 'موارد أساسية', 'KZPC_R1': 'موارد أساسية', 'EGCH_R2': 'موارد أساسية', 'EGCH_R3': 'موارد أساسية', 'IRAX_R': 'موارد أساسية',
+  'SINA': 'موارد أساسية', 'PACH_R1': 'موارد أساسية', '-': 'موارد أساسية', 'KRDI_R1': 'موارد أساسية', 'RIGHT': 'موارد أساسية',
 
-  // موارد أساسية (Basic Resources, Mining, Chemicals & Fertilizers)
-  'ABUK': 'موارد أساسية', 'MFPC': 'موارد أساسية', 'SKPC': 'موارد أساسية',
-  'EGAL': 'موارد أساسية', 'ESRS': 'موارد أساسية', 'IRAX': 'موارد أساسية',
-  'EGCH': 'موارد أساسية', 'MICH': 'موارد أساسية', 'ASCM': 'موارد أساسية',
-  'EFIC': 'موارد أساسية', 'FERC': 'موارد أساسية', 'ICFC': 'موارد أساسية',
-  'NFCI': 'موارد أساسية', 'SINA': 'موارد أساسية', 'NMIN': 'موارد أساسية',
-  'EFAC': 'موارد أساسية', 'ISMQ': 'موارد أساسية',
+  // اتصالات وإعلام وتكنولوجيا المعلومات
+  'FWRY': 'اتصالات وإعلام وتكنولوجيا المعلومات', 'ETEL': 'اتصالات وإعلام وتكنولوجيا المعلومات', 'MTIE': 'اتصالات وإعلام وتكنولوجيا المعلومات', 'OIH': 'اتصالات وإعلام وتكنولوجيا المعلومات', 'B VENTURES FOR RESE': 'اتصالات وإعلام وتكنولوجيا المعلومات', 'AIRTEL GB00BKDRYJ4.7': 'اتصالات وإعلام وتكنولوجيا المعلومات',
+  'ATHEEL CONTACT CENTER': 'اتصالات وإعلام وتكنولوجيا المعلومات', 'BALAD TECHNOLOGIES': 'اتصالات وإعلام وتكنولوجيا المعلومات', 'DIAMOND FOR ELECTRONIC.': 'اتصالات وإعلام وتكنولوجيا المعلومات', 'DGTZ': 'اتصالات وإعلام وتكنولوجيا المعلومات', 'EFIH': 'اتصالات وإعلام وتكنولوجيا المعلومات', 'EGYPT OF THE FUTURE': 'اتصالات وإعلام وتكنولوجيا المعلومات',
+  'ESAC': 'اتصالات وإعلام وتكنولوجيا المعلومات', 'MPRC': 'اتصالات وإعلام وتكنولوجيا المعلومات', 'FAWRY FOR BUSINESS T': 'اتصالات وإعلام وتكنولوجيا المعلومات', 'FAWRY FOR CLASSIFICA': 'اتصالات وإعلام وتكنولوجيا المعلومات', 'FAWRY FOR INTEGRATED SYSTEM': 'اتصالات وإعلام وتكنولوجيا المعلومات', 'GIZA FOR SYSTEMS': 'اتصالات وإعلام وتكنولوجيا المعلومات',
+  'GIZA SYSTEM': 'اتصالات وإعلام وتكنولوجيا المعلومات', 'GTHE': 'اتصالات وإعلام وتكنولوجيا المعلومات', 'INVIDENT DIGITAL SOL': 'اتصالات وإعلام وتكنولوجيا المعلومات', 'MDP DIGITAL PAYMENTS': 'اتصالات وإعلام وتكنولوجيا المعلومات', 'EGSA': 'اتصالات وإعلام وتكنولوجيا المعلومات', 'PTCC': 'اتصالات وإعلام وتكنولوجيا المعلومات',
+  'RACC': 'اتصالات وإعلام وتكنولوجيا المعلومات', 'RAYA': 'اتصالات وإعلام وتكنولوجيا المعلومات', 'ESAC_R1': 'اتصالات وإعلام وتكنولوجيا المعلومات', 'SCTS': 'اتصالات وإعلام وتكنولوجيا المعلومات', 'TECHNOLOGY FOUNDRY': 'اتصالات وإعلام وتكنولوجيا المعلومات', 'VODE': 'اتصالات وإعلام وتكنولوجيا المعلومات',
+  'NEARSHORE': 'اتصالات وإعلام وتكنولوجيا المعلومات', 'EGS48271C018-EGP': 'اتصالات وإعلام وتكنولوجيا المعلومات',
 
-  // طاقة وخدمات مساندة (Energy & Support Services)
-  'TAQA': 'طاقة وخدمات مساندة', 'AMOC': 'طاقة وخدمات مساندة', 'KORA': 'طاقة وخدمات مساندة',
-  'EGAS': 'طاقة وخدمات مساندة', 'EGS72L31C011': 'طاقة وخدمات مساندة', 'PMSC': 'طاقة وخدمات مساندة',
-  'ENPI': 'طاقة وخدمات مساندة', 'NDRL': 'طاقة وخدمات مساندة', 'ELAB': 'طاقة وخدمات مساندة',
+  // أغذية ومشروبات وتبغ
+  'EAST': 'أغذية ومشروبات وتبغ', 'EFID': 'أغذية ومشروبات وتبغ', 'AJWA': 'أغذية ومشروبات وتبغ', 'ELNA': 'أغذية ومشروبات وتبغ', 'AL-AHLIYA FOR AGRICU': 'أغذية ومشروبات وتبغ', 'AAGR': 'أغذية ومشروبات وتبغ',
+  'AL-ASDIQA FOR THE MA': 'أغذية ومشروبات وتبغ', 'AFMC': 'أغذية ومشروبات وتبغ', 'AL-JAMAL MILLS COMPA': 'أغذية ومشروبات وتبغ', 'DOMT': 'أغذية ومشروبات وتبغ', 'AIFI_R1': 'أغذية ومشروبات وتبغ', 'COSG': 'أغذية ومشروبات وتبغ',
+  'POUL': 'أغذية ومشروبات وتبغ', 'SUGR': 'أغذية ومشروبات وتبغ', 'EDFM': 'أغذية ومشروبات وتبغ', 'EDITA FROZEN FOOD': 'أغذية ومشروبات وتبغ', 'EPCO': 'أغذية ومشروبات وتبغ', 'ZEOT': 'أغذية ومشروبات وتبغ',
+  'GGRN': 'أغذية ومشروبات وتبغ', 'IFAP': 'أغذية ومشروبات وتبغ', 'IFAP_R2': 'أغذية ومشروبات وتبغ', 'DIFC': 'أغذية ومشروبات وتبغ', 'ISMA': 'أغذية ومشروبات وتبغ', 'INFI': 'أغذية ومشروبات وتبغ',
+  'JUFO': 'أغذية ومشروبات وتبغ', 'LUTS_R1': 'أغذية ومشروبات وتبغ', 'LUTS': 'أغذية ومشروبات وتبغ', 'M&M FOOD INDUSTRIES': 'أغذية ومشروبات وتبغ', 'MPCO': 'أغذية ومشروبات وتبغ', 'MANUTTI FOODS INDUST': 'أغذية ومشروبات وتبغ',
+  'CEFM': 'أغذية ومشروبات وتبغ', 'WCDF': 'أغذية ومشروبات وتبغ', 'MOSC': 'أغذية ومشروبات وتبغ', 'KRDI': 'أغذية ومشروبات وتبغ', 'NCMP': 'أغذية ومشروبات وتبغ', 'MILS': 'أغذية ومشروبات وتبغ',
+  'NEDA': 'أغذية ومشروبات وتبغ', 'OLFI': 'أغذية ومشروبات وتبغ', 'PURES FOOD, BEVERAGE': 'أغذية ومشروبات وتبغ', 'QUALITY FOODS----': 'أغذية ومشروبات وتبغ', 'QUALITY FOODS ISSUE': 'أغذية ومشروبات وتبغ', 'SNFI_R1': 'أغذية ومشروبات وتبغ',
+  'ADPC_R1': 'أغذية ومشروبات وتبغ', 'ADPC_R2': 'أغذية ومشروبات وتبغ', 'SNFC': 'أغذية ومشروبات وتبغ', 'SNFI': 'أغذية ومشروبات وتبغ', 'SCFM': 'أغذية ومشروبات وتبغ', 'COSG_R3': 'أغذية ومشروبات وتبغ',
+  'ADPC': 'أغذية ومشروبات وتبغ', 'UNFO': 'أغذية ومشروبات وتبغ', 'UEFM': 'أغذية ومشروبات وتبغ', 'IFAP_R': 'أغذية ومشروبات وتبغ',
 
-  // مقاولات وإنشاءات هندسية (Construction & Engineering)
-  'ORAS': 'مقاولات وإنشاءات هندسية', 'SWDY': 'مقاولات وإنشاءات هندسية',
-  'NCCW': 'مقاولات وإنشاءات هندسية', 'GGCC': 'مقاولات وإنشاءات هندسية',
-  'CRST': 'مقاولات وإنشاءات هندسية', 'IEEC': 'مقاولات وإنشاءات هندسية',
-  'UEGC': 'مقاولات وإنشاءات هندسية', 'FNAR': 'مقاولات وإنشاءات هندسية',
-  'RKAZ': 'مقاولات وإنشاءات هندسية', 'EGS65861C014': 'مقاولات وإنشاءات هندسية',
-  'NBCC': 'مقاولات وإنشاءات هندسية', 'GEOS': 'مقاولات وإنشاءات هندسية',
-  'AALR': 'مقاولات وإنشاءات هندسية', 'EALR': 'مقاولات وإنشاءات هندسية',
-  'WKOL': 'مقاولات وإنشاءات هندسية',
+  // رعاية صحية وأدوية
+  'CLHO': 'رعاية صحية وأدوية', 'ISPH': 'رعاية صحية وأدوية', 'ADWIA - EGP': 'رعاية صحية وأدوية', 'AMES': 'رعاية صحية وأدوية', 'AXPH': 'رعاية صحية وأدوية', 'AMES_R2': 'رعاية صحية وأدوية',
+  'AL-MUSTAQBAL PHARMAC': 'رعاية صحية وأدوية', 'ADCI': 'رعاية صحية وأدوية', 'DPK PHARMA': 'رعاية صحية وأدوية', 'PHAR': 'رعاية صحية وأدوية', 'EGYPTIANS FOR HEALTHCARE SERVICES.': 'رعاية صحية وأدوية', 'CPCI': 'رعاية صحية وأدوية',
+  'FARKO BEE INTERNATIO': 'رعاية صحية وأدوية', 'FCMD': 'رعاية صحية وأدوية', 'BIOC': 'رعاية صحية وأدوية', 'MCRO': 'رعاية صحية وأدوية', 'MIPH': 'رعاية صحية وأدوية', 'NIPH_R2': 'رعاية صحية وأدوية',
+  'NINH': 'رعاية صحية وأدوية', 'OCPH': 'رعاية صحية وأدوية', 'PHGC': 'رعاية صحية وأدوية', 'PHGC_R1': 'رعاية صحية وأدوية', 'NIPH_R1': 'رعاية صحية وأدوية', 'PHAR_R1': 'رعاية صحية وأدوية',
+  'PHAR_R2': 'رعاية صحية وأدوية', 'RIGHT OF ISLAMIC CHE': 'رعاية صحية وأدوية', 'MCRO_R1': 'رعاية صحية وأدوية', 'SPMD_R1': 'رعاية صحية وأدوية', 'SPMD_R2': 'رعاية صحية وأدوية', 'SIPC': 'رعاية صحية وأدوية',
+  'SMART SERVICES FOR M': 'رعاية صحية وأدوية', 'SMART SOLUTIONS FOR': 'رعاية صحية وأدوية', 'SPMD': 'رعاية صحية وأدوية', 'MEPA_R': 'رعاية صحية وأدوية', 'MPCI_R1': 'رعاية صحية وأدوية', 'RMDA': 'رعاية صحية وأدوية',
+  'NIPH': 'رعاية صحية وأدوية', 'THE RIGHT OF IBN SIN': 'رعاية صحية وأدوية', 'AMPH': 'رعاية صحية وأدوية', 'UPMS': 'رعاية صحية وأدوية', 'CID': 'رعاية صحية وأدوية', 'LKGP': 'رعاية صحية وأدوية',
 
-  // مواد البناء (Building Materials, Cement, Glass & Ceramics)
-  'MCQE': 'مواد البناء', 'SCEM': 'مواد البناء', 'ARCC': 'مواد البناء',
-  'SVCE': 'مواد البناء', 'ALUM': 'مواد البناء', 'TORH': 'مواد البناء',
-  'TORA': 'مواد البناء', 'ALEX': 'مواد البناء', 'SUCE': 'مواد البناء',
-  'CMMC': 'مواد البناء', 'ACFR': 'مواد البناء', 'WATP': 'مواد البناء',
-  'SIEG': 'مواد البناء', 'KNGC': 'مواد البناء', 'MEGM': 'مواد البناء',
-  'ECAP': 'مواد البناء', 'PRCL': 'مواد البناء', 'CERA': 'مواد البناء',
-  'ANCC': 'مواد البناء', 'MISR': 'مواد البناء',
+  // مقاولات وإنشاءات هندسية
+  'SWDY': 'مقاولات وإنشاءات هندسية', 'ACRO': 'مقاولات وإنشاءات هندسية', 'AALR': 'مقاولات وإنشاءات هندسية', 'NCCW': 'مقاولات وإنشاءات هندسية', 'NBCC': 'مقاولات وإنشاءات هندسية', 'EALR': 'مقاولات وإنشاءات هندسية',
+  'BAHNA INTERNATIONAL': 'مقاولات وإنشاءات هندسية', 'CRST': 'مقاولات وإنشاءات هندسية', 'EGYPT ITALY FOR CONSTRUCTION AND DEVELOPMENT': 'مقاولات وإنشاءات هندسية', 'EGYPTIAN FOR ENGINEE': 'مقاولات وإنشاءات هندسية', 'EGCN': 'مقاولات وإنشاءات هندسية', 'ENGINEERING COMPANY FOR INDUSTRY.': 'مقاولات وإنشاءات هندسية',
+  'ENPPI': 'مقاولات وإنشاءات هندسية', 'ENGC': 'مقاولات وإنشاءات هندسية', 'GGCC': 'مقاولات وإنشاءات هندسية', 'IEEC': 'مقاولات وإنشاءات هندسية', 'MISR FOR CONSTRUCTION AND BUILDING EQUIPMENTS': 'مقاولات وإنشاءات هندسية', 'ONSITE CONTRACTING': 'مقاولات وإنشاءات هندسية',
+  'ORAS': 'مقاولات وإنشاءات هندسية', 'QUATTRO FOR ENGINEER': 'مقاولات وإنشاءات هندسية', 'REDCON CONSTRUCTION': 'مقاولات وإنشاءات هندسية', 'NCCW_R1': 'مقاولات وإنشاءات هندسية', 'ENGC_R1': 'مقاولات وإنشاءات هندسية', 'IEEC_R2': 'مقاولات وإنشاءات هندسية',
+  'SAMCRETE EGYPT': 'مقاولات وإنشاءات هندسية', 'SPECTRUM PROJECT': 'مقاولات وإنشاءات هندسية', 'TAQA FOR ENGINEERING': 'مقاولات وإنشاءات هندسية', 'UEGC': 'مقاولات وإنشاءات هندسية', 'WKOL': 'مقاولات وإنشاءات هندسية', 'اونسايت للمقاولات .': 'مقاولات وإنشاءات هندسية',
+  'FNAR': 'مقاولات وإنشاءات هندسية', 'RKAZ': 'مقاولات وإنشاءات هندسية', 'EGS65861C014': 'مقاولات وإنشاءات هندسية', 'GEOS': 'مقاولات وإنشاءات هندسية',
 
-  // أغذية ومشروبات وتبغ (Food, Beverage, Mills & Tobacco)
-  'EAST': 'أغذية ومشروبات وتبغ', 'EFID': 'أغذية ومشروبات وتبغ', 'JUFO': 'أغذية ومشروبات وتبغ',
-  'DOMT': 'أغذية ومشروبات وتبغ', 'OLFI': 'أغذية ومشروبات وتبغ', 'EDFM': 'أغذية ومشروبات وتبغ',
-  'POUL': 'أغذية ومشروبات وتبغ', 'ISMA': 'أغذية ومشروبات وتبغ', 'MPCO': 'أغذية ومشروبات وتبغ',
-  'COSG': 'أغذية ومشروبات وتبغ', 'ADPC': 'أغذية ومشروبات وتبغ', 'SNFC': 'أغذية ومشروبات وتبغ',
-  'INFI': 'أغذية ومشروبات وتبغ', 'SUGR': 'أغذية ومشروبات وتبغ', 'ELNA': 'أغذية ومشروبات وتبغ',
-  'SNFI': 'أغذية ومشروبات وتبغ', 'MOSC': 'أغذية ومشروبات وتبغ', 'LUTS': 'أغذية ومشروبات وتبغ',
-  'KRDI': 'أغذية ومشروبات وتبغ', 'GGRN': 'أغذية ومشروبات وتبغ', 'AFMC': 'أغذية ومشروبات وتبغ',
-  'CEFM': 'أغذية ومشروبات وتبغ', 'SCFM': 'أغذية ومشروبات وتبغ', 'UEFM': 'أغذية ومشروبات وتبغ',
-  'WCDF': 'أغذية ومشروبات وتبغ', 'MILS': 'أغذية ومشروبات وتبغ',
+  // مواد البناء
+  'ACFR': 'مواد البناء', 'ALEX': 'مواد البناء', 'ANCC': 'مواد البناء', 'KNGC': 'مواد البناء', 'ICAL': 'مواد البناء', 'ALUM': 'مواد البناء',
+  'CERA': 'مواد البناء', 'ARCC': 'مواد البناء', 'SIEG': 'مواد البناء', 'APPF': 'مواد البناء', 'ECAP': 'مواد البناء', 'NCEM': 'مواد البناء',
+  'SUCE': 'مواد البناء', 'SUCE_R1': 'مواد البناء', 'LCSW': 'مواد البناء', 'MEGM': 'مواد البناء', 'MBSC': 'مواد البناء', 'MCQE': 'مواد البناء',
+  'WATP': 'مواد البناء', 'EDBM_1R': 'مواد البناء', 'EDBM_R2': 'مواد البناء', 'EDBM_R3': 'مواد البناء', 'EDBM_R4': 'مواد البناء', 'RIGHT OF THE GLASS INDUSTRY': 'مواد البناء',
+  'MEGM_R2': 'مواد البناء', 'SCEM_1R': 'مواد البناء', 'SCEM': 'مواد البناء', 'SOUTH UPPER EGYPT': 'مواد البناء', 'SVCE_R1': 'مواد البناء', 'SVCE': 'مواد البناء',
+  'PRCL': 'مواد البناء', 'GLAS': 'مواد البناء', 'TORA': 'مواد البناء', 'TORH': 'مواد البناء', 'CMMC': 'مواد البناء', 'MISR': 'مواد البناء',
 
-  // رعاية صحية وأدوية (Healthcare & Pharmaceuticals)
-  'CLHO': 'رعاية صحية وأدوية', 'RMDA': 'رعاية صحية وأدوية', 'ISPH': 'رعاية صحية وأدوية',
-  'PHAR': 'رعاية صحية وأدوية', 'AMPH': 'رعاية صحية وأدوية', 'SPMD': 'رعاية صحية وأدوية',
-  'CPCI': 'رعاية صحية وأدوية', 'NIPH': 'رعاية صحية وأدوية', 'BIOC': 'رعاية صحية وأدوية',
-  'MCRO': 'رعاية صحية وأدوية', 'PHGC': 'رعاية صحية وأدوية', 'SIPC': 'رعاية صحية وأدوية',
-  'AMES': 'رعاية صحية وأدوية', 'MIPH': 'رعاية صحية وأدوية', 'AXPH': 'رعاية صحية وأدوية',
-  'OCPH': 'رعاية صحية وأدوية', 'ADCI': 'رعاية صحية وأدوية', 'UPMS': 'رعاية صحية وأدوية',
-  'CID': 'رعاية صحية وأدوية', 'LKGP': 'رعاية صحية وأدوية',
+  // خدمات ومنتجات صناعية وسيارات
+  'GBCO': 'خدمات ومنتجات صناعية وسيارات', 'ARPI': 'خدمات ومنتجات صناعية وسيارات', 'AMII': 'خدمات ومنتجات صناعية وسيارات', 'APSW': 'خدمات ومنتجات صناعية وسيارات', 'BME BATTERY MANUFACT': 'خدمات ومنتجات صناعية وسيارات', 'ECO CONSULTING AND T': 'خدمات ومنتجات صناعية وسيارات',
+  'EGYPT ITALY FOR ITAL': 'خدمات ومنتجات صناعية وسيارات', 'ELEC': 'خدمات ومنتجات صناعية وسيارات', 'ESGI': 'خدمات ومنتجات صناعية وسيارات', 'EEII': 'خدمات ومنتجات صناعية وسيارات', 'NASR': 'خدمات ومنتجات صناعية وسيارات', 'ENERGIA SPECIALIZED': 'خدمات ومنتجات صناعية وسيارات',
+  'GDWA': 'خدمات ومنتجات صناعية وسيارات', 'MAC FOR MOBILITY MAN': 'خدمات ومنتجات صناعية وسيارات', 'MRCO': 'خدمات ومنتجات صناعية وسيارات', 'ATQA': 'خدمات ومنتجات صناعية وسيارات', 'NEW MAC': 'خدمات ومنتجات صناعية وسيارات', 'ESGI_1': 'خدمات ومنتجات صناعية وسيارات',
+  'RUBX_R': 'خدمات ومنتجات صناعية وسيارات', 'RUBX': 'خدمات ومنتجات صناعية وسيارات', 'SMFR': 'خدمات ومنتجات صناعية وسيارات', 'YAYT': 'خدمات ومنتجات صناعية وسيارات', 'AUTO': 'خدمات ومنتجات صناعية وسيارات', 'INEG': 'خدمات ومنتجات صناعية وسيارات',
+  'EGS30AJ1C016-EGP': 'خدمات ومنتجات صناعية وسيارات', 'EGS3E071C013-EGP': 'خدمات ومنتجات صناعية وسيارات', 'BIDI': 'خدمات ومنتجات صناعية وسيارات', 'FTNS': 'خدمات ومنتجات صناعية وسيارات',
 
-  // خدمات النقل والشحن (Shipping & Transportation)
-  'ALCN': 'خدمات النقل والشحن', 'ETRS': 'خدمات النقل والشحن', 'AMAL': 'خدمات النقل والشحن',
-  'GSSC': 'خدمات النقل والشحن', 'EGWA': 'خدمات النقل والشحن', 'POCO': 'خدمات النقل والشحن',
-  'DCCC': 'خدمات النقل والشحن',
+  // خدمات النقل والشحن
+  'AL SAAR GERMAN RAILW': 'خدمات النقل والشحن', 'ALCN': 'خدمات النقل والشحن', 'ALEXANDRIA SUPPLY CH': 'خدمات النقل والشحن', 'AVIA PARTNER MERCHAN': 'خدمات النقل والشحن', 'BEIT FOR SHIPPING': 'خدمات النقل والشحن', 'ETRS': 'خدمات النقل والشحن',
+  'EL ALAMEIN FOR PORTS AND YACHTS MANAGEMENT': 'خدمات النقل والشحن', 'GSSC': 'خدمات النقل والشحن', 'MOIL': 'خدمات النقل والشحن', 'NAFITH EGYPT': 'خدمات النقل والشحن', 'NANA_R1': 'خدمات النقل والشحن', 'UASG': 'خدمات النقل والشحن',
+  'AMAL': 'خدمات النقل والشحن', 'EGWA': 'خدمات النقل والشحن', 'POCO': 'خدمات النقل والشحن', 'DCCC': 'خدمات النقل والشحن',
 
-  // سياحة وترفيه (Tourism & Entertainment)
-  'ORHD': 'سياحة وترفيه', 'EGTS': 'سياحة وترفيه', 'MHOT': 'سياحة وترفيه',
-  'SHUAA': 'سياحة وترفيه', 'MENA': 'سياحة وترفيه', 'RTVC': 'سياحة وترفيه',
-  'PHTV': 'سياحة وترفيه', 'EITP': 'سياحة وترفيه', 'TRTO': 'سياحة وترفيه',
-  'RMTV': 'سياحة وترفيه', 'GPPL': 'سياحة وترفيه', 'SPHT': 'سياحة وترفيه',
-  'MITR': 'سياحة وترفيه', 'EGOTH': 'سياحة وترفيه', 'SDTI': 'سياحة وترفيه',
-  'MMAT': 'سياحة وترفيه',
+  // سياحة وترفيه
+  'ORHD': 'سياحة وترفيه', 'ACOR FOR HOTEL': 'سياحة وترفيه', 'AL-BITASH SPORTS CLU': 'سياحة وترفيه', 'AL-MAAMOURA FOR DEVE': 'سياحة وترفيه', 'AQUA FOR TOURIST HOT': 'سياحة وترفيه', 'AYULAY GREEN CITY FO': 'سياحة وترفيه',
+  'B-URN BURN SPORTS': 'سياحة وترفيه', 'CITY CLUB FOR SPORTS': 'سياحة وترفيه', 'DESERT FOR TOURISM-M': 'سياحة وترفيه', 'MITR': 'سياحة وترفيه', 'EGYPT ITALY RED SEA': 'سياحة وترفيه', 'RMTV': 'سياحة وترفيه',
+  'EGTS': 'سياحة وترفيه', 'EGOT': 'سياحة وترفيه', 'EITP': 'سياحة وترفيه', 'EL SEWEDY WINGS FOR HOTEL - 1': 'سياحة وترفيه', 'EL SEWEDY WINGS FOR HOTEL - 2': 'سياحة وترفيه', 'SPHT': 'سياحة وترفيه',
+  'GETO': 'سياحة وترفيه', 'GHAZL EL MAHALLA': 'سياحة وترفيه', 'GOCO': 'سياحة وترفيه', 'GPPL': 'سياحة وترفيه', 'ISMALIAA FOR TOURIST': 'سياحة وترفيه', 'ITALIAN AL GOUM FOR': 'سياحة وترفيه',
+  'M': 'سياحة وترفيه', 'MMAT': 'سياحة وترفيه', 'MENA': 'سياحة وترفيه', 'MIDDLE EAST RAS AL H': 'سياحة وترفيه', 'MHOT': 'سياحة وترفيه', 'MISR ITALIA FOR TOUR': 'سياحة وترفيه',
+  'NOS NATIONS OF SKAY': 'سياحة وترفيه', 'OPTION TRAVEL': 'سياحة وترفيه', 'P': 'سياحة وترفيه', 'PHTV': 'سياحة وترفيه', 'RTVC': 'سياحة وترفيه', 'SPHT_R2': 'سياحة وترفيه',
+  'SDTI': 'سياحة وترفيه', 'SPHT_R3': 'سياحة وترفيه', 'SWIMY EGYPT SPORTS': 'سياحة وترفيه', 'TRTO': 'سياحة وترفيه', 'SHUAA': 'سياحة وترفيه', 'EGOTH': 'سياحة وترفيه',
 
-  // خدمات ومنتجات صناعية وسيارات (Industrial Products & Automobiles)
-  'GBCO': 'خدمات ومنتجات صناعية وسيارات', 'AUTO': 'خدمات ومنتجات صناعية وسيارات',
-  'SMFR': 'خدمات ومنتجات صناعية وسيارات', 'INEG': 'خدمات ومنتجات صناعية وسيارات',
-  'ELEC': 'خدمات ومنتجات صناعية وسيارات', 'GDWA': 'خدمات ومنتجات صناعية وسيارات',
-  'AMII': 'خدمات ومنتجات صناعية وسيارات', 'EEII': 'خدمات ومنتجات صناعية وسيارات',
-  'RUBX': 'خدمات ومنتجات صناعية وسيارات', 'ATQA': 'خدمات ومنتجات صناعية وسيارات',
-  'APSW': 'خدمات ومنتجات صناعية وسيارات', 'EGS30AJ1C016-EGP': 'خدمات ومنتجات صناعية وسيارات',
-  'EGS3E071C013-EGP': 'خدمات ومنتجات صناعية وسيارات', 'YAYT': 'خدمات ومنتجات صناعية وسيارات',
-  'BIDI': 'خدمات ومنتجات صناعية وسيارات', 'FTNS': 'خدمات ومنتجات صناعية وسيارات',
+  // منسوجات وسلع معمرة
+  'ORWE': 'منسوجات وسلع معمرة', 'SPIN': 'منسوجات وسلع معمرة', 'ACGC': 'منسوجات وسلع معمرة', 'CFGH': 'منسوجات وسلع معمرة', 'DSCW': 'منسوجات وسلع معمرة', 'GTWL': 'منسوجات وسلع معمرة',
+  'GRAMS': 'منسوجات وسلع معمرة', 'KABO': 'منسوجات وسلع معمرة', 'NCGC': 'منسوجات وسلع معمرة', 'SPIN_R1': 'منسوجات وسلع معمرة', 'TRSI': 'منسوجات وسلع معمرة',
 
-  // منسوجات وسلع معمرة (Textiles & Consumer Durables)
-  'ORWE': 'منسوجات وسلع معمرة', 'SPIN': 'منسوجات وسلع معمرة', 'DSCW': 'منسوجات وسلع معمرة',
-  'GTWL': 'منسوجات وسلع معمرة', 'KABO': 'منسوجات وسلع معمرة', 'CFGH': 'منسوجات وسلع معمرة',
-  'NCGC': 'منسوجات وسلع معمرة',
+  // طاقة وخدمات مساندة
+  'AMOC': 'طاقة وخدمات مساندة', 'AL KARM FOR ELECTRIC': 'طاقة وخدمات مساندة', 'AL WADI AL GADID FOR': 'طاقة وخدمات مساندة', 'PETROMONT': 'طاقة وخدمات مساندة', 'AL-KARAM ELECTRIC VE': 'طاقة وخدمات مساندة', 'EGAS': 'طاقة وخدمات مساندة',
+  'EGYPTIAN DRILLING': 'طاقة وخدمات مساندة', 'ELAB': 'طاقة وخدمات مساندة', 'ELECTRICITY SALES AN': 'طاقة وخدمات مساندة', 'KORA': 'طاقة وخدمات مساندة', 'NDRL': 'طاقة وخدمات مساندة', 'OBELISK SOLAR POWER.': 'طاقة وخدمات مساندة',
+  'OFFSHORE PETROLEUM SERVICES-': 'طاقة وخدمات مساندة', 'PETROJET-': 'طاقة وخدمات مساندة', 'QUICK FUEL': 'طاقة وخدمات مساندة', 'ELEC_1R': 'طاقة وخدمات مساندة', 'KORA_R1': 'طاقة وخدمات مساندة', 'SLAR': 'طاقة وخدمات مساندة',
+  'TAQA': 'طاقة وخدمات مساندة', 'URANUS FOR ELECTRICI': 'طاقة وخدمات مساندة', 'EGS72L31C011': 'طاقة وخدمات مساندة', 'PMSC': 'طاقة وخدمات مساندة', 'ENPI': 'طاقة وخدمات مساندة',
 
-  // خدمات تعليمية (Educational Services)
-  'CIRA': 'خدمات تعليمية', 'TALM': 'خدمات تعليمية', 'MOED': 'خدمات تعليمية',
-  'CAED': 'خدمات تعليمية', 'EEP': 'خدمات تعليمية',
+  // تجارة وموزعون
+  '6TH OF OCTOBER FOR MARKETING': 'تجارة وموزعون', 'AITG': 'تجارة وموزعون', 'ATQAN FOR INQUIRIES': 'تجارة وموزعون', 'AUTO D COMPANY FOR I': 'تجارة وموزعون', 'DINA FOR THE RETAIL': 'تجارة وموزعون', 'ECO VILLA TRADING': 'تجارة وموزعون',
+  'EGY MARKETS': 'تجارة وموزعون', 'GTEX': 'تجارة وموزعون', 'GMCI': 'تجارة وموزعون', 'GOUR': 'تجارة وموزعون', 'AZM FOR TRADING AND  DISTRIBUTION': 'تجارة وموزعون', 'MBEG': 'تجارة وموزعون',
+  'MAC INTERNATIONAL': 'تجارة وموزعون', 'MANDRIM MOTORS': 'تجارة وموزعون', 'MFSC': 'تجارة وموزعون', 'MKIT': 'تجارة وموزعون', 'FABAS CO': 'تجارة وموزعون', 'EGS3I0S1C019': 'تجارة وموزعون',
+  'BIGP': 'تجارة وموزعون', 'IBCT': 'تجارة وموزعون', 'EGS659O1C015': 'تجارة وموزعون',
 
-  // ورق ومواد تعبئة وتغليف (Paper & Packaging)
-  'UNIP': 'ورق ومواد تعبئة وتغليف', 'MEPA': 'ورق ومواد تعبئة وتغليف',
-  'DTPP': 'ورق ومواد تعبئة وتغليف', 'SMPP': 'ورق ومواد تعبئة وتغليف',
-  'EPPK': 'ورق ومواد تعبئة وتغليف', 'RAKT': 'ورق ومواد تعبئة وتغليف',
-  'APPC': 'ورق ومواد تعبئة وتغليف',
+  // خدمات تعليمية
+  'CAED': 'خدمات تعليمية', 'CIRA': 'خدمات تعليمية', 'EEPM': 'خدمات تعليمية', 'EGYPT-AFRICA EDUCATI': 'خدمات تعليمية', 'MOED': 'خدمات تعليمية', 'KENT COLLEGE EGYPT F': 'خدمات تعليمية',
+  'TALM': 'خدمات تعليمية', 'TRDE': 'خدمات تعليمية', 'EEP': 'خدمات تعليمية',
 
-  // تجارة وموزعون (Trade & Distributors)
-  'MBEG': 'تجارة وموزعون', 'EGS3I0S1C019': 'تجارة وموزعون', 'BIGP': 'تجارة وموزعون',
-  'GOUR': 'تجارة وموزعون', 'GMCI': 'تجارة وموزعون', 'IBCT': 'تجارة وموزعون',
-  'MFSC': 'تجارة وموزعون', 'EGS659O1C015': 'تجارة وموزعون'
+  // ورق ومواد تعبئة وتغليف
+  'APPC': 'ورق ومواد تعبئة وتغليف', 'DTPP': 'ورق ومواد تعبئة وتغليف', 'EPPK': 'ورق ومواد تعبئة وتغليف', 'FELIX PRINT FOR PRIN': 'ورق ومواد تعبئة وتغليف', 'RAKT': 'ورق ومواد تعبئة وتغليف', 'IPPM': 'ورق ومواد تعبئة وتغليف',
+  'MEPA': 'ورق ومواد تعبئة وتغليف', 'NAPR': 'ورق ومواد تعبئة وتغليف', 'SMPP': 'ورق ومواد تعبئة وتغليف', 'SBAG': 'ورق ومواد تعبئة وتغليف', 'UNIP': 'ورق ومواد تعبئة وتغليف'
 };
 
 // تحويل قطاعات تريدينج فيو العامة إلى الأقرب للرسمي في حال عدم وجود السهم في القائمة اليدوية
@@ -281,9 +276,14 @@ const TV_SECTOR_FALLBACK = {
 };
 
 function resolveOfficialSector(symbol, tvSector) {
-  const symClean = symbol.replace('EGX:', '').trim();
+  if (!symbol) return TV_SECTOR_FALLBACK[tvSector] || 'خدمات ومنتجات صناعية وسيارات';
+  const symClean = String(symbol).replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
   if (STOCK_SECTOR_MAP[symClean]) {
     return STOCK_SECTOR_MAP[symClean];
+  }
+  const rawSym = String(symbol).replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
+  if (STOCK_SECTOR_MAP[rawSym]) {
+    return STOCK_SECTOR_MAP[rawSym];
   }
   return TV_SECTOR_FALLBACK[tvSector] || 'خدمات ومنتجات صناعية وسيارات';
 }
@@ -828,7 +828,7 @@ const HalanBrokerage = {
   symbolToIsin: {
     'COMI': 'EGS60121C018',
     'FWRY': 'EGS745L1C014',
-    'TMGH': 'EGS691O1C011',
+    'TMGH': 'EGS691S1C011',
     'HRHO': 'EGS69101C018',
     'SWDY': 'EGS3G0Z1C014',
     'ETEL': 'EGS48031C016',
@@ -1023,8 +1023,19 @@ const HalanBrokerage = {
   async resolveIsin(sym) {
     const clean = this.cleanSymbol(sym);
     if (isIndexSymbol(clean) || isGlobalOrForexSymbol(clean)) return null;
-    if (/^[A-Z]{2}[A-Z0-9]{9}[0-9]$/i.test(clean)) return clean.toUpperCase();
     if (this.symbolToIsin[clean]) return this.symbolToIsin[clean];
+    const rawUpper = String(sym || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+    if (this.symbolToIsin[rawUpper]) return this.symbolToIsin[rawUpper];
+    if (/^[A-Z]{2}[A-Z0-9]{9}[0-9]$/i.test(clean)) return clean.toUpperCase();
+
+    // استعلام فوري من بيانات يونيت في الذاكرة لتفادي أي تأخير أو استدعاء خارجي
+    if (typeof YounitEngine !== 'undefined' && YounitEngine.symbolToMeta) {
+      const yMeta = YounitEngine.symbolToMeta.get(clean) || YounitEngine.symbolToMeta.get(rawUpper);
+      if (yMeta && yMeta.isin) {
+        this.symbolToIsin[clean] = yMeta.isin;
+        return yMeta.isin;
+      }
+    }
 
     // استعلام ديناميكي وحفظ في الكاش
     try {
@@ -1066,12 +1077,22 @@ const HalanBrokerage = {
       return this.categoriesCache;
     }
     try {
-      const [resA, resB] = await Promise.all([
-        this.callTool('get_category_symbols', { category: 'A', pageSize: 100 }).catch(() => ({ symbols: [] })),
-        this.callTool('get_category_symbols', { category: 'B', pageSize: 100 }).catch(() => ({ symbols: [] }))
+      const fetchAllCat = async (cat) => {
+        const syms = [];
+        for (let p = 1; p <= 5; p++) {
+          const res = await this.callTool('get_category_symbols', { category: cat, pageSize: 100, pageNumber: p }).catch(() => ({ symbols: [] }));
+          const items = res.symbols || [];
+          syms.push(...items);
+          if (items.length < 100) break;
+        }
+        return syms;
+      };
+      const [allA, allB] = await Promise.all([
+        fetchAllCat('A'),
+        fetchAllCat('B')
       ]);
-      const setA = new Set(resA.symbols || []);
-      const setB = new Set(resB.symbols || []);
+      const setA = new Set(allA.length ? allA : (this.categoriesCache.catA ? Array.from(this.categoriesCache.catA) : []));
+      const setB = new Set(allB.length ? allB : (this.categoriesCache.catB ? Array.from(this.categoriesCache.catB) : []));
       this.categoriesCache = { catA: setA, catB: setB, cachedAt: now };
       return this.categoriesCache;
     } catch (e) {
@@ -3984,14 +4005,33 @@ function normalizeDigits(str) {
         egx30ChangePct: egx30Q ? (egx30Q.changePct || 0) : 0
       });
 
+      // تقييم بوابات الانضباط المؤسسي وإدارة المخاطر (Institutional Gate 1 & Gate 2)
+      let gate1Eval = null;
+      try {
+        gate1Eval = runGate1Evaluation({
+          symbol,
+          curPrice: analysis.price || (candlesIntraday[candlesIntraday.length - 1]?.close) || 0,
+          candlesDaily,
+          candlesIntraday,
+          quant: analysis,
+          signalsHistory: TrackRecordStore.signals,
+          hasActiveSignal: !!TrackRecordStore.getActiveSignalForSymbol(symbol),
+          todayRealizedPnlPct: TrackRecordStore.getStats()?.winRate || 0
+        });
+        analysis.gate1 = gate1Eval;
+      } catch (e) {
+        analysis.gate1 = null;
+      }
+
       // 1. إدارة التوصيات النشطة أولاً لتحديث حالتها (Active -> TP1 -> TP2 / SL / Closed)
       if (analysis.price > 0) {
         TrackRecordStore.manageActiveTrades(symbol, analysis.price, analysis);
       }
 
-      // 2. إصدار وتثبيت توصية جديدة فقط عند استيفاء الشروط بالكامل وعدم وجود توصية نشطة للسهم
+      // 2. إصدار وتثبيت توصية جديدة فقط عند استيفاء الشروط بالكامل وبوابات المخاطر
       let newlyIssued = false;
-      if (analysis.tradeSetup && analysis.score >= 75 && analysis.signalAction === 'BUY') {
+      const isGateAllowed = !gate1Eval || gate1Eval.gate1Passed !== false;
+      if (analysis.tradeSetup && analysis.score >= 75 && analysis.signalAction === 'BUY' && isGateAllowed) {
         const recSig = TrackRecordStore.recordSignal(analysis, getCairoNow().dateStr);
         if (recSig && recSig._isNew) {
           newlyIssued = true;
@@ -4111,6 +4151,16 @@ function normalizeDigits(str) {
         egx30ChangePct: egx30Chg
       });
       const pinned = TrackRecordStore.getActiveSignalForSymbol(sym);
+      let gate1Eval = null;
+      try {
+        gate1Eval = runGate1Evaluation({
+          symbol: sym,
+          curPrice: q.price,
+          quant: q,
+          signalsHistory: TrackRecordStore.signals,
+          hasActiveSignal: !!pinned
+        });
+      } catch (e) {}
       results.push({
         symbol: sym,
         price: q.price,
@@ -4120,6 +4170,7 @@ function normalizeDigits(str) {
         verdict: q.verdict,
         tradeSetup: pinned ? TrackRecordStore.toTradeSetupPayload(pinned) : q.tradeSetup,
         activeSignal: pinned || null,
+        gate1: gate1Eval ? { decision: gate1Eval.decision, passed: gate1Eval.gate1Passed, blockers: gate1Eval.blockers } : null,
         reasons: q.reasons.slice(0, 3)
       });
     }

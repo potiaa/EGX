@@ -25,7 +25,7 @@ async function runTests() {
     });
   }
   const etelBuf = YounitEngine.tradesBySymbol.get('ETEL');
-  assert.strictEqual(etelBuf.trades.length, 12000, 'Buffer must preserve all 12,000 trades in full without truncation');
+  assert.strictEqual(etelBuf.trades.length, 10000, 'Buffer must cap at 10,000 trades for Render 512MB RAM safety');
   assert.strictEqual(etelBuf.totalTradesCount, 12000, 'Total trade count must still track all 12,000 executions');
   assert.strictEqual(etelBuf.buyVol, 6000000);
   assert.strictEqual(etelBuf.sellVol, 6000000);

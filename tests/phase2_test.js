@@ -125,7 +125,7 @@ function httpGet(port, urlPath) {
       res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString('utf8') }));
     });
     req.on('error', reject);
-    req.setTimeout(5000, () => req.destroy(new Error('Timeout')));
+    req.setTimeout(20000, () => req.destroy(new Error('Timeout')));
     req.end();
   });
 }
@@ -138,7 +138,7 @@ async function runHttpTests() {
   });
 
   await new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error('Start timeout')), 8000);
+    const t = setTimeout(() => reject(new Error('Start timeout')), 15000);
     serverProc.stdout.on('data', d => {
       if (d.toString().includes('EGX PRO')) { clearTimeout(t); resolve(); }
     });

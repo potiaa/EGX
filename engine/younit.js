@@ -98,8 +98,8 @@ const YounitEngine = {
     egx70: { value: 0, changePct: 0, updatedAt: 0 }
   },
 
-  // Bounded Per-Symbol Live Buffers (Preserves 100% of session trades up to 50,000 per stock)
-  MAX_TRADES_BUFFER: 50000,
+  // Bounded Per-Symbol Live Buffers (Preserves 100% of session trades up to 10,000 per stock for Render 512MB RAM safety)
+  MAX_TRADES_BUFFER: 10000,
   tradesBySymbol: new Map(), // symbol -> { trades: [], seenTickets: Set, totalTradesCount: 0, buyVol: 0, sellVol: 0, cvd: 0 }
   summaryBySymbol: new Map(), // symbol -> quote object
 

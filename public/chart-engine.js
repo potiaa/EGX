@@ -363,9 +363,9 @@ const CustomChartEngine = {
 
       let scaleSyncRaf = null;
       const triggerImmediateScaleSync = () => {
-        this.redrawCanvas();
         if (scaleSyncRaf) cancelAnimationFrame(scaleSyncRaf);
         scaleSyncRaf = requestAnimationFrame(() => {
+          scaleSyncRaf = null;
           this.redrawCanvas();
         });
       };
@@ -543,6 +543,28 @@ const CustomChartEngine = {
       else volFormatted = numVol.toLocaleString('en-US');
     }
 
+    let timeStr = '';
+    const rawTime = time || candle.time;
+    if (rawTime) {
+      try {
+        let dateObj;
+        if (typeof rawTime === 'number') {
+          dateObj = new Date(rawTime > 1e11 ? rawTime : rawTime * 1000);
+        } else if (typeof rawTime === 'object' && rawTime.year) {
+          dateObj = new Date(Date.UTC(rawTime.year, rawTime.month - 1, rawTime.day));
+        } else {
+          dateObj = new Date(rawTime);
+        }
+        if (!isNaN(dateObj.getTime())) {
+          timeStr = new Intl.DateTimeFormat('sv-SE', {
+            timeZone: 'Africa/Cairo',
+            year: 'numeric', month: '2-digit', day: '2-digit',
+            hour: '2-digit', minute: '2-digit'
+          }).format(dateObj).replace('T', ' ');
+        }
+      } catch (e) {}
+    }
+
     bar.innerHTML = `
       <div class="ohlc-items-wrap">
         <div class="ohlc-sym-badge">
@@ -563,6 +585,7 @@ const CustomChartEngine = {
           <span class="ohlc-seg"><span class="lbl">C</span> <span class="val ${colorClass}">${cl.toFixed(2)}</span></span>
           <span class="ohlc-seg"><span class="val ${colorClass}">${sign}${chg.toFixed(2)} (${sign}${chgPct.toFixed(2)}%)</span></span>
           ${volFormatted ? `<span class="ohlc-seg ohlc-vol-seg"><span class="lbl">حجم تداول</span> <span class="val">${volFormatted}</span></span>` : ''}
+          ${timeStr ? `<span class="ohlc-seg ohlc-time-seg" title="توقيت القاهرة"><span class="lbl">🕒</span> <span class="val">${timeStr}</span></span>` : ''}
         </div>
       </div>
     `;
@@ -2679,12 +2702,14 @@ const CustomChartEngine = {
     canvas.addEventListener('touchstart', (e) => {
       const pos = getCanvasPos(e);
       if (this.isDrawingAiming && this.tempDrawing) {
+        if (e.cancelable) e.preventDefault();
         finalizeDrawing(pos);
         return;
       }
       if (this.selectedDrawing && !this.activeTool) {
         const handleHit = this.hitTestHandles(pos.x, pos.y, this.selectedDrawing);
         if (handleHit) {
+          if (e.cancelable) e.preventDefault();
           this.draggingHandle = handleHit;
           this.isDraggingHandle = true;
           this.dragStartPos = pos;
@@ -2694,6 +2719,7 @@ const CustomChartEngine = {
         }
       }
       if (this.activeTool) {
+        if (e.cancelable) e.preventDefault();
         const p1 = this.getSnappedPoint(pos.x, pos.y);
         this.tempDrawing = {
           tool: this.activeTool,
@@ -2710,6 +2736,9 @@ const CustomChartEngine = {
     }, { passive: false });
 
     window.addEventListener('touchmove', (e) => {
+      if ((this.isDrawingAiming && this.tempDrawing) || (this.isDraggingHandle && this.selectedDrawing)) {
+        if (e.cancelable) e.preventDefault();
+      }
       const pos = getCanvasPos(e);
       if (this.isDrawingAiming && this.tempDrawing) {
         const cur = this.getSnappedPoint(pos.x, pos.y);
@@ -2724,16 +2753,17 @@ const CustomChartEngine = {
         }
         this.redrawCanvas();
       }
-    }, { passive: true });
+    }, { passive: false });
 
     window.addEventListener('touchend', (e) => {
       if (this.isDraggingHandle && this.selectedDrawing) {
+        if (e.cancelable) e.preventDefault();
         this.isDraggingHandle = false;
         this.draggingHandle = null;
         this.saveStateForUndo();
         this.saveDrawings();
       }
-    });
+    }, { passive: false });
   },
 
   // التحقق من النقر على الشارت: فحص التنبيهات، والرسومات، أو النقر في الفراغ

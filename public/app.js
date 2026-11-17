@@ -2403,16 +2403,16 @@ function clearIndexDepthAndTrades() {
   if (totalBidsEl) totalBidsEl.innerText = '--';
   if (totalAsksEl) totalAsksEl.innerText = '--';
 
-  const priceEl = document.getElementById('iepMainPrice');
-  if (priceEl) priceEl.innerText = '--';
-  const diffEl = document.getElementById('iepDiff');
-  if (diffEl) { diffEl.innerText = ''; diffEl.style.display = 'none'; }
-  const volEl = document.getElementById('astatVol');
-  if (volEl) volEl.innerText = '--';
-  const imbEl = document.getElementById('astatImbalance');
-  if (imbEl) imbEl.innerText = 'مؤشر عام';
-  const tagEl = document.getElementById('auctionPhaseTag');
-  if (tagEl) tagEl.innerText = 'حسابي لحظي للمؤشر';
+  const priceEls = [document.getElementById('iepMainPrice'), document.getElementById('dock_iepMainPrice')].filter(Boolean);
+  priceEls.forEach(el => { el.innerText = '--'; });
+  const diffEls = [document.getElementById('iepDiff'), document.getElementById('dock_iepDiff')].filter(Boolean);
+  diffEls.forEach(el => { el.innerText = ''; el.style.display = 'none'; });
+  const volEls = [document.getElementById('astatVol'), document.getElementById('dock_astatVol')].filter(Boolean);
+  volEls.forEach(el => { el.innerText = '--'; });
+  const imbEls = [document.getElementById('astatImbalance'), document.getElementById('dock_astatImbalance')].filter(Boolean);
+  imbEls.forEach(el => { el.innerText = 'مؤشر عام'; });
+  const tagEls = [document.getElementById('auctionPhaseTag'), document.getElementById('dock_auctionPhaseTag')].filter(Boolean);
+  tagEls.forEach(el => { el.innerText = 'حسابي لحظي للمؤشر'; });
 }
 
 // 2. تحديث دفتر الأوامر وعمق السوق (Depth) كل 2.5 ثانية في مسار مستقل مع حماية ضد التداخل والتذبذب
@@ -2776,7 +2776,55 @@ function renderTradesTape(trades, streamSource = null, fallbackReason = null) {
   }
   lastRenderedTradesSig = sig;
 
+  // تفعيل التحديث اللحظي صفقة بصفقة (Tick-by-Tick Prepend with Flash Highlight)
+  // بدون مسح الجدول بالكامل innerHTML wipe لتجنب اهتزاز التمرير وتأخير المعالجة
+  const existingRows = tbody.querySelectorAll('tr[data-trade-id]');
+  if (existingRows.length > 0) {
+    const existingIds = new Set();
+    existingRows.forEach(r => existingIds.add(r.getAttribute('data-trade-id')));
+    const newItems = [];
+    for (const t of visibleTrades) {
+      const tid = `${t.orderNumber || ''}_${t.time}_${t.price}_${t.qty}_${t.type}`;
+      if (existingIds.has(tid)) break;
+      newItems.push({ trade: t, tid });
+    }
+    if (newItems.length > 0 && newItems.length < visibleTrades.length) {
+      const fragment = document.createDocumentFragment();
+      for (const { trade: t, tid } of newItems) {
+        let timeStr = t.timeStr;
+        if (!timeStr) {
+          const d = new Date(Number(t.time));
+          timeStr = d.toLocaleTimeString('en-GB', {
+            timeZone: 'Africa/Cairo',
+            hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit'
+          });
+        }
+        const isBuy = String(t.type || '').toUpperCase() === 'BUY';
+        const execColorClass = isBuy ? 'exec-buy' : 'exec-sell';
+        const flashClass = isBuy ? 'trade-flash-buy' : 'trade-flash-sell';
+        const formattedQty = Number(t.qty || 0).toLocaleString('en-US');
+        const formattedVal = Number(t.value || (t.price * t.qty)).toLocaleString('en-US', { maximumFractionDigits: 0 });
+        const tr = document.createElement('tr');
+        tr.className = `${execColorClass} ${flashClass}`;
+        tr.setAttribute('data-trade-id', tid);
+        tr.innerHTML = `
+          <td class="trade-cell-time">${timeStr}</td>
+          <td class="trade-cell-price ${execColorClass}"><strong>${Number(t.price).toFixed(2)}</strong></td>
+          <td class="trade-cell-qty">${formattedQty}</td>
+          <td class="trade-cell-val">${formattedVal}</td>
+        `;
+        fragment.appendChild(tr);
+      }
+      tbody.insertBefore(fragment, tbody.firstChild);
+      while (tbody.children.length > currentTradesLimit) {
+        tbody.removeChild(tbody.lastChild);
+      }
+      return;
+    }
+  }
+
   tbody.innerHTML = visibleTrades.map(t => {
+    const tid = `${t.orderNumber || ''}_${t.time}_${t.price}_${t.qty}_${t.type}`;
     let timeStr = t.timeStr;
     if (!timeStr) {
       const d = new Date(Number(t.time));
@@ -2796,7 +2844,7 @@ function renderTradesTape(trades, streamSource = null, fallbackReason = null) {
     const formattedVal = Number(t.value || (t.price * t.qty)).toLocaleString('en-US', { maximumFractionDigits: 0 });
 
     return `
-      <tr class="${execColorClass}">
+      <tr class="${execColorClass}" data-trade-id="${tid}">
         <td class="trade-cell-time">${timeStr}</td>
         <td class="trade-cell-price ${execColorClass}"><strong>${Number(t.price).toFixed(2)}</strong></td>
         <td class="trade-cell-qty">${formattedQty}</td>
@@ -2808,16 +2856,16 @@ function renderTradesTape(trades, streamSource = null, fallbackReason = null) {
 
 function renderAuctionIEP(depthData) {
   const iep = depthData.iep || {};
-  const priceEl = document.getElementById('iepMainPrice');
-  const diffEl = document.getElementById('iepDiff');
-  const volEl = document.getElementById('astatVol');
-  const imbEl = document.getElementById('astatImbalance');
-  const clockEl = document.getElementById('auctionClockDisplay');
-  const tagEl = document.getElementById('auctionPhaseTag');
+  const priceEls = [document.getElementById('iepMainPrice'), document.getElementById('dock_iepMainPrice')].filter(Boolean);
+  const diffEls = [document.getElementById('iepDiff'), document.getElementById('dock_iepDiff')].filter(Boolean);
+  const volEls = [document.getElementById('astatVol'), document.getElementById('dock_astatVol')].filter(Boolean);
+  const imbEls = [document.getElementById('astatImbalance'), document.getElementById('dock_astatImbalance')].filter(Boolean);
+  const clockEls = [document.getElementById('auctionClockDisplay'), document.getElementById('dock_auctionClockDisplay')].filter(Boolean);
+  const tagEls = [document.getElementById('auctionPhaseTag'), document.getElementById('dock_auctionPhaseTag')].filter(Boolean);
 
   const cairoNow = new Date(new Date().toLocaleString('en-US', { timeZone: 'Africa/Cairo' }));
   const timeStr = `${String(cairoNow.getHours()).padStart(2,'0')}:${String(cairoNow.getMinutes()).padStart(2,'0')}:${String(cairoNow.getSeconds()).padStart(2,'0')}`;
-  if (clockEl) clockEl.innerText = timeStr;
+  clockEls.forEach(el => { el.innerText = timeStr; });
 
   const isMobile = window.innerWidth <= 768;
   const currentMinutes = cairoNow.getHours() * 60 + cairoNow.getMinutes();
@@ -2829,19 +2877,22 @@ function renderAuctionIEP(depthData) {
   } else if (currentMinutes > 870 || currentMinutes < 540) {
     phaseName = isMobile ? 'خارج الجلسة' : 'وضع الجلسة: خارج أوقات التداول';
   }
-  if (tagEl) tagEl.innerText = phaseName;
+  tagEls.forEach(el => { el.innerText = phaseName; });
 
   const iepP = Number(iep.iepPrice || 0);
-  if (priceEl) {
-    priceEl.innerText = iepP > 0 ? iepP.toFixed(2) + ' ج.م' : '--';
-  }
-  if (diffEl) {
-    const cleanSym = (depthData.symbol || currentChartSymbol || '').replace(/^EGX:/i, '').trim().toUpperCase();
-    const st = allStocks.find(s => (s.symbol || '').replace(/^EGX:/i, '').toUpperCase() === cleanSym);
-    const refP = st && st.price > 0 ? Number(st.price) : 0;
-    if (iepP > 0 && refP > 0 && Math.abs(iepP - refP) >= 0.01) {
-      const pct = (((iepP - refP) / refP) * 100).toFixed(2);
-      const isUp = iepP >= refP;
+  priceEls.forEach(el => {
+    el.innerText = iepP > 0 ? iepP.toFixed(2) + ' ج.م' : '--';
+  });
+
+  const cleanSym = (depthData.symbol || currentChartSymbol || '').replace(/^EGX:/i, '').trim().toUpperCase();
+  const st = allStocks.find(s => (s.symbol || '').replace(/^EGX:/i, '').toUpperCase() === cleanSym);
+  const refP = st && st.price > 0 ? Number(st.price) : 0;
+  const hasDiff = iepP > 0 && refP > 0 && Math.abs(iepP - refP) >= 0.01;
+  const pct = hasDiff ? (((iepP - refP) / refP) * 100).toFixed(2) : '0.00';
+  const isUp = iepP >= refP;
+
+  diffEls.forEach(diffEl => {
+    if (hasDiff) {
       diffEl.style.display = 'inline-block';
       diffEl.style.color = isUp ? 'var(--green)' : 'var(--red)';
       diffEl.innerText = `(${isUp ? '+' : ''}${pct}%)`;
@@ -2849,24 +2900,28 @@ function renderAuctionIEP(depthData) {
       diffEl.innerText = '';
       diffEl.style.display = 'none';
     }
-  }
-  if (volEl) {
+  });
+
+  volEls.forEach(volEl => {
     volEl.innerText = Number(iep.iepVolume || 0).toLocaleString() + ' سهم';
-  }
-  if (imbEl) {
-    const imb = Number(iep.imbalance || 0);
+  });
+
+  const imb = Number(iep.imbalance || 0);
+  imbEls.forEach(imbEl => {
+    const isDock = imbEl.id.startsWith('dock_');
+    const mobileFmt = isMobile && !isDock;
     if (imb > 0) {
-      imbEl.innerHTML = isMobile
+      imbEl.innerHTML = mobileFmt
         ? `<span style="color:var(--green);">طلب +${imb.toLocaleString()}</span>`
         : `<span style="color:var(--green);">فائض طلب: +${imb.toLocaleString()}</span>`;
     } else if (imb < 0) {
-      imbEl.innerHTML = isMobile
+      imbEl.innerHTML = mobileFmt
         ? `<span style="color:var(--red);">عرض ${imb.toLocaleString()}</span>`
         : `<span style="color:var(--red);">فائض عرض: ${imb.toLocaleString()}</span>`;
     } else {
-      imbEl.innerText = isMobile ? 'متعادل' : 'توازن تام (متعادل)';
+      imbEl.innerText = mobileFmt ? 'متعادل' : 'توازن تام (متعادل)';
     }
-  }
+  });
 }
 
 function detectOrderFlowChanges(depthData, sym = '') {

@@ -852,6 +852,7 @@ body {
   min-height: 0;
   position: relative;
   overflow: hidden;
+  touch-action: none;
 }
 
 #lwSubChart {
@@ -994,7 +995,7 @@ body {
 .power-bid { background: var(--green); color: #042416; transition: width 0.3s; }
 .power-ask { background: var(--red); color: #fff; transition: width 0.3s; }
 
-.depth-table-wrapper { flex: 1; min-height: 180px; overflow-y: auto; }
+.depth-table-wrapper { flex: 1; min-height: 180px; overflow-y: auto; overscroll-behavior-y: contain; }
 .depth-grid-table { width: 100%; border-collapse: collapse; font-size: 11px; text-align: center; }
 .depth-grid-table th { padding: 4px 2px; background: #091122; color: var(--text-muted); border-bottom: 1px solid var(--border); font-size: 10px; }
 .th-bid-qty, .th-bid-price { color: var(--green) !important; }
@@ -1115,6 +1116,7 @@ body {
   min-height: 180px;
   overflow-x: auto;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: thin;
   scrollbar-color: rgba(56, 189, 248, 0.25) transparent;
@@ -1158,6 +1160,20 @@ body {
 }
 .trades-grid-table tr.exec-sell:hover td {
   background: rgba(255, 51, 102, 0.04);
+}
+@keyframes tradeFlashBuy {
+  0% { background: rgba(0, 230, 118, 0.35); }
+  100% { background: transparent; }
+}
+@keyframes tradeFlashSell {
+  0% { background: rgba(255, 51, 102, 0.35); }
+  100% { background: transparent; }
+}
+.trades-grid-table tr.trade-flash-buy {
+  animation: tradeFlashBuy 1.2s ease-out;
+}
+.trades-grid-table tr.trade-flash-sell {
+  animation: tradeFlashSell 1.2s ease-out;
 }
 
 .trade-cell-time {
@@ -1828,15 +1844,44 @@ body {
     padding: 8px 6px !important;
   }
 
-  /* إلغاء تثبيت الناف بار وتصغيره على الموبايل لتوفير مساحة الرؤية */
+  /* تثبيت شريط التحكم الثانوي مباشرة أسفل شريط المؤشرات 34px على الموبايل بتصميم مدمج يمنع الالتفاف */
   .navbar {
-    position: static !important;
-    top: auto !important;
-    flex-wrap: wrap;
-    padding: 8px 10px;
-    z-index: 10 !important;
+    position: sticky !important;
+    top: 34px !important;
+    flex-wrap: nowrap !important;
+    padding: 4px 8px !important;
+    z-index: 9990 !important;
+    height: 42px !important;
+    gap: 6px !important;
+    background: rgba(8, 12, 22, 0.95) !important;
+    backdrop-filter: blur(16px) !important;
+    -webkit-backdrop-filter: blur(16px) !important;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+    overflow-x: hidden !important;
   }
-  .market-summary-bar { display: none; }
+  .brand-sub { display: none !important; }
+  .market-summary-bar { display: none !important; }
+  .nav-actions {
+    display: flex !important;
+    gap: 4px !important;
+    flex-shrink: 0 !important;
+  }
+  .nav-actions .nav-btn-text {
+    display: none !important;
+  }
+  .nav-actions .btn-refresh,
+  .nav-actions .btn-pin-lock,
+  .nav-actions .btn-logout-lock {
+    width: 30px !important;
+    height: 30px !important;
+    min-width: 30px !important;
+    padding: 0 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    font-size: 13.5px !important;
+    border-radius: 6px !important;
+  }
 
   .combobox-wrapper { width: 100%; }
   .tf-selector-group { width: 100%; justify-content: space-between; }
@@ -1889,12 +1934,13 @@ body {
     border-left: none !important;
   }
 
-  /* نافذة سجل الصفقات وأوامر العرض والطلب: متطابقتان وتتسعان لـ 6 تنفيذات */
+  /* نافذة سجل الصفقات وأوامر العرض والطلب: متطابقتان وتتسعان لـ 6 تنفيذات مع عزل التمرير */
   .depth-table-wrapper {
     height: 180px !important;
     min-height: 180px !important;
     max-height: 180px !important;
     overflow-y: auto !important;
+    overscroll-behavior-y: contain !important;
   }
   .trades-table-wrapper {
     height: 220px !important;
@@ -1902,6 +1948,7 @@ body {
     max-height: 240px !important;
     overflow-x: auto !important;
     overflow-y: auto !important;
+    overscroll-behavior-y: contain !important;
     -webkit-overflow-scrolling: touch !important;
   }
 
@@ -2231,7 +2278,7 @@ body {
     overflow: hidden;
   }
   #lwMainChart {
-    touch-action: pan-y pinch-zoom;
+    touch-action: none;
   }
 }
 
@@ -2244,11 +2291,11 @@ body {
   left: 0;
   right: 0;
   z-index: 10000;
-  background: rgba(6, 11, 22, 0.96);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+  background: rgba(2, 4, 8, 0.94);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid rgba(56, 189, 248, 0.16);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
   height: 34px;
   display: flex;
   align-items: center;
@@ -2378,11 +2425,11 @@ body {
 
 @media (max-width: 768px) {
   .global-pinned-top-bar {
-    height: 36px;
+    height: 34px !important;
     padding: 0 6px;
   }
   body {
-    padding-top: 36px !important;
+    padding-top: 34px !important;
   }
   .gpt-inner {
     width: 100%;
@@ -2456,15 +2503,53 @@ body {
 }
 
 @media (max-width: 480px) {
+  html, body {
+    overflow-x: hidden !important;
+  }
+  .container {
+    padding: 4px 2px !important;
+    overflow-x: hidden !important;
+  }
   .global-pinned-top-bar {
-    height: 35px;
+    height: 34px !important;
     padding: 0 4px;
+    overflow: hidden !important;
   }
   body {
-    padding-top: 35px !important;
+    padding-top: 34px !important;
+  }
+  .navbar {
+    top: 34px !important;
+    padding: 3px 6px !important;
+    gap: 4px !important;
+    overflow-x: hidden !important;
+  }
+  .brand-logo {
+    width: 28px !important;
+    height: 28px !important;
+    font-size: 13px !important;
+  }
+  .terminal-brand-mark svg {
+    width: 26px !important;
+    height: 26px !important;
+  }
+  .brand-badge-term {
+    display: none !important;
+  }
+  .brand-egx, .brand-pro {
+    font-size: 14px !important;
+  }
+  .market-status-pill {
+    padding: 2px 4px !important;
+    font-size: 9.5px !important;
+    max-width: 140px !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
   }
   .gpt-indices-group {
     gap: 3px;
+    min-width: 0;
   }
   .gpt-stat-item {
     gap: 2px;
@@ -2475,16 +2560,16 @@ body {
     font-size: 7px;
   }
   .gpt-stat-lbl {
-    font-size: 9.5px;
+    font-size: 9px;
   }
   .gpt-stat-val {
-    font-size: 10.5px;
+    font-size: 10px;
   }
   .gpt-stat-chg {
-    font-size: 9.5px;
+    font-size: 9px;
   }
   .gpt-stat-liquidity .gpt-stat-val {
-    font-size: 10.5px;
+    font-size: 10px;
   }
   .gpt-stat-divider {
     height: 10px;
@@ -2494,6 +2579,29 @@ body {
     width: 24px;
     height: 24px;
     font-size: 12px;
+  }
+  .live-stream-badge {
+    padding: 2px 5px !important;
+    font-size: 9px !important;
+  }
+  .quick-market-switcher {
+    padding: 3px 4px !important;
+  }
+  .qms-tab {
+    font-size: 9.5px !important;
+    padding: 2px 3px !important;
+  }
+}
+
+@media (max-width: 390px) {
+  .gpt-stat-liquidity {
+    display: none !important; /* إفساح المجال التام لـ EGX30 و EGX70 على الشاشات شديدة الصغر */
+  }
+  .market-status-pill #marketStatusText {
+    max-width: 85px !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
   }
 }
 
@@ -4576,12 +4684,14 @@ body {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px;
-  background: linear-gradient(90deg, rgba(255, 179, 0, 0.1), rgba(11, 16, 29, 0.95)) !important;
-  border: 1px solid var(--color-iep-border) !important;
-  border-radius: 8px !important;
-  padding: 8px 16px !important;
-  margin-bottom: 12px !important;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4), 0 0 15px rgba(255, 179, 0, 0.08) !important;
+  background: linear-gradient(90deg, rgba(15, 23, 42, 0.85), rgba(8, 12, 22, 0.92)) !important;
+  backdrop-filter: blur(14px) !important;
+  -webkit-backdrop-filter: blur(14px) !important;
+  border: 1px solid rgba(251, 191, 36, 0.22) !important;
+  border-radius: 9px !important;
+  padding: 6px 14px !important;
+  margin-bottom: 8px !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45) !important;
   direction: rtl;
 }
 
@@ -5804,9 +5914,9 @@ body {
   height: 34px !important;
   min-height: 34px !important;
   max-height: 34px !important;
-  background: rgba(8, 12, 22, 0.94) !important;
-  backdrop-filter: blur(20px) saturate(180%) !important;
-  -webkit-backdrop-filter: blur(20px) saturate(180%) !important;
+  background: rgba(2, 4, 8, 0.60) !important;
+  backdrop-filter: blur(10px) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(10px) saturate(160%) !important;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
   display: flex !important;
   align-items: center !important;
@@ -7258,6 +7368,7 @@ body {
     max-height: 365px !important;
     overflow-y: auto !important;
     overflow-x: hidden !important;
+    overscroll-behavior-y: contain !important;
     scrollbar-width: thin !important;
     scrollbar-color: rgba(56, 189, 248, 0.28) rgba(6, 10, 18, 0.35) !important;
   }
@@ -7314,17 +7425,21 @@ body {
 }
 
 .live-price-scale-badge.is-bull {
-  background: linear-gradient(135deg, #059669 0%, #10b981 100%);
-  border: 1px solid #6ee7b7;
+  background: linear-gradient(135deg, rgba(5, 150, 105, 0.88) 0%, rgba(16, 185, 129, 0.92) 100%);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(110, 231, 183, 0.6);
   border-right: 3px solid #a7f3d0;
-  box-shadow: 0 0 12px rgba(16, 185, 129, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  box-shadow: 0 0 12px rgba(16, 185, 129, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
 }
 
 .live-price-scale-badge.is-bear {
-  background: linear-gradient(135deg, #e11d48 0%, #ef4444 100%);
-  border: 1px solid #fda4af;
+  background: linear-gradient(135deg, rgba(225, 29, 72, 0.88) 0%, rgba(239, 68, 68, 0.92) 100%);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(253, 164, 175, 0.6);
   border-right: 3px solid #fecdd3;
-  box-shadow: 0 0 12px rgba(239, 68, 68, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  box-shadow: 0 0 12px rgba(239, 68, 68, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
 }
 
 .live-price-scale-badge .lps-icon {
@@ -7574,22 +7689,23 @@ body {
    v10 Global-Level Platform Engineering Overhaul (Desktop & Mobile)
    ========================================================================== */
 
-/* 4.1 & 5.1 Sticky Pinned Top Bar on Both Desktop & Mobile with Crisp Directional Colors */
+/* 4.1 & 5.1 Sticky Pinned Top Bar on Both Desktop & Mobile with Hallmark Dark Glassmorphism */
 .global-pinned-top-bar,
 #globalPinnedTopBar {
   position: sticky !important;
   top: 0 !important;
   z-index: 1100 !important;
-  background: linear-gradient(90deg, rgba(4, 8, 18, 0.97), rgba(9, 15, 30, 0.97)) !important;
-  backdrop-filter: blur(12px) !important;
-  -webkit-backdrop-filter: blur(12px) !important;
-  border-bottom: 1px solid rgba(56, 189, 248, 0.22) !important;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5) !important;
+  height: 34px !important;
+  background: rgba(2, 4, 8, 0.94) !important;
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+  border-bottom: 1px solid rgba(56, 189, 248, 0.16) !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.6) !important;
 }
 
 .navbar {
   position: sticky !important;
-  top: 36px !important;
+  top: 34px !important;
   z-index: 1000 !important;
 }
 

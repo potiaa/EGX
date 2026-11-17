@@ -1,36 +1,36 @@
 {
   "label": "baseline",
-  "timestamp": "2026-11-16T11:06:19.726Z",
+  "timestamp": "2026-11-17T09:41:28.773Z",
   "engineMetrics": {
-    "stockDnaBuildAvgMs": 486.23,
-    "quantAnalysisAvgMs": 6.4,
-    "cpuUserMs": 8134.61,
-    "cpuSystemMs": 2347.5,
+    "stockDnaBuildAvgMs": 0.26,
+    "quantAnalysisAvgMs": 0.06,
+    "cpuUserMs": 0,
+    "cpuSystemMs": 0,
     "sampleScore": 97,
     "sampleGrade": "A+"
   },
   "apiLatenciesMs": {
-    "health": 19.61,
-    "marketSummary": 3.23,
-    "trackRecord": 2.06,
-    "alphaScanner": 2,
-    "depth": 3.43,
-    "trades": 6.07,
-    "candles": 2.17,
-    "quantAnalysisEndpoint": 5.47
+    "health": 12.25,
+    "marketSummary": 1.22,
+    "trackRecord": 8.53,
+    "alphaScanner": 0.89,
+    "depth": 1606.76,
+    "trades": 683.04,
+    "candles": 1950.31,
+    "quantAnalysisEndpoint": 2195.97
   },
   "payloadBytes": {
-    "marketSummary": 511,
-    "depth": 302,
-    "trades": 82
+    "marketSummary": 1344,
+    "depth": 49607,
+    "trades": 3021
   },
   "concurrencyTest30Reqs": {
-    "totalMs": 27.83,
-    "avgPerReqMs": 0.93,
+    "totalMs": 12839.13,
+    "avgPerReqMs": 427.97,
     "errorCount": 0
   },
   "serverMemoryMB": {
-    "rss": 72,
-    "heapUsed": 8
+    "rss": 133,
+    "heapUsed": 45
   }
 }

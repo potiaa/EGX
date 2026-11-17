@@ -148,10 +148,10 @@
 
 
     <div class="nav-actions">
-      <button class="btn-refresh" onclick="fetchMarketData()">⟳ تحديث فوري</button>
+      <button class="btn-refresh" onclick="fetchMarketData()" title="تحديث فوري للبيانات">⟳ <span class="nav-btn-text">تحديث فوري</span></button>
       
-      <button class="btn-pin-lock" onclick="openPinModal()" title="إدارة الرقم السري">🔑 إدارة PIN</button>
-      <button class="btn-logout-lock" onclick="lockPlatformNow()" title="قفل المنصة والخروج">🔒 قفل المنصة</button>
+      <button class="btn-pin-lock" onclick="openPinModal()" title="إدارة الرقم السري">🔑 <span class="nav-btn-text">إدارة PIN</span></button>
+      <button class="btn-logout-lock" onclick="lockPlatformNow()" title="قفل المنصة والخروج">🔒 <span class="nav-btn-text">قفل المنصة</span></button>
     </div>
 
 
@@ -185,42 +185,6 @@
       <!-- استوديو الشارت المتطور -->
       <div class="chart-studio" id="chartStudioContainer">
         
-        <!-- شريط البحث السريع عن الأسهم وحالة السوق -->
-        <div class="chart-integrated-header" id="chartIntegratedHeader" style="display: none !important;">
-          
-          <!-- محدد السهم المدمج مع البحث -->
-          <div class="combobox-wrapper" id="stockComboboxWrapper">
-            <div class="combobox-input-box">
-              <span class="search-icon">🔍</span>
-              <input type="text" id="stockSearchInput" placeholder="ابحث باسم أو رمز السهم (CIB، فوري)..." autocomplete="off">
-              <span class="combobox-arrow">▼</span>
-            </div>
-
-            <div class="combobox-dropdown" id="stockComboboxDropdown"></div>
-          </div>
-
-          <!-- أزرار تبديل الشارت والمؤشرات والإكسيل الأساسية المثبتة -->
-          <div class="header-main-actions" id="headerMainActions">
-            <div class="engine-toggle-group">
-              <button class="engine-btn active" id="btnCustomEngineMain" onclick="switchChartEngine('custom')" title="شارت لحظي متطور بدون قيود">⚡ لحظي</button>
-              <button class="engine-btn" id="btnTvEngineMain" onclick="switchChartEngine('tv')" title="شارت TradingView الرسمي">TradingView</button>
-            </div>
-            <button class="btn-hdr-action" onclick="openIndicatorsModal()" title="المؤشرات الفنية المتقدمة">
-              <span class="tv-fx-symbol">𝑓(𝑥)</span> المؤشرات
-            </button>
-            <button class="btn-hdr-action" onclick="openExcelModal()" title="تحميل بيانات الشموع كملف Excel / CSV">
-              📥 إكسيل
-            </button>
-          </div>
-
-          <!-- شارة حالة السوق على الشارت -->
-          <div class="chart-status-badge" id="chartMarketStatusBadge">
-            <span class="dot-status"></span>
-            <span id="chartStatusText">السوق</span>
-          </div>
-
-        </div>
-
         <!-- منطقة الشارت مع لوحة التداول المتطورة المزدوجة -->
         
         <!-- شريط جلسة المزاد والاستكشاف وسعر التوازن التقديري -->
@@ -836,7 +800,7 @@
                   <div class="trading-subcard auction-fullscreen-card">
                     <div class="subcard-header">
                       <div class="subcard-title">🎯 محرك المزاد وسعر التوازن التقديري (IEP)</div>
-                      <span class="auction-clock" id="auctionClockDisplay">--:--:--</span>
+                      <span class="auction-clock" id="dock_auctionClockDisplay">--:--:--</span>
                     </div>
 
 
@@ -844,23 +808,23 @@
                       <div class="iep-highlight-box large-iep-box">
                         <div class="iep-title">سعر الإغلاق / الافتتاح التقديري المتوقع:</div>
                         <div class="iep-price-row">
-                          <span class="iep-main-price" id="iepMainPrice">--</span>
-                          <span class="iep-diff" id="iepDiff">--</span>
+                          <span class="iep-main-price" id="dock_iepMainPrice">--</span>
+                          <span class="iep-diff" id="dock_iepDiff">--</span>
                         </div>
 
 
-                        <div class="iep-subtext" id="auctionPhaseTag">وضع الجلسة: فحص...</div>
+                        <div class="iep-subtext" id="dock_auctionPhaseTag">وضع الجلسة: فحص...</div>
                       </div>
 
                       <div class="auction-stats-2col large-stats-grid">
                         <div class="astat-box">
                           <div class="astat-title">كمية التنفيذ المتوقعة</div>
-                          <div class="astat-num" id="astatVol">--</div>
+                          <div class="astat-num" id="dock_astatVol">--</div>
                         </div>
 
                         <div class="astat-box">
                           <div class="astat-title">فائض سيولة المزاد</div>
-                          <div class="astat-num" id="astatImbalance">--</div>
+                          <div class="astat-num" id="dock_astatImbalance">--</div>
                         </div>
 
 

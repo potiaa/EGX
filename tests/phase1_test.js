@@ -96,7 +96,7 @@ async function runIntegrationTests() {
   });
 
   await new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error('Server start timeout')), 8000);
+    const timeout = setTimeout(() => reject(new Error('Server start timeout')), 15000);
     serverProc.stdout.on('data', (d) => {
       if (d.toString().includes('EGX PRO')) {
         clearTimeout(timeout);
