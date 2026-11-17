@@ -334,7 +334,7 @@ const YounitEngine = {
         }
         this.marketMasterLoadedAt = Date.now();
         // الحفاظ الصارم على ملف الـ 545 سهم المدقق وعدم استبداله إذا كانت القائمة الخارجية ناقصة التصنيفات
-        if (savedList.length === 545 && savedList.some(x => x.sector && x.isin)) {
+        if (savedList.length === 545 && savedList.every(x => x.sector && x.isin)) {
           ensureDataDir();
           try {
             fs.writeFileSync(YOUNIT_MARKET_STOCKS_FILE, JSON.stringify(savedList, null, 2), 'utf8');

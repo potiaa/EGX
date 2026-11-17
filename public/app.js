@@ -1359,24 +1359,28 @@ async function loadCustomChartCandles(isUserAction = false) {
     }
 
     const reqSeq = symbolSwitchSeq;
-    let res = await fetchWithTimeout(
-      `/api/candles?symbol=${encodeURIComponent(rawSymbol)}&interval=${currentChartInterval}&count=400`,
-      { signal: getSymbolSignal() },
-      12000
-    );
-    let data = res.ok ? await res.json() : null;
-
-    const currentClean0 = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '');
-    if (requestedSym !== currentClean0 || reqSeq !== symbolSwitchSeq) return;
-
-    if (!data || !Array.isArray(data.candles) || !data.candles.length) {
-      // محاولة استرداد تلقائية مرة واحدة عند انقطاع مؤقت
-      res = await fetchWithTimeout(
-        `/api/candles?symbol=${encodeURIComponent(rawSymbol)}&interval=${currentChartInterval}&count=400`,
-        { signal: getSymbolSignal() },
-        12000
-      ).catch(() => null);
-      data = (res && res.ok) ? await res.json().catch(() => null) : null;
+    let data = null;
+    // استراتيجية التحميل المرنة ذاتية التعافي (3 محاولات تلقائية مع تأخير تصاعدي لمنع شاشات الخطأ المؤقتة)
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        const res = await fetchWithTimeout(
+          `/api/candles?symbol=${encodeURIComponent(rawSymbol)}&interval=${currentChartInterval}&count=400`,
+          { signal: getSymbolSignal() },
+          10000
+        );
+        if (res && res.ok) {
+          const json = await res.json();
+          if (json && Array.isArray(json.candles) && json.candles.length) {
+            data = json;
+            break;
+          }
+        }
+      } catch (e) {
+        if (e && (e.name === 'AbortError' || e.message === 'Aborted')) return;
+      }
+      const currentCleanCheck = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '');
+      if (requestedSym !== currentCleanCheck || reqSeq !== symbolSwitchSeq) return;
+      if (attempt < 3) await new Promise(r => setTimeout(r, attempt * 800));
     }
 
     // فحص أمني لمنع Race Condition في حال قام المستخدم بتبديل السهم أو الفريم أثناء التحميل
@@ -3621,10 +3625,23 @@ async function openYounitModal() {
   if (!modal) return;
   modal.classList.remove('hidden');
   if (box) box.innerHTML = '<span style="color:#38bdf8;">⏳ جاري فحص حالة اتصال Younit & Halan V39...</span>';
-  try {
-    const res = await fetchWithTimeout('/api/younit/status', {}, 10000);
-    if (!res || !res.ok) throw new Error(res ? `HTTP ${res.status}` : 'No response');
-    const st = await res.json();
+  
+  let st = null;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const res = await fetchWithTimeout('/api/younit/status', {}, 10000);
+      if (res && res.ok) {
+        st = await res.json();
+        break;
+      }
+    } catch (e) {}
+    if (attempt < 2) {
+      if (box) box.innerHTML = '<span style="color:#38bdf8;">⏳ جاري الاتصال بالسيرفر وتأكيد حالة البث...</span>';
+      await new Promise(r => setTimeout(r, 1200));
+    }
+  }
+
+  if (st) {
     updateLiveStreamUI(st);
     const isYounit = st.activeStream === 'YOUNIT_LIVE';
     const expStr = st.expiresAtMs ? new Date(st.expiresAtMs).toLocaleString('ar-EG', { timeZone: 'Africa/Cairo' }) : 'غير محدد';
@@ -3636,7 +3653,7 @@ async function openYounitModal() {
         ${st.lastError ? `<div style="color:#f87171;"><strong>السبب:</strong> ${st.lastError}</div>` : ''}
       `;
     }
-  } catch (e) {
+  } else {
     if (box) {
       box.innerHTML = `
         <div style="color:#f87171; margin-bottom:6px;">⚠️ تعذر جلب الحالة (قد يكون السيرفر في وضع الاستيقاظ المؤقت أو انتهت المهلة).</div>
