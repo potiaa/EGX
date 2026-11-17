@@ -22,7 +22,7 @@ run('git config user.email "potiaa@users.noreply.github.com"');
 
 // 2. Staging Production Files
 console.log('\n[2/4] Staging production files (server.js, engine, public, data, workflows)...');
-run('git add server.js package.json package-lock.json render.yaml isin_mapping.json .gitignore .env.example');
+run('git add deploy.js deploy_to_github.bat server.js package.json package-lock.json render.yaml isin_mapping.json .gitignore .env.example TEST_INFRA.md TEST_READY.md');
 run('git add public/ engine/ data/ tests/ .github/');
 
 // 3. Creating Commit
