@@ -3,7 +3,7 @@
   "version": "2.1.0",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node --max-old-space-size=384 server.js"
   },
   "dependencies": {
     "lightstreamer-client-node": "^9.0.0"

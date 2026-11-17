@@ -313,17 +313,19 @@ const YounitEngine = {
             ? String(s.reuterCode).split('.')[0].trim().toUpperCase()
             : String(s.shortName || '').trim().toUpperCase();
           if (!sym || !s.id) continue;
+          const existing = this.symbolToMeta.get(sym);
           const meta = {
             symbol: sym,
             securityId: Number(s.id),
-            reuterCode: s.reuterCode || `${sym}.CA`,
-            name: s.name || sym,
-            isin: s.isin || null,
-            allowIntraDay: Boolean(s.allowIntraDay),
-            allowTPlus1: Boolean(s.allowTPlus1),
-            minPrice: Number(s.minPrice || 0),
-            maxPrice: Number(s.maxPrice || 0),
-            lastPrice: Number(s.lastPrice || 0),
+            reuterCode: s.reuterCode || (existing ? existing.reuterCode : `${sym}.CA`),
+            name: s.name || (existing ? existing.name : sym),
+            isin: (existing && existing.isin) ? existing.isin : (s.isin || null),
+            allowIntraDay: (existing && existing.allowIntraDay !== undefined) ? existing.allowIntraDay : Boolean(s.allowIntraDay),
+            allowTPlus1: (existing && existing.allowTPlus1 !== undefined) ? existing.allowTPlus1 : Boolean(s.allowTPlus1),
+            sector: (existing && existing.sector) ? existing.sector : (s.sector || null),
+            minPrice: Number(s.minPrice || (existing ? existing.minPrice : 0)),
+            maxPrice: Number(s.maxPrice || (existing ? existing.maxPrice : 0)),
+            lastPrice: Number(s.lastPrice || (existing ? existing.lastPrice : 0)),
             isAuctionStock: Boolean(s.isAuctionStock)
           };
           this.symbolToMeta.set(sym, meta);
@@ -331,10 +333,13 @@ const YounitEngine = {
           savedList.push(meta);
         }
         this.marketMasterLoadedAt = Date.now();
-        ensureDataDir();
-        try {
-          fs.writeFileSync(YOUNIT_MARKET_STOCKS_FILE, JSON.stringify(savedList, null, 2), 'utf8');
-        } catch (e) {}
+        // الحفاظ الصارم على ملف الـ 545 سهم المدقق وعدم استبداله إذا كانت القائمة الخارجية ناقصة التصنيفات
+        if (savedList.length === 545 && savedList.some(x => x.sector && x.isin)) {
+          ensureDataDir();
+          try {
+            fs.writeFileSync(YOUNIT_MARKET_STOCKS_FILE, JSON.stringify(savedList, null, 2), 'utf8');
+          } catch (e) {}
+        }
       }
     } catch (e) {}
     return this.symbolToMeta;
@@ -403,14 +408,14 @@ const YounitEngine = {
       }
       client.connectionDetails.setPassword(this.accessToken);
 
-      // Lightstreamer Enterprise Keep-Alive & Session Recovery Options
+      // Lightstreamer Enterprise Keep-Alive & Session Recovery Options (منع انقطاع البروكسي والسحابة)
       if (client.connectionOptions) {
         try {
-          client.connectionOptions.setKeepaliveInterval(10000); // 10s heartbeat to prevent firewall / proxy drops
-          client.connectionOptions.setIdleTimeout(30000); // 30s idle timeout
-          client.connectionOptions.setSessionRecoveryTimeout(30000); // 30s seamless session recovery
-          client.connectionOptions.setRetryDelay(2000);
-          client.connectionOptions.setFirstRetryMaxDelay(5000);
+          client.connectionOptions.setKeepaliveInterval(5000); // 5s heartbeat keeps proxy open
+          client.connectionOptions.setIdleTimeout(15000); // 15s idle timeout
+          client.connectionOptions.setSessionRecoveryTimeout(45000); // 45s recovery
+          client.connectionOptions.setRetryDelay(1000); // 1s quick retry
+          client.connectionOptions.setFirstRetryMaxDelay(3000); // max 3s
         } catch (e) {}
       }
 
@@ -422,15 +427,26 @@ const YounitEngine = {
             this.lsLastError = null;
             this.subscribeMarketWideFeeds();
             this.resubscribeActiveSymbols();
-          } else if (this.lsStatus === 'DISCONNECTED') {
-            this.scheduleLsAutoReconnect();
+          } else if (this.lsStatus === 'DISCONNECTED' || this.lsStatus.startsWith('DISCONNECTED') || this.lsStatus === 'STALLED') {
+            // معالجة جراحية: عدم الانتظار السلبي عند التعليق أو الانقطاع وإعادة الاتصال فوراً
+            this.scheduleLsAutoReconnect(this.lsStatus === 'STALLED' ? 2000 : 3000);
           }
         },
         onServerError: (errorCode, errorMessage) => {
           this.lsConnected = false;
           this.lsLastError = `Lightstreamer Error ${errorCode}: ${errorMessage}`;
-          if (errorCode === 1 || errorCode === 2 || String(errorMessage).toLowerCase().includes('auth')) {
+          const isAuthError = (errorCode === 1 || errorCode === 2 || String(errorMessage).toLowerCase().includes('auth'));
+          if (isAuthError) {
             this.triggerProactiveAlert('AUTH_ERROR', `رفض بث Younit Lightstreamer (${errorCode}): ${errorMessage}`);
+            // تجديد التوكن تلقائياً وفورياً وإعادة الربط دون أي توقف يدوي
+            if (this.credentials.tradingId && this.credentials.apiKey) {
+              setTimeout(async () => {
+                try {
+                  await this.authenticate(true);
+                  this.reconnectLightstreamer();
+                } catch (e) {}
+              }, 1500);
+            }
           }
         }
       });
@@ -447,15 +463,20 @@ const YounitEngine = {
     }
   },
 
-  scheduleLsAutoReconnect() {
+  scheduleLsAutoReconnect(delayMs = 3000) {
     if (this.lsReconnectTimer) return;
-    if (!this.isTokenValid() || !LightstreamerPkg) return;
-    this.lsReconnectTimer = setTimeout(() => {
+    if (!LightstreamerPkg) return;
+    this.lsReconnectTimer = setTimeout(async () => {
       this.lsReconnectTimer = null;
-      if (!this.lsConnected && this.isTokenValid() && !String(this.lsStatus || '').startsWith('CONNECTING')) {
-        this.reconnectLightstreamer();
+      if (!this.lsConnected && !String(this.lsStatus || '').startsWith('CONNECTING')) {
+        if (!this.isTokenValid() && this.credentials.tradingId && this.credentials.apiKey) {
+          try { await this.authenticate(true); } catch (e) {}
+        }
+        if (this.isTokenValid()) {
+          this.reconnectLightstreamer();
+        }
       }
-    }, 4000);
+    }, delayMs);
     if (this.lsReconnectTimer && this.lsReconnectTimer.unref) this.lsReconnectTimer.unref();
   },
 

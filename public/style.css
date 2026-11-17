@@ -8268,3 +8268,103 @@ body {
   .live-stream-badge { padding: 3px 7px; font-size: 10px; }
   .younit-expiry-banner { flex-direction: column; align-items: stretch; padding: 8px 10px; font-size: 11px; }
 }
+
+/* ============================================================================
+   HALLMARK ENHANCEMENTS: INSTITUTIONAL DEPTH, TRADES, & STREAMLINED LAYOUT
+   ============================================================================ */
+
+/* 1. Whale Trades & Tape Source Badges */
+.trade-whale-badge {
+  display: inline-block;
+  font-size: 11px;
+  margin-left: 4px;
+  vertical-align: middle;
+  animation: pulseWhaleIcon 1.5s infinite alternate ease-in-out;
+}
+@keyframes pulseWhaleIcon {
+  0% { transform: scale(1); filter: drop-shadow(0 0 2px rgba(245, 158, 11, 0.4)); }
+  100% { transform: scale(1.25); filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.8)); }
+}
+
+.row-whale-trade {
+  background: rgba(245, 158, 11, 0.08) !important;
+  border-right: 3px solid #f59e0b !important;
+}
+.row-whale-trade td {
+  font-weight: 700 !important;
+}
+
+.tape-src-pill {
+  font-size: 10px;
+  padding: 1.5px 6px;
+  border-radius: 999px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  letter-spacing: 0.3px;
+}
+.tape-src-pill.src-younit-live {
+  background: rgba(16, 185, 129, 0.18);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.4);
+}
+.tape-src-pill.src-halan-v39 {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.4);
+}
+
+/* 2. Institutional Market Depth Aesthetics */
+.depth-header-pro {
+  background: rgba(8, 14, 28, 0.95);
+  border-bottom: 1px solid rgba(56, 189, 248, 0.15);
+  padding: 8px 10px;
+}
+.depth-metric-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 5px;
+}
+.metric-bid-pill {
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.25);
+}
+.metric-ask-pill {
+  color: #f87171;
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.25);
+}
+.metric-spread-pill {
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+}
+
+.depth-bar-bid-bg {
+  background: linear-gradient(270deg, rgba(16, 185, 129, 0.22), rgba(16, 185, 129, 0.04)) !important;
+}
+.depth-bar-ask-bg {
+  background: linear-gradient(90deg, rgba(239, 68, 68, 0.22), rgba(239, 68, 68, 0.04)) !important;
+}
+
+/* 3. Favorites Ribbon Placed Directly Above Chart */
+.chart-studio .quick-market-switcher {
+  margin: 0 0 8px 0 !important;
+  border-radius: 8px !important;
+  background: rgba(6, 11, 24, 0.92) !important;
+  border: 1px solid rgba(56, 189, 248, 0.18) !important;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.4) !important;
+}
+
+/* 4. Streamlined Auction IEP Ribbon Above Screener */
+.auction-iep-ribbon {
+  margin: 14px 0 10px 0 !important;
+  border-radius: 10px !important;
+  background: linear-gradient(90deg, rgba(8, 14, 28, 0.98), rgba(15, 23, 42, 0.95)) !important;
+  border: 1px solid rgba(245, 158, 11, 0.25) !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5) !important;
+}
+

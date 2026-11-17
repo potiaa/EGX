@@ -2762,7 +2762,10 @@ function renderTradesTape(trades, streamSource = null, fallbackReason = null) {
   }
 
   lastTradesList = trades;
-  if (countBadge) countBadge.innerText = `${lastTradesList.length} صفقة • ${srcLabel}`;
+  const srcBadgeClass = streamSource === 'YOUNIT_LIVE' ? 'src-younit-live' : 'src-halan-v39';
+  if (countBadge) {
+    countBadge.innerHTML = `<strong>${lastTradesList.length}</strong> صفقة • <span class="tape-src-pill ${srcBadgeClass}">⚡ ${srcLabel}</span>`;
+  }
 
   const tbody = document.getElementById('tradesGridBody');
   if (!tbody) return;
@@ -2802,15 +2805,17 @@ function renderTradesTape(trades, streamSource = null, fallbackReason = null) {
         const isBuy = String(t.type || '').toUpperCase() === 'BUY';
         const execColorClass = isBuy ? 'exec-buy' : 'exec-sell';
         const flashClass = isBuy ? 'trade-flash-buy' : 'trade-flash-sell';
+        const isWhaleTrade = (Number(t.qty || 0) >= 25000 || Number(t.value || (t.price * t.qty)) >= 500000);
+        const whaleBadge = isWhaleTrade ? `<span class="trade-whale-badge" title="صفقة مؤسسية كبرى (حجم > 25 ألف أو قيمة > 500 ألف ج.م)">🐋</span> ` : '';
         const formattedQty = Number(t.qty || 0).toLocaleString('en-US');
         const formattedVal = Number(t.value || (t.price * t.qty)).toLocaleString('en-US', { maximumFractionDigits: 0 });
         const tr = document.createElement('tr');
-        tr.className = `${execColorClass} ${flashClass}`;
+        tr.className = `${execColorClass} ${flashClass}${isWhaleTrade ? ' row-whale-trade' : ''}`;
         tr.setAttribute('data-trade-id', tid);
         tr.innerHTML = `
           <td class="trade-cell-time">${timeStr}</td>
           <td class="trade-cell-price ${execColorClass}"><strong>${Number(t.price).toFixed(2)}</strong></td>
-          <td class="trade-cell-qty">${formattedQty}</td>
+          <td class="trade-cell-qty">${whaleBadge}${formattedQty}</td>
           <td class="trade-cell-val">${formattedVal}</td>
         `;
         fragment.appendChild(tr);
@@ -2839,15 +2844,17 @@ function renderTradesTape(trades, streamSource = null, fallbackReason = null) {
 
     const isBuy = String(t.type || '').toUpperCase() === 'BUY';
     const execColorClass = isBuy ? 'exec-buy' : 'exec-sell';
+    const isWhaleTrade = (Number(t.qty || 0) >= 25000 || Number(t.value || (t.price * t.qty)) >= 500000);
+    const whaleBadge = isWhaleTrade ? `<span class="trade-whale-badge" title="صفقة مؤسسية كبرى (حجم > 25 ألف أو قيمة > 500 ألف ج.م)">🐋</span> ` : '';
 
     const formattedQty = Number(t.qty || 0).toLocaleString('en-US');
     const formattedVal = Number(t.value || (t.price * t.qty)).toLocaleString('en-US', { maximumFractionDigits: 0 });
 
     return `
-      <tr class="${execColorClass}" data-trade-id="${tid}">
+      <tr class="${execColorClass}${isWhaleTrade ? ' row-whale-trade' : ''}" data-trade-id="${tid}">
         <td class="trade-cell-time">${timeStr}</td>
         <td class="trade-cell-price ${execColorClass}"><strong>${Number(t.price).toFixed(2)}</strong></td>
-        <td class="trade-cell-qty">${formattedQty}</td>
+        <td class="trade-cell-qty">${whaleBadge}${formattedQty}</td>
         <td class="trade-cell-val">${formattedVal}</td>
       </tr>
     `;

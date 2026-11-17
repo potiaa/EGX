@@ -70,10 +70,9 @@ function getCairoNow() {
 }
 
 function isEgxAwakeWindow() {
-  const { day, minutesOfDay } = getCairoNow();
-  if (day === 5 || day === 6) return false; // Fri & Sat weekend
-  // 09:10 AM (550) to 14:55 PM (895) Cairo time
-  return minutesOfDay >= 550 && minutesOfDay <= 895;
+  const { minutesOfDay } = getCairoNow();
+  // إبقاء السيرفر نشطاً طوال ساعات اليوم والمساء (08:00 ص إلى 23:59 م بتوقيت القاهرة) لمنع نوم خادم Render وظهور خطأ 502
+  return minutesOfDay >= 480 && minutesOfDay <= 1435;
 }
 
 // ----------------------------------------------------------------------------
@@ -428,24 +427,34 @@ function sendJsonResponse(req, res, statusCode, data) {
 }
 
 // ----------------------------------------------------------------------------
-// 6. Self-Ping Keep-Alive (Prevents 15-min Render sleep during EGX session)
+// 6. Self-Ping Keep-Alive (Prevents 15-min Render sleep & eliminates 502 Bad Gateway)
 // ----------------------------------------------------------------------------
 const SelfPingManager = {
   timer: null,
   start() {
     if (this.timer) return;
-    const targetUrl = (process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_APP_URL || '').trim().replace(/\/+$/, '');
-    if (!targetUrl) return;
+    const targetUrl = (process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_APP_URL || 'https://egx-vuyy.onrender.com').trim().replace(/\/+$/, '');
 
+    // إرسال نبضة أولى بعد 15 ثانية لتسجيل الاستيقاظ
+    setTimeout(async () => {
+      try {
+        await fetch(`${targetUrl}/api/health`, {
+          headers: { 'User-Agent': 'EGX-SelfPing/1.0' },
+          signal: AbortSignal.timeout(6000)
+        });
+      } catch (e) {}
+    }, 15000);
+
+    // تكرار النبضة كل 7 دقائق (أقل بكثير من مهلة نوم رندر 15 دقيقة)
     this.timer = setInterval(async () => {
       if (!isEgxAwakeWindow()) return;
       try {
         await fetch(`${targetUrl}/api/health`, {
           headers: { 'User-Agent': 'EGX-SelfPing/1.0' },
-          signal: AbortSignal.timeout(5000)
+          signal: AbortSignal.timeout(7000)
         });
       } catch (e) {}
-    }, 10 * 60 * 1000); // Every 10 minutes during trading window
+    }, 7 * 60 * 1000);
     if (this.timer.unref) this.timer.unref();
   }
 };

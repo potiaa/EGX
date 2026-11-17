@@ -21,7 +21,7 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   
-  <link rel="stylesheet" href="/style.css?v=10.0">
+  <link rel="stylesheet" href="/style.css?v=10.1">
 </head>
 <body>
 
@@ -170,58 +170,25 @@
       <!-- يتم ملؤها ديناميكياً من app.js -->
     </div>
 
-    <!-- شريط الوصول السريع التفاعلي للمفضلة والمتصدرين أعلى الشارت ( للكمبيوتر والموبايل ) -->
-    <div class="quick-market-switcher" id="quickMarketSwitcher">
-      <div class="qms-tabs">
-        <button class="qms-tab active" data-qms="watchlist" onclick="switchQuickStripMode('watchlist')">⭐ المفضلة (<span id="qmsWlCount">0</span>)</button>
-        <button class="qms-tab" data-qms="gainers" onclick="switchQuickStripMode('gainers')">▲ الرابحة</button>
-        <button class="qms-tab" data-qms="losers" onclick="switchQuickStripMode('losers')">▼ الخاسرة</button>
-        <button class="qms-tab" data-qms="value" onclick="switchQuickStripMode('value')">💰 السيولة</button>
-        <button class="qms-tab" data-qms="volume" onclick="switchQuickStripMode('volume')">📊 الكمية</button>
-      </div>
-      <div class="qms-tickers-track" id="qmsTickersTrack">
-        <!-- تملأ تلقائياً ببطاقات مصغرة تفاعلية للأسهم -->
-      </div>
-    </div>
-
     <!-- بيئة العمل الرئيسية (الشارت المزدوج + لوحة التداول اللحظي + المراقبة والمتصدرين) -->
     <div class="workstation">
 
+      <!-- شريط الوصول السريع التفاعلي للمفضلة والمتصدرين أعلى الشارت مباشرة (للكمبيوتر والموبايل) -->
+      <div class="quick-market-switcher" id="quickMarketSwitcher">
+        <div class="qms-tabs">
+          <button class="qms-tab active" data-qms="watchlist" onclick="switchQuickStripMode('watchlist')">⭐ المفضلة (<span id="qmsWlCount">0</span>)</button>
+          <button class="qms-tab" data-qms="gainers" onclick="switchQuickStripMode('gainers')">▲ الرابحة</button>
+          <button class="qms-tab" data-qms="losers" onclick="switchQuickStripMode('losers')">▼ الخاسرة</button>
+          <button class="qms-tab" data-qms="value" onclick="switchQuickStripMode('value')">💰 السيولة</button>
+          <button class="qms-tab" data-qms="volume" onclick="switchQuickStripMode('volume')">📊 الكمية</button>
+        </div>
+        <div class="qms-tickers-track" id="qmsTickersTrack">
+          <!-- تملأ تلقائياً ببطاقات مصغرة تفاعلية للأسهم -->
+        </div>
+      </div>
+
       <!-- استوديو الشارت المتطور -->
       <div class="chart-studio" id="chartStudioContainer">
-        
-        <!-- منطقة الشارت مع لوحة التداول المتطورة المزدوجة -->
-        
-        <!-- شريط جلسة المزاد والاستكشاف وسعر التوازن التقديري -->
-        <div class="auction-iep-ribbon" id="auctionIepRibbon">
-          <div class="a-ribbon-left">
-            <div class="a-ribbon-title-group">
-              <span class="a-pulse-dot">🎯</span>
-              <span class="a-ribbon-title">جلسة المزاد والاستكشاف</span>
-              <span class="a-ribbon-phase" id="auctionPhaseTag">الجلسة العادية</span>
-            </div>
-            <span class="a-clock" id="auctionClockDisplay">--:--:--</span>
-          </div>
-          <div class="a-ribbon-metrics">
-            <div class="a-metric-item">
-              <span class="a-lbl">السعر المتوقع</span>
-              <div class="a-val-wrap">
-                <span class="a-val a-price" id="iepMainPrice">--</span>
-                <span class="a-chg" id="iepDiff">--</span>
-              </div>
-            </div>
-            <div class="a-metric-divider"></div>
-            <div class="a-metric-item">
-              <span class="a-lbl">الحجم المتوقع</span>
-              <span class="a-val" id="astatVol">--</span>
-            </div>
-            <div class="a-metric-divider"></div>
-            <div class="a-metric-item">
-              <span class="a-lbl">ميزان السيولة</span>
-              <span class="a-val" id="astatImbalance">--</span>
-            </div>
-          </div>
-        </div>
 
         <div class="chart-pro-layout" id="chartProLayout">
           
@@ -997,6 +964,37 @@
     </div>
 
 
+    <!-- شريط جلسة المزاد والاستكشاف وسعر التوازن التقديري (موضع استراتيجي مريح فوق ماسح السوق) -->
+    <div class="auction-iep-ribbon" id="auctionIepRibbon">
+      <div class="a-ribbon-left">
+        <div class="a-ribbon-title-group">
+          <span class="a-pulse-dot">🎯</span>
+          <span class="a-ribbon-title">جلسة المزاد والاستكشاف</span>
+          <span class="a-ribbon-phase" id="auctionPhaseTag">الجلسة العادية</span>
+        </div>
+        <span class="a-clock" id="auctionClockDisplay">--:--:--</span>
+      </div>
+      <div class="a-ribbon-metrics">
+        <div class="a-metric-item">
+          <span class="a-lbl">السعر المتوقع</span>
+          <div class="a-val-wrap">
+            <span class="a-val a-price" id="iepMainPrice">--</span>
+            <span class="a-chg" id="iepDiff">--</span>
+          </div>
+        </div>
+        <div class="a-metric-divider"></div>
+        <div class="a-metric-item">
+          <span class="a-lbl">الحجم المتوقع</span>
+          <span class="a-val" id="astatVol">--</span>
+        </div>
+        <div class="a-metric-divider"></div>
+        <div class="a-metric-item">
+          <span class="a-lbl">ميزان السيولة</span>
+          <span class="a-val" id="astatImbalance">--</span>
+        </div>
+      </div>
+    </div>
+
     <!-- ماسح وجدول السوق الشامل Screener -->
     <div class="screener-box" id="screenerSection">
       <div class="screener-header">
@@ -1562,8 +1560,8 @@
 
 
   <!-- سكريبتات الواجهة ومحرك الشارت -->
-  <script src="/chart-engine.js?v=10.0"></script>
-  <script src="/app.js?v=10.0"></script>
+  <script src="/chart-engine.js?v=10.1"></script>
+  <script src="/app.js?v=10.1"></script>
 
   <!-- نافذة بطاقة بصمة السهم التاريخية (Stock DNA Card) -->
   <div class="modal-backdrop hidden" id="stockDnaModal">
