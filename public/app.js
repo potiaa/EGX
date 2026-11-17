@@ -3686,3 +3686,16 @@ window.closeYounitModal = closeYounitModal;
 window.submitYounitCredentials = submitYounitCredentials;
 window.dismissYounitBanner = dismissYounitBanner;
 window.updateLiveStreamUI = updateLiveStreamUI;
+
+// ============================================================================
+// 24/7 Client-Side Heartbeat Pulse (Eliminates Render 502 & Inactivity Sleep)
+// ============================================================================
+(function initRenderKeepAlivePulse() {
+  const PULSE_INTERVAL_MS = 4 * 60 * 1000; // Every 4 minutes
+  setInterval(() => {
+    fetch('/api/health', {
+      headers: { 'X-Requested-With': 'EGX-Client-Pulse' },
+      cache: 'no-store'
+    }).catch(() => {});
+  }, PULSE_INTERVAL_MS);
+})();

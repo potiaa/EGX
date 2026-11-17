@@ -445,9 +445,8 @@ const SelfPingManager = {
       } catch (e) {}
     }, 15000);
 
-    // تكرار النبضة كل 7 دقائق (أقل بكثير من مهلة نوم رندر 15 دقيقة)
+    // تكرار النبضة الخارجية كل 7 دقائق على مدار الـ 24 ساعة لضمان يقظة السيرفر الدائمة
     this.timer = setInterval(async () => {
-      if (!isEgxAwakeWindow()) return;
       try {
         await fetch(`${targetUrl}/api/health`, {
           headers: { 'User-Agent': 'EGX-SelfPing/1.0' },

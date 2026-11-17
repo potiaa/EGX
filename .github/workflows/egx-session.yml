@@ -31,10 +31,7 @@ jobs:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           INPUT_ACTION: ${{ github.event.inputs.action }}
         run: |
-          if [ -z "$APP_URL" ]; then
-            echo "EGX_APP_URL secret is not configured. Skipping."
-            exit 0
-          fi
+          APP_URL="${APP_URL:-https://egx-vuyy.onrender.com}"
           if [ -n "$CRON_SECRET" ]; then
             echo "::add-mask::$CRON_SECRET"
           fi
