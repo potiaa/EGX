@@ -1,0 +1,56 @@
+{
+  "sessionDate": "2026-11-18",
+  "exportedAt": "2026-11-18T07:55:07.640Z",
+  "trackedCount": 5,
+  "stocks": {
+    "SAUD": {
+      "lastUpdated": 1794956068857,
+      "snapshotCount": 1,
+      "orderFlow": {
+        "totalEvents": 3138,
+        "matchedCount": 1679,
+        "matchedQty": 7081132,
+        "partialFillCount": 1162,
+        "partialFillQty": 4160603,
+        "withdrawnCount": 915,
+        "withdrawnQty": 150917,
+        "expiredCount": 247,
+        "expiredQty": 53119,
+        "openCount": 285,
+        "openQty": 1380,
+        "buyMatchedQty": 5970137,
+        "sellMatchedQty": 5271598,
+        "buyWithdrawnQty": 103961,
+        "sellWithdrawnQty": 46956,
+        "largeOrdersPlaced": 354,
+        "largeOrdersExecuted": 317,
+        "largeOrdersPulled": 6,
+        "fillRatePct": 98.22,
+        "buyFillRatePct": 98.29,
+        "sellFillRatePct": 99.12,
+        "spoofIndexPct": 1.86,
+        "updatedAt": 1794956012145
+      }
+    },
+    "ARCC": {
+      "lastUpdated": 1794956079326,
+      "snapshotCount": 1,
+      "orderFlow": null
+    },
+    "CANA": {
+      "lastUpdated": 1794956089646,
+      "snapshotCount": 1,
+      "orderFlow": null
+    },
+    "HDBK": {
+      "lastUpdated": 1794956114981,
+      "snapshotCount": 1,
+      "orderFlow": null
+    },
+    "SWDY": {
+      "lastUpdated": 1794956161163,
+      "snapshotCount": 1,
+      "orderFlow": null
+    }
+  }
+}
