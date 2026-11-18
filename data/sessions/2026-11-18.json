@@ -1,6 +1,6 @@
 {
   "sessionDate": "2026-11-18",
-  "exportedAt": "2026-11-18T08:54:03.469Z",
+  "exportedAt": "2026-11-18T12:47:05.350Z",
   "trackedCount": 28,
   "stocks": {
     "SAUD": {
@@ -49,7 +49,7 @@
     },
     "SWDY": {
       "lastUpdated": 1794992033970,
-      "snapshotCount": 1,
+      "snapshotCount": 0,
       "orderFlow": {
         "totalEvents": 2525,
         "matchedCount": 676,
@@ -78,7 +78,7 @@
     },
     "TMGH": {
       "lastUpdated": 1794992034370,
-      "snapshotCount": 1,
+      "snapshotCount": 0,
       "orderFlow": {
         "totalEvents": 3996,
         "matchedCount": 971,
@@ -107,7 +107,7 @@
     },
     "FWRY": {
       "lastUpdated": 1794992035167,
-      "snapshotCount": 1,
+      "snapshotCount": 0,
       "orderFlow": {
         "totalEvents": 4071,
         "matchedCount": 1760,
@@ -136,7 +136,7 @@
     },
     "COMI": {
       "lastUpdated": 1794992028973,
-      "snapshotCount": 1,
+      "snapshotCount": 0,
       "orderFlow": {
         "totalEvents": 3802,
         "matchedCount": 947,
@@ -165,7 +165,7 @@
     },
     "EKHO": {
       "lastUpdated": 1794992025154,
-      "snapshotCount": 1,
+      "snapshotCount": 0,
       "orderFlow": {
         "totalEvents": 438,
         "matchedCount": 6,
@@ -194,7 +194,7 @@
     },
     "CRST": {
       "lastUpdated": 1794991859676,
-      "snapshotCount": 1,
+      "snapshotCount": 0,
       "orderFlow": {
         "totalEvents": 2540,
         "matchedCount": 0,
@@ -223,7 +223,7 @@
     },
     "ORAS": {
       "lastUpdated": 1794991871971,
-      "snapshotCount": 1,
+      "snapshotCount": 0,
       "orderFlow": {
         "totalEvents": 3750,
         "matchedCount": 1453,
@@ -252,7 +252,7 @@
     },
     "AMES": {
       "lastUpdated": 1794991902369,
-      "snapshotCount": 1,
+      "snapshotCount": 0,
       "orderFlow": {
         "totalEvents": 7732,
         "matchedCount": 4591,
@@ -281,7 +281,7 @@
     },
     "INFI": {
       "lastUpdated": 1794991917170,
-      "snapshotCount": 1,
+      "snapshotCount": 0,
       "orderFlow": {
         "totalEvents": 3516,
         "matchedCount": 1983,
@@ -310,7 +310,7 @@
     },
     "KORA": {
       "lastUpdated": 1794991926668,
-      "snapshotCount": 1,
+      "snapshotCount": 0,
       "orderFlow": {
         "totalEvents": 3477,
         "matchedCount": 1299,
@@ -368,7 +368,7 @@
     },
     "BIOC": {
       "lastUpdated": 1794991956767,
-      "snapshotCount": 1,
+      "snapshotCount": 0,
       "orderFlow": {
         "totalEvents": 3388,
         "matchedCount": 1433,
@@ -397,7 +397,7 @@
     },
     "NIPH": {
       "lastUpdated": 1794991970367,
-      "snapshotCount": 1,
+      "snapshotCount": 0,
       "orderFlow": {
         "totalEvents": 3616,
         "matchedCount": 1502,
@@ -426,7 +426,7 @@
     },
     "ETEL": {
       "lastUpdated": 1794991985270,
-      "snapshotCount": 1,
+      "snapshotCount": 0,
       "orderFlow": {
         "totalEvents": 4433,
         "matchedCount": 1352,
@@ -455,7 +455,7 @@
     },
     "MPCO": {
       "lastUpdated": 1794991993467,
-      "snapshotCount": 1,
+      "snapshotCount": 0,
       "orderFlow": {
         "totalEvents": 3174,
         "matchedCount": 1520,
@@ -484,7 +484,7 @@
     },
     "MFPC": {
       "lastUpdated": 1794991999969,
-      "snapshotCount": 1,
+      "snapshotCount": 0,
       "orderFlow": {
         "totalEvents": 2525,
         "matchedCount": 665,
@@ -513,7 +513,7 @@
     },
     "CCAP": {
       "lastUpdated": 1794992004071,
-      "snapshotCount": 1,
+      "snapshotCount": 0,
       "orderFlow": {
         "totalEvents": 1648,
         "matchedCount": 434,
@@ -542,7 +542,7 @@
     },
     "ACAMD": {
       "lastUpdated": 1794992006069,
-      "snapshotCount": 1,
+      "snapshotCount": 0,
       "orderFlow": {
         "totalEvents": 1339,
         "matchedCount": 338,
@@ -571,7 +571,7 @@
     },
     "POUL": {
       "lastUpdated": 1794992018666,
-      "snapshotCount": 1,
+      "snapshotCount": 0,
       "orderFlow": {
         "totalEvents": 3625,
         "matchedCount": 1481,
@@ -600,7 +600,7 @@
     },
     "MBSC": {
       "lastUpdated": 1794992022169,
-      "snapshotCount": 1,
+      "snapshotCount": 0,
       "orderFlow": {
         "totalEvents": 2052,
         "matchedCount": 870,
@@ -629,7 +629,7 @@
     },
     "PHDC": {
       "lastUpdated": 1794992026772,
-      "snapshotCount": 1,
+      "snapshotCount": 0,
       "orderFlow": {
         "totalEvents": 1941,
         "matchedCount": 570,
@@ -658,7 +658,7 @@
     },
     "AMOC": {
       "lastUpdated": 1794992032467,
-      "snapshotCount": 1,
+      "snapshotCount": 0,
       "orderFlow": {
         "totalEvents": 3453,
         "matchedCount": 694,
@@ -687,7 +687,7 @@
     },
     "LUTS": {
       "lastUpdated": 1794992042568,
-      "snapshotCount": 1,
+      "snapshotCount": 0,
       "orderFlow": {
         "totalEvents": 2165,
         "matchedCount": 970,
@@ -716,7 +716,7 @@
     },
     "CPME": {
       "lastUpdated": 1794992043468,
-      "snapshotCount": 1,
+      "snapshotCount": 0,
       "orderFlow": {
         "totalEvents": 140,
         "matchedCount": 1,
