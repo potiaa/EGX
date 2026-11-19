@@ -1,36 +1,10 @@
 {
-  "updatedAt": "2026-11-18T12:47:06.395Z",
-  "count": 25,
+  "updatedAt": "2026-11-19T12:49:30.444Z",
+  "count": 24,
   "profiles": {
-    "SAUD": {
-      "symbol": "SAUD",
-      "updatedAt": "2026-11-18T12:47:05.351Z",
-      "sessionsAnalyzed": 1,
-      "avgSessionVolume": 0,
-      "dailyAtrPct": 2,
-      "morningShakeoutRatePct": 0,
-      "avgShakeoutDipPct": 0,
-      "preCloseSurgeRatePct": 0,
-      "topTimeWindows": [],
-      "orderFlowHistory": [
-        {
-          "date": "2026-11-18",
-          "fillRatePct": 98.22,
-          "spoofIndexPct": 1.86,
-          "matchedQty": 7081132,
-          "withdrawnQty": 150917
-        }
-      ],
-      "aiScoreStats": {
-        "totalSignals": 0,
-        "wins": 0,
-        "losses": 0,
-        "winRatePct": 0
-      }
-    },
     "SWDY": {
       "symbol": "SWDY",
-      "updatedAt": "2026-11-18T12:47:05.351Z",
+      "updatedAt": "2026-11-19T12:49:29.286Z",
       "sessionsAnalyzed": 1,
       "avgSessionVolume": 0,
       "dailyAtrPct": 2,
@@ -40,37 +14,11 @@
       "topTimeWindows": [],
       "orderFlowHistory": [
         {
-          "date": "2026-11-18",
-          "fillRatePct": 96.84,
+          "date": "2026-11-19",
+          "fillRatePct": 98.54,
           "spoofIndexPct": 0,
-          "matchedQty": 159365,
-          "withdrawnQty": 8617
-        }
-      ],
-      "aiScoreStats": {
-        "totalSignals": 0,
-        "wins": 0,
-        "losses": 0,
-        "winRatePct": 0
-      }
-    },
-    "TMGH": {
-      "symbol": "TMGH",
-      "updatedAt": "2026-11-18T12:47:05.351Z",
-      "sessionsAnalyzed": 1,
-      "avgSessionVolume": 0,
-      "dailyAtrPct": 2,
-      "morningShakeoutRatePct": 0,
-      "avgShakeoutDipPct": 0,
-      "preCloseSurgeRatePct": 0,
-      "topTimeWindows": [],
-      "orderFlowHistory": [
-        {
-          "date": "2026-11-18",
-          "fillRatePct": 98.05,
-          "spoofIndexPct": 8.33,
-          "matchedQty": 567972,
-          "withdrawnQty": 19038
+          "matchedQty": 193819,
+          "withdrawnQty": 6284
         }
       ],
       "aiScoreStats": {
@@ -82,7 +30,7 @@
     },
     "FWRY": {
       "symbol": "FWRY",
-      "updatedAt": "2026-11-18T12:47:05.351Z",
+      "updatedAt": "2026-11-19T12:49:29.286Z",
       "sessionsAnalyzed": 1,
       "avgSessionVolume": 0,
       "dailyAtrPct": 2,
@@ -92,11 +40,11 @@
       "topTimeWindows": [],
       "orderFlowHistory": [
         {
-          "date": "2026-11-18",
-          "fillRatePct": 98.7,
-          "spoofIndexPct": 0,
-          "matchedQty": 3518340,
-          "withdrawnQty": 53494
+          "date": "2026-11-19",
+          "fillRatePct": 95.52,
+          "spoofIndexPct": 2.54,
+          "matchedQty": 9258876,
+          "withdrawnQty": 223393
         }
       ],
       "aiScoreStats": {
@@ -108,7 +56,7 @@
     },
     "COMI": {
       "symbol": "COMI",
-      "updatedAt": "2026-11-18T12:47:05.351Z",
+      "updatedAt": "2026-11-19T12:49:29.286Z",
       "sessionsAnalyzed": 1,
       "avgSessionVolume": 0,
       "dailyAtrPct": 2,
@@ -118,11 +66,37 @@
       "topTimeWindows": [],
       "orderFlowHistory": [
         {
-          "date": "2026-11-18",
-          "fillRatePct": 99.3,
+          "date": "2026-11-19",
+          "fillRatePct": 98.29,
+          "spoofIndexPct": 1.88,
+          "matchedQty": 4301557,
+          "withdrawnQty": 85354
+        }
+      ],
+      "aiScoreStats": {
+        "totalSignals": 0,
+        "wins": 0,
+        "losses": 0,
+        "winRatePct": 0
+      }
+    },
+    "TMGH": {
+      "symbol": "TMGH",
+      "updatedAt": "2026-11-19T12:49:29.286Z",
+      "sessionsAnalyzed": 1,
+      "avgSessionVolume": 0,
+      "dailyAtrPct": 2,
+      "morningShakeoutRatePct": 0,
+      "avgShakeoutDipPct": 0,
+      "preCloseSurgeRatePct": 0,
+      "topTimeWindows": [],
+      "orderFlowHistory": [
+        {
+          "date": "2026-11-19",
+          "fillRatePct": 98.95,
           "spoofIndexPct": 0,
-          "matchedQty": 457461,
-          "withdrawnQty": 8349
+          "matchedQty": 2633153,
+          "withdrawnQty": 26241
         }
       ],
       "aiScoreStats": {
@@ -134,7 +108,7 @@
     },
     "EKHO": {
       "symbol": "EKHO",
-      "updatedAt": "2026-11-18T12:47:05.351Z",
+      "updatedAt": "2026-11-19T12:49:29.286Z",
       "sessionsAnalyzed": 1,
       "avgSessionVolume": 0,
       "dailyAtrPct": 2,
@@ -144,63 +118,11 @@
       "topTimeWindows": [],
       "orderFlowHistory": [
         {
-          "date": "2026-11-18",
-          "fillRatePct": 100,
+          "date": "2026-11-19",
+          "fillRatePct": 97.19,
           "spoofIndexPct": 0,
-          "matchedQty": 11806,
+          "matchedQty": 74310,
           "withdrawnQty": 0
-        }
-      ],
-      "aiScoreStats": {
-        "totalSignals": 0,
-        "wins": 0,
-        "losses": 0,
-        "winRatePct": 0
-      }
-    },
-    "CRST": {
-      "symbol": "CRST",
-      "updatedAt": "2026-11-18T12:47:05.351Z",
-      "sessionsAnalyzed": 1,
-      "avgSessionVolume": 0,
-      "dailyAtrPct": 2,
-      "morningShakeoutRatePct": 0,
-      "avgShakeoutDipPct": 0,
-      "preCloseSurgeRatePct": 0,
-      "topTimeWindows": [],
-      "orderFlowHistory": [
-        {
-          "date": "2026-11-18",
-          "fillRatePct": 100,
-          "spoofIndexPct": 0,
-          "matchedQty": 0,
-          "withdrawnQty": 0
-        }
-      ],
-      "aiScoreStats": {
-        "totalSignals": 0,
-        "wins": 0,
-        "losses": 0,
-        "winRatePct": 0
-      }
-    },
-    "ORAS": {
-      "symbol": "ORAS",
-      "updatedAt": "2026-11-18T12:47:05.351Z",
-      "sessionsAnalyzed": 1,
-      "avgSessionVolume": 0,
-      "dailyAtrPct": 2,
-      "morningShakeoutRatePct": 0,
-      "avgShakeoutDipPct": 0,
-      "preCloseSurgeRatePct": 0,
-      "topTimeWindows": [],
-      "orderFlowHistory": [
-        {
-          "date": "2026-11-18",
-          "fillRatePct": 97.58,
-          "spoofIndexPct": 0,
-          "matchedQty": 321711,
-          "withdrawnQty": 10330
         }
       ],
       "aiScoreStats": {
@@ -212,7 +134,7 @@
     },
     "AMES": {
       "symbol": "AMES",
-      "updatedAt": "2026-11-18T12:47:05.351Z",
+      "updatedAt": "2026-11-19T12:49:29.286Z",
       "sessionsAnalyzed": 1,
       "avgSessionVolume": 0,
       "dailyAtrPct": 2,
@@ -222,89 +144,11 @@
       "topTimeWindows": [],
       "orderFlowHistory": [
         {
-          "date": "2026-11-18",
-          "fillRatePct": 99.11,
-          "spoofIndexPct": 1.72,
-          "matchedQty": 7307846,
-          "withdrawnQty": 81054
-        }
-      ],
-      "aiScoreStats": {
-        "totalSignals": 0,
-        "wins": 0,
-        "losses": 0,
-        "winRatePct": 0
-      }
-    },
-    "INFI": {
-      "symbol": "INFI",
-      "updatedAt": "2026-11-18T12:47:05.351Z",
-      "sessionsAnalyzed": 1,
-      "avgSessionVolume": 0,
-      "dailyAtrPct": 2,
-      "morningShakeoutRatePct": 0,
-      "avgShakeoutDipPct": 0,
-      "preCloseSurgeRatePct": 0,
-      "topTimeWindows": [],
-      "orderFlowHistory": [
-        {
-          "date": "2026-11-18",
-          "fillRatePct": 98.7,
+          "date": "2026-11-19",
+          "fillRatePct": 98.92,
           "spoofIndexPct": 0,
-          "matchedQty": 1192726,
-          "withdrawnQty": 20839
-        }
-      ],
-      "aiScoreStats": {
-        "totalSignals": 0,
-        "wins": 0,
-        "losses": 0,
-        "winRatePct": 0
-      }
-    },
-    "KORA": {
-      "symbol": "KORA",
-      "updatedAt": "2026-11-18T12:47:05.351Z",
-      "sessionsAnalyzed": 1,
-      "avgSessionVolume": 0,
-      "dailyAtrPct": 2,
-      "morningShakeoutRatePct": 0,
-      "avgShakeoutDipPct": 0,
-      "preCloseSurgeRatePct": 0,
-      "topTimeWindows": [],
-      "orderFlowHistory": [
-        {
-          "date": "2026-11-18",
-          "fillRatePct": 97.77,
-          "spoofIndexPct": 0.47,
-          "matchedQty": 71506622,
-          "withdrawnQty": 2325086
-        }
-      ],
-      "aiScoreStats": {
-        "totalSignals": 0,
-        "wins": 0,
-        "losses": 0,
-        "winRatePct": 0
-      }
-    },
-    "GTWL": {
-      "symbol": "GTWL",
-      "updatedAt": "2026-11-18T12:47:05.351Z",
-      "sessionsAnalyzed": 1,
-      "avgSessionVolume": 0,
-      "dailyAtrPct": 2,
-      "morningShakeoutRatePct": 0,
-      "avgShakeoutDipPct": 0,
-      "preCloseSurgeRatePct": 0,
-      "topTimeWindows": [],
-      "orderFlowHistory": [
-        {
-          "date": "2026-11-18",
-          "fillRatePct": 98.05,
-          "spoofIndexPct": 0,
-          "matchedQty": 877633,
-          "withdrawnQty": 26008
+          "matchedQty": 6937311,
+          "withdrawnQty": 93321
         }
       ],
       "aiScoreStats": {
@@ -316,7 +160,7 @@
     },
     "BIOC": {
       "symbol": "BIOC",
-      "updatedAt": "2026-11-18T12:47:05.351Z",
+      "updatedAt": "2026-11-19T12:49:29.286Z",
       "sessionsAnalyzed": 1,
       "avgSessionVolume": 0,
       "dailyAtrPct": 2,
@@ -326,11 +170,11 @@
       "topTimeWindows": [],
       "orderFlowHistory": [
         {
-          "date": "2026-11-18",
-          "fillRatePct": 97.41,
-          "spoofIndexPct": 0,
-          "matchedQty": 241785,
-          "withdrawnQty": 10120
+          "date": "2026-11-19",
+          "fillRatePct": 96.65,
+          "spoofIndexPct": 14.29,
+          "matchedQty": 279231,
+          "withdrawnQty": 7065
         }
       ],
       "aiScoreStats": {
@@ -340,9 +184,9 @@
         "winRatePct": 0
       }
     },
-    "NIPH": {
-      "symbol": "NIPH",
-      "updatedAt": "2026-11-18T12:47:05.351Z",
+    "GTWL": {
+      "symbol": "GTWL",
+      "updatedAt": "2026-11-19T12:49:29.286Z",
       "sessionsAnalyzed": 1,
       "avgSessionVolume": 0,
       "dailyAtrPct": 2,
@@ -352,89 +196,11 @@
       "topTimeWindows": [],
       "orderFlowHistory": [
         {
-          "date": "2026-11-18",
-          "fillRatePct": 98.69,
-          "spoofIndexPct": 0,
-          "matchedQty": 325403,
-          "withdrawnQty": 7011
-        }
-      ],
-      "aiScoreStats": {
-        "totalSignals": 0,
-        "wins": 0,
-        "losses": 0,
-        "winRatePct": 0
-      }
-    },
-    "ETEL": {
-      "symbol": "ETEL",
-      "updatedAt": "2026-11-18T12:47:05.351Z",
-      "sessionsAnalyzed": 1,
-      "avgSessionVolume": 0,
-      "dailyAtrPct": 2,
-      "morningShakeoutRatePct": 0,
-      "avgShakeoutDipPct": 0,
-      "preCloseSurgeRatePct": 0,
-      "topTimeWindows": [],
-      "orderFlowHistory": [
-        {
-          "date": "2026-11-18",
-          "fillRatePct": 98.08,
-          "spoofIndexPct": 6.67,
-          "matchedQty": 753174,
-          "withdrawnQty": 19153
-        }
-      ],
-      "aiScoreStats": {
-        "totalSignals": 0,
-        "wins": 0,
-        "losses": 0,
-        "winRatePct": 0
-      }
-    },
-    "MPCO": {
-      "symbol": "MPCO",
-      "updatedAt": "2026-11-18T12:47:05.351Z",
-      "sessionsAnalyzed": 1,
-      "avgSessionVolume": 0,
-      "dailyAtrPct": 2,
-      "morningShakeoutRatePct": 0,
-      "avgShakeoutDipPct": 0,
-      "preCloseSurgeRatePct": 0,
-      "topTimeWindows": [],
-      "orderFlowHistory": [
-        {
-          "date": "2026-11-18",
-          "fillRatePct": 98.57,
-          "spoofIndexPct": 0.44,
-          "matchedQty": 49783447,
-          "withdrawnQty": 952818
-        }
-      ],
-      "aiScoreStats": {
-        "totalSignals": 0,
-        "wins": 0,
-        "losses": 0,
-        "winRatePct": 0
-      }
-    },
-    "MFPC": {
-      "symbol": "MFPC",
-      "updatedAt": "2026-11-18T12:47:05.351Z",
-      "sessionsAnalyzed": 1,
-      "avgSessionVolume": 0,
-      "dailyAtrPct": 2,
-      "morningShakeoutRatePct": 0,
-      "avgShakeoutDipPct": 0,
-      "preCloseSurgeRatePct": 0,
-      "topTimeWindows": [],
-      "orderFlowHistory": [
-        {
-          "date": "2026-11-18",
-          "fillRatePct": 99.81,
-          "spoofIndexPct": 0,
-          "matchedQty": 1731622,
-          "withdrawnQty": 3408
+          "date": "2026-11-19",
+          "fillRatePct": 95.67,
+          "spoofIndexPct": 18.18,
+          "matchedQty": 665718,
+          "withdrawnQty": 45695
         }
       ],
       "aiScoreStats": {
@@ -446,7 +212,7 @@
     },
     "CCAP": {
       "symbol": "CCAP",
-      "updatedAt": "2026-11-18T12:47:05.351Z",
+      "updatedAt": "2026-11-19T12:49:29.286Z",
       "sessionsAnalyzed": 1,
       "avgSessionVolume": 0,
       "dailyAtrPct": 2,
@@ -456,11 +222,11 @@
       "topTimeWindows": [],
       "orderFlowHistory": [
         {
-          "date": "2026-11-18",
-          "fillRatePct": 99.59,
-          "spoofIndexPct": 1.4,
-          "matchedQty": 14923404,
-          "withdrawnQty": 99951
+          "date": "2026-11-19",
+          "fillRatePct": 99.67,
+          "spoofIndexPct": 0.35,
+          "matchedQty": 12982701,
+          "withdrawnQty": 66701
         }
       ],
       "aiScoreStats": {
@@ -472,7 +238,7 @@
     },
     "ACAMD": {
       "symbol": "ACAMD",
-      "updatedAt": "2026-11-18T12:47:05.351Z",
+      "updatedAt": "2026-11-19T12:49:29.286Z",
       "sessionsAnalyzed": 1,
       "avgSessionVolume": 0,
       "dailyAtrPct": 2,
@@ -482,11 +248,11 @@
       "topTimeWindows": [],
       "orderFlowHistory": [
         {
-          "date": "2026-11-18",
-          "fillRatePct": 98.93,
-          "spoofIndexPct": 0.34,
-          "matchedQty": 31642446,
-          "withdrawnQty": 444195
+          "date": "2026-11-19",
+          "fillRatePct": 99.65,
+          "spoofIndexPct": 0.78,
+          "matchedQty": 36840398,
+          "withdrawnQty": 164150
         }
       ],
       "aiScoreStats": {
@@ -496,9 +262,9 @@
         "winRatePct": 0
       }
     },
-    "POUL": {
-      "symbol": "POUL",
-      "updatedAt": "2026-11-18T12:47:05.351Z",
+    "AJWA": {
+      "symbol": "AJWA",
+      "updatedAt": "2026-11-19T12:49:29.286Z",
       "sessionsAnalyzed": 1,
       "avgSessionVolume": 0,
       "dailyAtrPct": 2,
@@ -508,11 +274,115 @@
       "topTimeWindows": [],
       "orderFlowHistory": [
         {
-          "date": "2026-11-18",
-          "fillRatePct": 99.05,
-          "spoofIndexPct": 0.72,
-          "matchedQty": 6907379,
-          "withdrawnQty": 90772
+          "date": "2026-11-19",
+          "fillRatePct": 99.2,
+          "spoofIndexPct": 0,
+          "matchedQty": 448252,
+          "withdrawnQty": 3956
+        }
+      ],
+      "aiScoreStats": {
+        "totalSignals": 0,
+        "wins": 0,
+        "losses": 0,
+        "winRatePct": 0
+      }
+    },
+    "ETEL": {
+      "symbol": "ETEL",
+      "updatedAt": "2026-11-19T12:49:29.286Z",
+      "sessionsAnalyzed": 1,
+      "avgSessionVolume": 0,
+      "dailyAtrPct": 2,
+      "morningShakeoutRatePct": 0,
+      "avgShakeoutDipPct": 0,
+      "preCloseSurgeRatePct": 0,
+      "topTimeWindows": [],
+      "orderFlowHistory": [
+        {
+          "date": "2026-11-19",
+          "fillRatePct": 98.56,
+          "spoofIndexPct": 0,
+          "matchedQty": 515129,
+          "withdrawnQty": 10651
+        }
+      ],
+      "aiScoreStats": {
+        "totalSignals": 0,
+        "wins": 0,
+        "losses": 0,
+        "winRatePct": 0
+      }
+    },
+    "NIPH": {
+      "symbol": "NIPH",
+      "updatedAt": "2026-11-19T12:49:29.286Z",
+      "sessionsAnalyzed": 1,
+      "avgSessionVolume": 0,
+      "dailyAtrPct": 2,
+      "morningShakeoutRatePct": 0,
+      "avgShakeoutDipPct": 0,
+      "preCloseSurgeRatePct": 0,
+      "topTimeWindows": [],
+      "orderFlowHistory": [
+        {
+          "date": "2026-11-19",
+          "fillRatePct": 98.77,
+          "spoofIndexPct": 0,
+          "matchedQty": 190782,
+          "withdrawnQty": 3487
+        }
+      ],
+      "aiScoreStats": {
+        "totalSignals": 0,
+        "wins": 0,
+        "losses": 0,
+        "winRatePct": 0
+      }
+    },
+    "INFI": {
+      "symbol": "INFI",
+      "updatedAt": "2026-11-19T12:49:29.286Z",
+      "sessionsAnalyzed": 1,
+      "avgSessionVolume": 0,
+      "dailyAtrPct": 2,
+      "morningShakeoutRatePct": 0,
+      "avgShakeoutDipPct": 0,
+      "preCloseSurgeRatePct": 0,
+      "topTimeWindows": [],
+      "orderFlowHistory": [
+        {
+          "date": "2026-11-19",
+          "fillRatePct": 98.43,
+          "spoofIndexPct": 0,
+          "matchedQty": 585903,
+          "withdrawnQty": 13314
+        }
+      ],
+      "aiScoreStats": {
+        "totalSignals": 0,
+        "wins": 0,
+        "losses": 0,
+        "winRatePct": 0
+      }
+    },
+    "ORAS": {
+      "symbol": "ORAS",
+      "updatedAt": "2026-11-19T12:49:29.286Z",
+      "sessionsAnalyzed": 1,
+      "avgSessionVolume": 0,
+      "dailyAtrPct": 2,
+      "morningShakeoutRatePct": 0,
+      "avgShakeoutDipPct": 0,
+      "preCloseSurgeRatePct": 0,
+      "topTimeWindows": [],
+      "orderFlowHistory": [
+        {
+          "date": "2026-11-19",
+          "fillRatePct": 98.58,
+          "spoofIndexPct": 0,
+          "matchedQty": 82414,
+          "withdrawnQty": 1573
         }
       ],
       "aiScoreStats": {
@@ -524,7 +394,7 @@
     },
     "MBSC": {
       "symbol": "MBSC",
-      "updatedAt": "2026-11-18T12:47:05.351Z",
+      "updatedAt": "2026-11-19T12:49:29.286Z",
       "sessionsAnalyzed": 1,
       "avgSessionVolume": 0,
       "dailyAtrPct": 2,
@@ -534,11 +404,11 @@
       "topTimeWindows": [],
       "orderFlowHistory": [
         {
-          "date": "2026-11-18",
-          "fillRatePct": 95.8,
+          "date": "2026-11-19",
+          "fillRatePct": 98.04,
           "spoofIndexPct": 0,
-          "matchedQty": 157062,
-          "withdrawnQty": 10754
+          "matchedQty": 130642,
+          "withdrawnQty": 4097
         }
       ],
       "aiScoreStats": {
@@ -548,9 +418,9 @@
         "winRatePct": 0
       }
     },
-    "PHDC": {
-      "symbol": "PHDC",
-      "updatedAt": "2026-11-18T12:47:05.351Z",
+    "INEG": {
+      "symbol": "INEG",
+      "updatedAt": "2026-11-19T12:49:29.286Z",
       "sessionsAnalyzed": 1,
       "avgSessionVolume": 0,
       "dailyAtrPct": 2,
@@ -560,11 +430,11 @@
       "topTimeWindows": [],
       "orderFlowHistory": [
         {
-          "date": "2026-11-18",
-          "fillRatePct": 98.9,
-          "spoofIndexPct": 1.16,
-          "matchedQty": 4677867,
-          "withdrawnQty": 36510
+          "date": "2026-11-19",
+          "fillRatePct": 99.31,
+          "spoofIndexPct": 0.55,
+          "matchedQty": 75358606,
+          "withdrawnQty": 847687
         }
       ],
       "aiScoreStats": {
@@ -574,9 +444,9 @@
         "winRatePct": 0
       }
     },
-    "AMOC": {
-      "symbol": "AMOC",
-      "updatedAt": "2026-11-18T12:47:05.351Z",
+    "BTFH": {
+      "symbol": "BTFH",
+      "updatedAt": "2026-11-19T12:49:29.286Z",
       "sessionsAnalyzed": 1,
       "avgSessionVolume": 0,
       "dailyAtrPct": 2,
@@ -586,63 +456,167 @@
       "topTimeWindows": [],
       "orderFlowHistory": [
         {
-          "date": "2026-11-18",
-          "fillRatePct": 98.98,
-          "spoofIndexPct": 2.59,
-          "matchedQty": 3707242,
-          "withdrawnQty": 54964
-        }
-      ],
-      "aiScoreStats": {
-        "totalSignals": 0,
-        "wins": 0,
-        "losses": 0,
-        "winRatePct": 0
-      }
-    },
-    "LUTS": {
-      "symbol": "LUTS",
-      "updatedAt": "2026-11-18T12:47:05.351Z",
-      "sessionsAnalyzed": 1,
-      "avgSessionVolume": 0,
-      "dailyAtrPct": 2,
-      "morningShakeoutRatePct": 0,
-      "avgShakeoutDipPct": 0,
-      "preCloseSurgeRatePct": 0,
-      "topTimeWindows": [],
-      "orderFlowHistory": [
-        {
-          "date": "2026-11-18",
-          "fillRatePct": 94.78,
-          "spoofIndexPct": 1.03,
-          "matchedQty": 70660158,
-          "withdrawnQty": 5991540
-        }
-      ],
-      "aiScoreStats": {
-        "totalSignals": 0,
-        "wins": 0,
-        "losses": 0,
-        "winRatePct": 0
-      }
-    },
-    "CPME": {
-      "symbol": "CPME",
-      "updatedAt": "2026-11-18T12:47:05.351Z",
-      "sessionsAnalyzed": 1,
-      "avgSessionVolume": 0,
-      "dailyAtrPct": 2,
-      "morningShakeoutRatePct": 0,
-      "avgShakeoutDipPct": 0,
-      "preCloseSurgeRatePct": 0,
-      "topTimeWindows": [],
-      "orderFlowHistory": [
-        {
-          "date": "2026-11-18",
-          "fillRatePct": 86.14,
+          "date": "2026-11-19",
+          "fillRatePct": 99.06,
           "spoofIndexPct": 0,
-          "matchedQty": 600,
-          "withdrawnQty": 20541
+          "matchedQty": 19137018,
+          "withdrawnQty": 321879
+        }
+      ],
+      "aiScoreStats": {
+        "totalSignals": 0,
+        "wins": 0,
+        "losses": 0,
+        "winRatePct": 0
+      }
+    },
+    "BQDC": {
+      "symbol": "BQDC",
+      "updatedAt": "2026-11-19T12:49:29.286Z",
+      "sessionsAnalyzed": 1,
+      "avgSessionVolume": 0,
+      "dailyAtrPct": 2,
+      "morningShakeoutRatePct": 0,
+      "avgShakeoutDipPct": 0,
+      "preCloseSurgeRatePct": 0,
+      "topTimeWindows": [],
+      "orderFlowHistory": [
+        {
+          "date": "2026-11-19",
+          "fillRatePct": 99.85,
+          "spoofIndexPct": 0.5,
+          "matchedQty": 7664941,
+          "withdrawnQty": 17243
+        }
+      ],
+      "aiScoreStats": {
+        "totalSignals": 0,
+        "wins": 0,
+        "losses": 0,
+        "winRatePct": 0
+      }
+    },
+    "KORA": {
+      "symbol": "KORA",
+      "updatedAt": "2026-11-19T12:49:29.286Z",
+      "sessionsAnalyzed": 1,
+      "avgSessionVolume": 0,
+      "dailyAtrPct": 2,
+      "morningShakeoutRatePct": 0,
+      "avgShakeoutDipPct": 0,
+      "preCloseSurgeRatePct": 0,
+      "topTimeWindows": [],
+      "orderFlowHistory": [
+        {
+          "date": "2026-11-19",
+          "fillRatePct": 95.68,
+          "spoofIndexPct": 0.27,
+          "matchedQty": 24822322,
+          "withdrawnQty": 2042126
+        }
+      ],
+      "aiScoreStats": {
+        "totalSignals": 0,
+        "wins": 0,
+        "losses": 0,
+        "winRatePct": 0
+      }
+    },
+    "AMII": {
+      "symbol": "AMII",
+      "updatedAt": "2026-11-19T12:49:29.286Z",
+      "sessionsAnalyzed": 1,
+      "avgSessionVolume": 0,
+      "dailyAtrPct": 2,
+      "morningShakeoutRatePct": 0,
+      "avgShakeoutDipPct": 0,
+      "preCloseSurgeRatePct": 0,
+      "topTimeWindows": [],
+      "orderFlowHistory": [
+        {
+          "date": "2026-11-19",
+          "fillRatePct": 98.21,
+          "spoofIndexPct": 0.63,
+          "matchedQty": 3653281,
+          "withdrawnQty": 111607
+        }
+      ],
+      "aiScoreStats": {
+        "totalSignals": 0,
+        "wins": 0,
+        "losses": 0,
+        "winRatePct": 0
+      }
+    },
+    "POUL": {
+      "symbol": "POUL",
+      "updatedAt": "2026-11-19T12:49:29.286Z",
+      "sessionsAnalyzed": 1,
+      "avgSessionVolume": 0,
+      "dailyAtrPct": 2,
+      "morningShakeoutRatePct": 0,
+      "avgShakeoutDipPct": 0,
+      "preCloseSurgeRatePct": 0,
+      "topTimeWindows": [],
+      "orderFlowHistory": [
+        {
+          "date": "2026-11-19",
+          "fillRatePct": 99.16,
+          "spoofIndexPct": 1.05,
+          "matchedQty": 5070973,
+          "withdrawnQty": 61883
+        }
+      ],
+      "aiScoreStats": {
+        "totalSignals": 0,
+        "wins": 0,
+        "losses": 0,
+        "winRatePct": 0
+      }
+    },
+    "SAUD": {
+      "symbol": "SAUD",
+      "updatedAt": "2026-11-19T12:49:29.286Z",
+      "sessionsAnalyzed": 1,
+      "avgSessionVolume": 0,
+      "dailyAtrPct": 2,
+      "morningShakeoutRatePct": 0,
+      "avgShakeoutDipPct": 0,
+      "preCloseSurgeRatePct": 0,
+      "topTimeWindows": [],
+      "orderFlowHistory": [
+        {
+          "date": "2026-11-19",
+          "fillRatePct": 99.57,
+          "spoofIndexPct": 0,
+          "matchedQty": 298186,
+          "withdrawnQty": 3118
+        }
+      ],
+      "aiScoreStats": {
+        "totalSignals": 0,
+        "wins": 0,
+        "losses": 0,
+        "winRatePct": 0
+      }
+    },
+    "MPCO": {
+      "symbol": "MPCO",
+      "updatedAt": "2026-11-19T12:49:29.286Z",
+      "sessionsAnalyzed": 1,
+      "avgSessionVolume": 0,
+      "dailyAtrPct": 2,
+      "morningShakeoutRatePct": 0,
+      "avgShakeoutDipPct": 0,
+      "preCloseSurgeRatePct": 0,
+      "topTimeWindows": [],
+      "orderFlowHistory": [
+        {
+          "date": "2026-11-19",
+          "fillRatePct": 98.76,
+          "spoofIndexPct": 1.31,
+          "matchedQty": 17925723,
+          "withdrawnQty": 312466
         }
       ],
       "aiScoreStats": {
