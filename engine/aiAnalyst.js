@@ -4,6 +4,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { getCairoNow } = require('./infra');
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const TRACK_RECORD_FILE = path.join(DATA_DIR, 'track_record.json');
@@ -384,13 +385,30 @@ const TrackRecordStore = {
     this.ensureLoaded();
     if (!quant || !quant.tradeSetup || quant.score < 75 || (quant.signalAction && quant.signalAction !== 'BUY')) return null;
 
+    // 1. فلتر الجلسة الصارم: منع إطلاق أو تسجيل أي توصيات جديدة خارج أوقات التداول الرسمية في مصر (10:00 ص إلى 02:30 م الأحد-الخميس)
+    const cairo = getCairoNow();
+    const isTestCall = String(sessionDate || '').includes('TEST') || String(quant.symbol || '').includes('TEST') || process.env.NODE_ENV === 'test';
+    const isTradingSession = (cairo.day >= 0 && cairo.day <= 4 && cairo.minutesOfDay >= 600 && cairo.minutesOfDay <= 870);
+    if (!isTradingSession && !isTestCall) {
+      return null;
+    }
+
     const cleanSym = String(quant.symbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
-    // If there is ALREADY an active signal ('Active' or 'TP1') for this symbol, DO NOT overwrite or duplicate it!
+    const dateKey = sessionDate || cairo.dateStr;
+
+    // 2. منع التكرار: إذا كانت هناك توصية نشطة أو أُصدرت بالفعل لنفس السهم في نفس الجلسة
     const existingActive = this.getActiveSignalForSymbol(cleanSym);
     if (existingActive) {
       existingActive.lastConfirmedAt = Date.now();
       existingActive._isNew = false;
       return existingActive;
+    }
+
+    const existingToday = this.signals.find(s => s.symbol === cleanSym && s.sessionDate === dateKey);
+    if (existingToday) {
+      existingToday.lastConfirmedAt = Date.now();
+      existingToday._isNew = false;
+      return existingToday;
     }
 
     // Also prevent re-issuing identical entry within 30 minutes if recently closed
@@ -403,7 +421,6 @@ const TrackRecordStore = {
     }
 
     const ts = quant.tradeSetup;
-    const dateKey = sessionDate || new Date().toISOString().slice(0, 10);
     const deterministicId = `SIG_${cleanSym}_${dateKey.replace(/-/g, '')}_${Number(ts.entry).toFixed(2).replace('.', '')}`;
 
     const sig = {

@@ -344,10 +344,11 @@ const YounitEngine = {
         if (res.status === 401) {
           this.accessToken = null;
           this.authenticate(true).catch(() => {});
+          this.triggerProactiveAlert('AUTH_ERROR', `تنبيه صلاحية توكن Younit API (${res.status}) أثناء سحب قائمة الأسهم.`);
         } else if (!this.isTokenValid()) {
           this.accessToken = null;
+          this.triggerProactiveAlert('AUTH_ERROR', `تنبيه صلاحية توكن Younit API (${res.status}) أثناء سحب قائمة الأسهم.`);
         }
-        this.triggerProactiveAlert('AUTH_ERROR', `تنبيه صلاحية توكن Younit API (${res.status}) أثناء سحب قائمة الأسهم.`);
         return this.symbolToMeta;
       }
       if (!res.ok) return this.symbolToMeta;
@@ -974,7 +975,7 @@ const YounitEngine = {
   getAlertState() {
     const now = Date.now();
     const remainingMs = this.expiresAtMs > 0 ? (this.expiresAtMs - now) : null;
-    const isExpiringSoon = remainingMs !== null && remainingMs > 0 && remainingMs <= 20 * 60 * 1000;
+    const isExpiringSoon = remainingMs !== null && remainingMs > 0 && remainingMs <= 15 * 60 * 1000;
     const isExpired = remainingMs !== null && remainingMs <= 0 && this.hasCredentials();
     const lsErrStr = this.lsLastError ? String(this.lsLastError.message || this.lsLastError) : '';
     const hasAuthErr = Boolean(this.lastAuthError || (lsErrStr && lsErrStr.toLowerCase().includes('auth')));
@@ -996,8 +997,23 @@ const YounitEngine = {
   },
 
   async triggerProactiveAlert(kind, msg) {
-    const hourKey = new Date().toISOString().slice(0, 13);
-    const idempKey = `younit_${kind}_${this.expiresAtMs || hourKey}`;
+    // 1. فلتر توقيت جلسة التداول: منع إرسال أي تنبيهات ليلية أو في العطلات الرسمية (الجمعة والسبت) نهائياً
+    const cairo = getCairoNow();
+    const isTradingDay = cairo.day >= 0 && cairo.day <= 4;
+    const isTradingHours = isTradingDay && cairo.minutesOfDay >= 570 && cairo.minutesOfDay <= 900; // 09:30 ص إلى 03:00 م
+    if (!isTradingHours) {
+      return; // منع الإزعاج التام خارج أوقات الجلسة الفعلية
+    }
+
+    // 2. إذا كانت مفاتيح التجديد التلقائي (Trading ID & API Key) متوفرة، نمنع إرسال تحذيرات انتهاء الصلاحية الروتينية (WARNING)
+    // لأن المحرك يجدد التوكن ذاتياً في الخلفية بدون أي انقطاع. نرسل فقط إذا حدث فشل حقيقي (ERROR أو EXPIRED)
+    if (kind === 'WARNING' && this.credentials.tradingId && this.credentials.apiKey) {
+      return;
+    }
+
+    const todayStr = cairo.dateStr;
+    const timeSlot = Math.floor(Date.now() / (30 * 60 * 1000)); // منع التكرار لمدة 30 دقيقة لنفس النوع
+    const idempKey = `younit_${kind}_${todayStr}_${timeSlot}`;
     if (NotificationLedger.hasSent(idempKey)) return;
     NotificationLedger.markSent(idempKey);
 

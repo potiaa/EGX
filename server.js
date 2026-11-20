@@ -12,7 +12,8 @@ const { runGate1Evaluation } = require('./engine/gate1');
 
 // ربط إشعارات دورة حياة التوصية (TP1 / TP2 / SL / Closed) تلقائياً مع تيليجرام بنظام منع التكرار Idempotency
 TrackRecordStore.onLifecycleChange = (sig, eventType, price) => {
-  if (TelegramBot.isConfigured()) {
+  const { isTradingSession } = require('./engine/younit');
+  if (TelegramBot.isConfigured() && (isTradingSession() || process.env.NODE_ENV === 'test')) {
     TelegramBot.sendLifecycleAlert(sig, eventType, price).catch(() => {});
   }
   if (GitHubSync.isConfigured()) {
@@ -2933,8 +2934,9 @@ const server = http.createServer(async (req, res) => {
 
     try {
       let candles = await fetchTradingViewCandles(symbol, interval, count);
-      if ((!candles || !candles.length) && (interval === 'D' || interval === '1d')) {
-        candles = await YounitEngine.fetchHistoricalCandles(symbol).catch(() => []);
+      if (!candles || !candles.length) {
+        // إعادة محاولة سريعة في حال حدوث انقطاع مؤقت في الاتصال بـ TradingView
+        candles = await fetchTradingViewCandles(symbol, interval, count).catch(() => []);
       }
       // دمج بيانات وصفقات حالا اللحظية الحية لكسر تأخير الـ 15 دقيقة
       candles = await enrichCandlesWithHalanRealtime(symbol, interval, candles);
@@ -4141,7 +4143,8 @@ function normalizeDigits(str) {
         generateAutoSignalSummary(analysis, dna, egx30Q)
           .then(sum => {
             if (sum) global._aiSummaryCache.set(symbol, { summary: sum, at: Date.now() });
-            if (newlyIssued && pinnedActiveSignal && TelegramBot.isConfigured()) {
+            const { isTradingSession } = require('./engine/younit');
+            if (newlyIssued && pinnedActiveSignal && TelegramBot.isConfigured() && (isTradingSession() || process.env.NODE_ENV === 'test')) {
               TelegramBot.sendSignalAlert(analysis, sum ? sum.text : '', pinnedActiveSignal).catch(() => {});
             }
           })

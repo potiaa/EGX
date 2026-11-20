@@ -514,6 +514,7 @@ function runQuantAnalysis({
 
   if (tape.cvdDivergence === 'bullish') { score += 11; reasons.push('انحراف إيجابي CVD (امتصاص شرائي)'); }
   else if (tape.cvdDivergence === 'bearish') { score -= 11; reasons.push('انحراف سلبي CVD (تصريف خفي)'); }
+  else if (tape.cvd < -15000) { score -= 10; reasons.push('ضغط تصريف تراكمي CVD'); }
 
   if (tape.sweeps.some(s => s.side === 'BUY')) { score += 8; reasons.push('رصد كسح عروض متعدد المستويات'); }
   if (tape.splitClusters.some(s => s.side === 'BUY')) { score += 6; reasons.push('رصد أوامر حيتان مقسمة شرائياً'); }
@@ -559,11 +560,12 @@ function runQuantAnalysis({
   let tradeSetup = null;
   if (curPrice > 0 && signalAction === 'BUY') {
     const entry = Number((book.bestAsk > 0 ? Math.min(curPrice, book.bestAsk) : curPrice).toFixed(2));
-    const supportLevel = book.maxBidWall.price > 0 && book.maxBidWall.price < entry
-      ? book.maxBidWall.price
-      : Number((entry - atr * 1.1).toFixed(2));
-    const sl = Number(Math.max(entry * 0.96, Math.min(entry * 0.992, supportLevel * 0.997)).toFixed(2));
-    const risk = Math.max(entry * 0.008, entry - sl);
+    const structuralSupport = (book.maxBidWall.price > 0 && book.maxBidWall.price < entry * 0.99)
+      ? Number((book.maxBidWall.price * 0.995).toFixed(2))
+      : Number((entry - Math.max(atr * 1.25, entry * 0.025)).toFixed(2));
+    // ضمان مسافة وقف آمنة خارج السبريد الطبيعي وعمولة البورصة (بين 2.2% إلى 5.0% كحد أقصى للمخاطرة)
+    const sl = Number(Math.max(entry * 0.95, Math.min(entry * 0.978, structuralSupport)).toFixed(2));
+    const risk = Math.max(entry * 0.015, entry - sl);
 
     const rawTp1 = book.maxAskWall.price > entry * 1.008
       ? Number((book.maxAskWall.price * 0.997).toFixed(2))
