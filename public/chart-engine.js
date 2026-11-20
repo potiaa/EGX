@@ -176,10 +176,17 @@ const CustomChartEngine = {
         mouseWheel: true,
         pressedMouseMove: true,
         horzTouchDrag: true,
-        vertTouchDrag: false,
+        vertTouchDrag: true,
       },
       handleScale: {
-        axisPressedMouseMove: true,
+        axisPressedMouseMove: {
+          time: true,
+          price: true,
+        },
+        axisDoubleClickReset: {
+          time: true,
+          price: true,
+        },
         mouseWheel: true,
         pinch: true,
       },
@@ -245,10 +252,17 @@ const CustomChartEngine = {
         mouseWheel: true,
         pressedMouseMove: true,
         horzTouchDrag: true,
-        vertTouchDrag: false,
+        vertTouchDrag: true,
       },
       handleScale: {
-        axisPressedMouseMove: true,
+        axisPressedMouseMove: {
+          time: true,
+          price: true,
+        },
+        axisDoubleClickReset: {
+          time: true,
+          price: true,
+        },
         mouseWheel: true,
         pinch: true,
       },
@@ -364,6 +378,7 @@ const CustomChartEngine = {
 
           // 1. إذا كان اللمس على مقياس السعر يميناً: مخصص 100% لسحب وتغيير مقياس الشارت بحرية تامة دون فتح أي تنبيه
           if (touchX >= chartW - 75) {
+            this.hidePriceScalePlus();
             return;
           }
 
@@ -421,6 +436,12 @@ const CustomChartEngine = {
       }, { passive: true });
 
       mainEl.addEventListener('mousedown', (e) => {
+        const rect = mainEl.getBoundingClientRect();
+        const mouseX = e.clientX - rect.left;
+        const chartW = mainEl.clientWidth;
+        if (mouseX >= chartW - 75) {
+          this.hidePriceScalePlus();
+        }
         if (!this.activeTool && !this.isDrawingAiming) {
           isPanningChart = true;
         }
@@ -436,7 +457,11 @@ const CustomChartEngine = {
         const mouseY = e.clientY - rect.top;
         const chartW = mainEl.clientWidth;
         if (mouseX >= chartW - 75 && mouseY >= 10 && mouseY <= mainEl.clientHeight - 20) {
-          this.updatePriceScalePlus(mouseY);
+          if (!isPanningChart && e.buttons === 0 && window.innerWidth > 768) {
+            this.updatePriceScalePlus(mouseY);
+          } else {
+            this.hidePriceScalePlus();
+          }
         }
       });
 
