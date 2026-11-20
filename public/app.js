@@ -313,8 +313,23 @@ function startApplication() {
   refreshQuantAnalysis();
   setInterval(() => { if (!document.hidden) refreshQuantAnalysis(); }, 6000);
 
+  window.addEventListener('online', () => {
+    if (typeof CustomChartEngine !== 'undefined') {
+      CustomChartEngine.clearChartError();
+      loadCustomChartCandles(true);
+    }
+    refreshLivePriceAndTick();
+    refreshDepthBook();
+    refreshTradesTape();
+    fetchMarketData();
+  });
+
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) {
+      if (typeof CustomChartEngine !== 'undefined' && CustomChartEngine.isErrorState) {
+        CustomChartEngine.clearChartError();
+        loadCustomChartCandles(false);
+      }
       refreshLivePriceAndTick();
       refreshDepthBook();
       refreshTradesTape();
@@ -2310,6 +2325,12 @@ async function refreshLivePriceAndTick() {
     const res = await fetchWithTimeout(`/api/halan/live-feed?symbol=${encodeURIComponent(sym)}`, { signal: getSymbolSignal() }, 5000).then(r => r.json()).catch(() => null);
     if (!res || !res.success) return;
 
+    // استعادة تلقائية للشارت إذا كان في حالة خطأ انقطاع مؤقت
+    if (typeof CustomChartEngine !== 'undefined' && CustomChartEngine.isErrorState) {
+      CustomChartEngine.clearChartError();
+      loadCustomChartCandles(false);
+    }
+
     // فحص أمني: منع الكتابة إذا كان المستخدم قد انتقل لسهم آخر أثناء وصول الاستجابة
     const activeClean = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
     if (sym !== activeClean || reqSeq !== symbolSwitchSeq) return;
@@ -2720,31 +2741,26 @@ let currentTradesLimit = 100;
 let lastTradesList = [];
 let lastRenderedTradesSig = '';
 
-function switchRightPanelTab(tabName) {
-  const btnTrades = document.getElementById('tabBtnTrades');
-  const btnAuction = document.getElementById('tabBtnAuction');
-  const paneTrades = document.getElementById('paneTrades');
-  const paneAuction = document.getElementById('paneAuction');
-  const limitBtns = document.getElementById('tapeLimitButtons');
-
-  if (tabName === 'trades') {
-    if (btnTrades) btnTrades.classList.add('active');
-    if (btnAuction) btnAuction.classList.remove('active');
-    if (paneTrades) paneTrades.classList.remove('hidden');
-    if (paneAuction) {
-      paneAuction.classList.add('hidden');
-      paneAuction.style.display = 'none';
-    }
-    if (limitBtns) limitBtns.style.display = 'inline-flex';
+function toggleAuctionDetailsDrawer(forceState) {
+  const drawer = document.getElementById('auctionDetailsDrawer');
+  const arrow = document.getElementById('auctionDrawerArrow');
+  if (!drawer) return;
+  const isHidden = drawer.classList.contains('hidden') || drawer.style.display === 'none';
+  const shouldOpen = (typeof forceState === 'boolean') ? forceState : isHidden;
+  if (shouldOpen) {
+    drawer.classList.remove('hidden');
+    drawer.style.display = 'block';
+    if (arrow) arrow.innerText = '▲';
   } else {
-    if (btnTrades) btnTrades.classList.remove('active');
-    if (btnAuction) btnAuction.classList.add('active');
-    if (paneTrades) paneTrades.classList.add('hidden');
-    if (paneAuction) {
-      paneAuction.classList.remove('hidden');
-      paneAuction.style.display = 'block';
-    }
-    if (limitBtns) limitBtns.style.display = 'none';
+    drawer.classList.add('hidden');
+    drawer.style.display = 'none';
+    if (arrow) arrow.innerText = '▼';
+  }
+}
+
+function switchRightPanelTab(tabName) {
+  if (tabName === 'auction') {
+    toggleAuctionDetailsDrawer(true);
   }
 }
 
@@ -2827,7 +2843,7 @@ function renderTradesTape(trades, streamSource = null, fallbackReason = null) {
 
   lastTradesList = trades;
   if (countBadge) {
-    countBadge.innerText = Number(lastTradesList.length).toLocaleString('ar-EG');
+    countBadge.innerText = Number(lastTradesList.length).toLocaleString('en-US');
   }
 
   const tbody = document.getElementById('tradesGridBody');
@@ -3642,7 +3658,9 @@ function updateLiveStreamUI(status, fallbackReason = null) {
     badge.classList.toggle('is-fallback', !isYounit);
     const txtEl = badge.querySelector('.lsb-text');
     if (txtEl) {
-      txtEl.textContent = isYounit ? 'Younit Live (0ms)' : 'Halan V39 (Fallback)';
+      txtEl.innerHTML = isYounit
+        ? '<span class="lsb-desktop">Younit Live (0ms)</span><span class="lsb-mobile">⚡ 0ms</span>'
+        : '<span class="lsb-desktop">Halan V39 (Fallback)</span><span class="lsb-mobile">🛡️ Halan</span>';
     }
     badge.title = isYounit
       ? 'متصل ببث هيرميس المباشر Younit Live (0ms)'

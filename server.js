@@ -2401,29 +2401,59 @@ async function enrichCandlesWithHalanRealtime(symbol, interval, candles) {
     if (isIndexSymbol(clean)) {
       const quote = await getLiveIndexQuote(clean);
       if (quote && quote.price > 0 && candles && candles.length) {
-        const lastCandle = candles[candles.length - 1];
+        const isDaily = (interval === 'D' || interval === '1d' || interval === 'W' || interval === '1wk');
         const now = new Date();
+        const nowSec = Math.floor(now.getTime() / 1000);
         const cairoDateStr = now.toLocaleDateString('sv-SE', { timeZone: 'Africa/Cairo' });
-        const lastDate = lastCandle.dateStr ? lastCandle.dateStr.slice(0, 10) : '';
+        const lastCandle = candles[candles.length - 1];
 
-        if (lastDate === cairoDateStr) {
-          lastCandle.close = Number(quote.price);
-          lastCandle.high = Math.max(Number(lastCandle.high || 0), Number(quote.price));
-          const pLow = (lastCandle.low != null && Number(lastCandle.low) > 0) ? Number(lastCandle.low) : Number(quote.price);
-          lastCandle.low = Math.min(pLow, Number(quote.price));
-          if (quote.volume > 0) lastCandle.volume = Number(quote.volume);
-        } else if (isEgxTradingSessionNow()) {
-          // إضافة شمعة جديدة فقط إذا كنا في يوم تداول فعلي (أحد إلى خميس) وبدأت الجلسة بعد 10:00 ص
-          const todayStartSec = Math.floor(new Date(cairoDateStr + 'T10:00:00+02:00').getTime() / 1000);
-          candles.push({
-            time: todayStartSec,
-            dateStr: cairoDateStr + ' 10:00:00',
-            open: Number(quote.price - (quote.changeAbs || 0)),
-            high: Math.max(Number(quote.price), Number(quote.price - (quote.changeAbs || 0))),
-            low: Math.min(Number(quote.price), Number(quote.price - (quote.changeAbs || 0))),
-            close: Number(quote.price),
-            volume: Number(quote.volume || 0)
-          });
+        if (isDaily) {
+          const lastDate = lastCandle.dateStr ? lastCandle.dateStr.slice(0, 10) : '';
+          if (lastDate === cairoDateStr) {
+            lastCandle.close = Number(quote.price);
+            lastCandle.high = Math.max(Number(lastCandle.high || 0), Number(quote.price));
+            const pLow = (lastCandle.low != null && Number(lastCandle.low) > 0) ? Number(lastCandle.low) : Number(quote.price);
+            lastCandle.low = Math.min(pLow, Number(quote.price));
+            if (quote.volume > 0) lastCandle.volume = Number(quote.volume);
+          } else if (isEgxTradingSessionNow()) {
+            const todayStartSec = Math.floor(new Date(cairoDateStr + 'T10:00:00+02:00').getTime() / 1000);
+            candles.push({
+              time: todayStartSec,
+              dateStr: cairoDateStr + ' 10:00:00',
+              open: Number(quote.price - (quote.changeAbs || 0)),
+              high: Math.max(Number(quote.price), Number(quote.price - (quote.changeAbs || 0))),
+              low: Math.min(Number(quote.price), Number(quote.price - (quote.changeAbs || 0))),
+              close: Number(quote.price),
+              volume: Number(quote.volume || 0)
+            });
+          }
+        } else {
+          // الفريمات اللحظية للمؤشرات (1m, 5m, 15m, 60m):
+          let stepSec = 900;
+          if (interval === '1' || interval === '1m') stepSec = 60;
+          else if (interval === '5' || interval === '5m') stepSec = 300;
+          else if (interval === '15' || interval === '15m') stepSec = 900;
+          else if (interval === '60' || interval === '1h') stepSec = 3600;
+
+          const currentBucketSec = Math.floor(nowSec / stepSec) * stepSec;
+          if (lastCandle.time === currentBucketSec) {
+            lastCandle.close = Number(quote.price);
+            lastCandle.high = Math.max(Number(lastCandle.high || 0), Number(quote.price));
+            const pLow = (lastCandle.low != null && Number(lastCandle.low) > 0) ? Number(lastCandle.low) : Number(quote.price);
+            lastCandle.low = Math.min(pLow, Number(quote.price));
+          } else if (currentBucketSec > lastCandle.time && isEgxTradingSessionNow()) {
+            candles.push({
+              time: currentBucketSec,
+              dateStr: TV_CAIRO_FORMATTER.format(now).replace('T', ' '),
+              open: lastCandle.close || Number(quote.price),
+              high: Math.max(lastCandle.close || Number(quote.price), Number(quote.price)),
+              low: Math.min(lastCandle.close || Number(quote.price), Number(quote.price)),
+              close: Number(quote.price),
+              volume: 0
+            });
+          } else if (lastCandle) {
+            lastCandle.close = Number(quote.price);
+          }
         }
       }
       return candles;

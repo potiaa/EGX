@@ -8736,42 +8736,6 @@ body {
   border-radius: 4px !important;
 }
 
-/* 5. Mobile Fixed Dropdowns & Floating Touch Scroll Mode Toggle */
-.mobile-chart-touch-toggle {
-  display: none !important;
-}
-
-@media (max-width: 900px) {
-  /* Floating Touch Toggle Button on Mobile Chart */
-  .mobile-chart-touch-toggle {
-    display: inline-flex !important;
-    align-items: center !important;
-    gap: 4px !important;
-    position: absolute !important;
-    bottom: 24px !important;
-    left: 8px !important;
-    z-index: 85 !important;
-    background: rgba(15, 23, 42, 0.88) !important;
-    backdrop-filter: blur(14px) !important;
-    -webkit-backdrop-filter: blur(14px) !important;
-    border: 1px solid rgba(56, 189, 248, 0.35) !important;
-    border-radius: 9999px !important;
-    padding: 4px 10px !important;
-    font-size: 11px !important;
-    font-weight: 800 !important;
-    color: #38BDF8 !important;
-    cursor: pointer !important;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.55) !important;
-    transition: all 0.15s ease !important;
-    user-select: none !important;
-  }
-
-  .mobile-chart-touch-toggle.active {
-    background: #0284C7 !important;
-    border-color: #38BDF8 !important;
-    color: #FFFFFF !important;
-    box-shadow: 0 0 14px rgba(2, 132, 199, 0.7) !important;
-  }
 
   /* Fixed Popover Dropdown Menus to bypass header clipping on Mobile */
   .tv-tf-dropdown-menu,
@@ -8967,7 +8931,7 @@ body {
 /* 3. Strategic Top Auction Ribbon (#auctionIepRibbon) */
 .auction-iep-ribbon {
   width: 100% !important;
-  margin: 10px 0 12px 0 !important;
+  margin: 8px 0 10px 0 !important;
   border-radius: 10px !important;
   background: linear-gradient(90deg, rgba(8, 14, 28, 0.95), rgba(15, 23, 42, 0.90)) !important;
   backdrop-filter: blur(14px) !important;
@@ -8975,10 +8939,16 @@ body {
   border: 1px solid rgba(245, 158, 11, 0.3) !important;
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45) !important;
   display: flex !important;
+  flex-direction: column !important;
+  padding: 8px 14px !important;
+  box-sizing: border-box !important;
+}
+
+.auction-iep-ribbon .a-ribbon-top-bar {
+  display: flex !important;
   align-items: center !important;
   justify-content: space-between !important;
-  padding: 8px 16px !important;
-  box-sizing: border-box !important;
+  width: 100% !important;
   flex-wrap: wrap !important;
   gap: 10px !important;
 }
@@ -9027,6 +8997,7 @@ body {
   display: flex !important;
   align-items: center !important;
   gap: 12px !important;
+  flex-wrap: wrap !important;
 }
 
 .auction-iep-ribbon .a-metric-item {
@@ -9058,12 +9029,96 @@ body {
   background: rgba(255, 255, 255, 0.12) !important;
 }
 
-/* 4. Repositioned & Streamlined AI Tactical Radar Dock (#aiTacticalDock) */
+.btn-auction-drawer-toggle {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  padding: 3px 9px !important;
+  border-radius: 6px !important;
+  background: rgba(245, 158, 11, 0.12) !important;
+  border: 1px solid rgba(245, 158, 11, 0.32) !important;
+  color: #FBBF24 !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  cursor: pointer !important;
+  transition: all 0.15s ease !important;
+}
+
+.btn-auction-drawer-toggle:hover {
+  background: rgba(245, 158, 11, 0.22) !important;
+  border-color: rgba(245, 158, 11, 0.5) !important;
+}
+
+.auction-details-drawer {
+  width: 100% !important;
+  margin-top: 8px !important;
+  padding-top: 8px !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.08) !important;
+}
+
+.auction-drawer-inner {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+}
+
+.auction-drawer-stats {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)) !important;
+  gap: 8px !important;
+}
+
+.adrawer-stat-card {
+  background: rgba(15, 23, 42, 0.6) !important;
+  border: 1px solid rgba(255, 255, 255, 0.06) !important;
+  border-radius: 6px !important;
+  padding: 6px 12px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 2px !important;
+}
+
+.adrawer-stat-lbl {
+  font-size: 10.5px !important;
+  color: #94A3B8 !important;
+  font-weight: 600 !important;
+}
+
+.adrawer-stat-val {
+  font-family: var(--font-mono, monospace) !important;
+  font-size: 13px !important;
+  font-weight: 800 !important;
+  color: #F1F5F9 !important;
+}
+
+.adrawer-stat-sub {
+  font-size: 10.5px !important;
+  color: #38BDF8 !important;
+}
+
+/* 4. Repositioned & Streamlined AI Tactical Radar Dock (#aiTacticalDock) under the Chart */
 .ai-tactical-dock.ai-dock-pro {
   width: 100% !important;
-  margin: 18px 0 16px 0 !important;
-  border-radius: 12px !important;
-  background: rgba(8, 14, 28, 0.85) !important;
+  margin: 10px 0 0 0 !important;
+  border-radius: 10px !important;
+  background: rgba(8, 14, 28, 0.90) !important;
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+  border: 1px solid rgba(56, 189, 248, 0.22) !important;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4) !important;
+  padding: 10px 14px !important;
+  box-sizing: border-box !important;
+}
+
+/* 5. Mobile & Desktop Variant styling for Younit Live badge */
+.live-stream-badge .lsb-mobile { display: none !important; }
+.live-stream-badge .lsb-desktop { display: inline !important; }
+
+@media (max-width: 640px) {
+  .live-stream-badge .lsb-desktop { display: none !important; }
+  .live-stream-badge .lsb-mobile { display: inline-flex !important; align-items: center !important; }
+  .live-stream-badge { padding: 3px 7px !important; font-size: 10px !important; }
+}
   backdrop-filter: blur(16px) !important;
   -webkit-backdrop-filter: blur(16px) !important;
   border: 1px solid rgba(56, 189, 248, 0.22) !important;

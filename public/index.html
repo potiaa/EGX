@@ -56,7 +56,10 @@
       <div class="gpt-actions-group">
         <button type="button" id="liveStreamBadge" class="live-stream-badge is-fallback" onclick="openYounitModal()" title="اضغط لعرض حالة البث وتحديث مفاتيح Younit API">
           <span class="lsb-dot"></span>
-          <span class="lsb-text">Halan V39</span>
+          <span class="lsb-text">
+            <span class="lsb-desktop">Halan V39 (Fallback)</span>
+            <span class="lsb-mobile">🛡️ Halan</span>
+          </span>
         </button>
         <button class="btn-gpt-refresh" onclick="fetchMarketData()" title="تحديث فوري للبيانات">⟳ <span class="gpt-btn-text">تحديث فوري</span></button>
       </div>
@@ -170,33 +173,73 @@
       <!-- يتم ملؤها ديناميكياً من app.js -->
     </div>
 
-    <!-- شريط جلسة المزاد والاستكشاف وسعر التوازن التقديري (موضع استراتيجي بارز أعلى بيئة التداول) -->
+    <!-- شريط جلسة المزاد والاستكشاف وسعر التوازن التقديري (موضع استراتيجي بارز ومستقل أعلى بيئة التداول) -->
     <div class="auction-iep-ribbon" id="auctionIepRibbon">
-      <div class="a-ribbon-left">
-        <div class="a-ribbon-title-group">
-          <span class="a-pulse-dot">🎯</span>
-          <span class="a-ribbon-title">جلسة المزاد والاستكشاف</span>
-          <span class="a-ribbon-phase" id="auctionPhaseTag">الجلسة العادية</span>
-        </div>
-        <span class="a-clock" id="auctionClockDisplay">--:--:--</span>
-      </div>
-      <div class="a-ribbon-metrics">
-        <div class="a-metric-item">
-          <span class="a-lbl">السعر المتوقع</span>
-          <div class="a-val-wrap">
-            <span class="a-val a-price" id="iepMainPrice">--</span>
-            <span class="a-chg" id="iepDiff">--</span>
+      <div class="a-ribbon-top-bar">
+        <div class="a-ribbon-left">
+          <div class="a-ribbon-title-group">
+            <span class="a-pulse-dot">🎯</span>
+            <span class="a-ribbon-title">جلسة المزاد والاستكشاف (IEP)</span>
+            <span class="a-ribbon-phase" id="auctionPhaseTag">الجلسة العادية</span>
           </div>
+          <span class="a-clock" id="auctionClockDisplay">--:--:--</span>
         </div>
-        <div class="a-metric-divider"></div>
-        <div class="a-metric-item">
-          <span class="a-lbl">الحجم المتوقع</span>
-          <span class="a-val" id="astatVol">--</span>
+        <div class="a-ribbon-metrics">
+          <div class="a-metric-item">
+            <span class="a-lbl">السعر المتوقع</span>
+            <div class="a-val-wrap">
+              <span class="a-val a-price" id="iepMainPrice">--</span>
+              <span class="a-chg" id="iepDiff">--</span>
+            </div>
+          </div>
+          <div class="a-metric-divider"></div>
+          <div class="a-metric-item">
+            <span class="a-lbl">الحجم المتوقع</span>
+            <span class="a-val" id="astatVol">--</span>
+          </div>
+          <div class="a-metric-divider"></div>
+          <div class="a-metric-item">
+            <span class="a-lbl">ميزان السيولة</span>
+            <span class="a-val" id="astatImbalance">--</span>
+          </div>
+          <button type="button" id="auctionDrawerToggleBtn" class="btn-auction-drawer-toggle" onclick="toggleAuctionDetailsDrawer()" title="عرض تفاصيل فائض المزاد ورادار تدفق الأوامر">
+            <span>🛡️ رادار الأوامر</span>
+            <span id="auctionDrawerArrow" class="drawer-arrow">▼</span>
+          </button>
         </div>
-        <div class="a-metric-divider"></div>
-        <div class="a-metric-item">
-          <span class="a-lbl">ميزان السيولة</span>
-          <span class="a-val" id="astatImbalance">--</span>
+      </div>
+
+      <!-- درج تفاصيل المزاد ورادار الأوامر القابل للفتح دون اقتطاع مساحة الشارت أو الصفقات -->
+      <div id="auctionDetailsDrawer" class="auction-details-drawer hidden" style="display:none;">
+        <div class="auction-drawer-inner">
+          <div class="auction-drawer-stats">
+            <div class="adrawer-stat-card">
+              <span class="adrawer-stat-lbl">سعر التوازن التقديري (IEP):</span>
+              <span class="adrawer-stat-val" id="dock_iepMainPrice">--</span>
+              <span class="adrawer-stat-sub" id="dock_iepDiff">--</span>
+            </div>
+            <div class="adrawer-stat-card">
+              <span class="adrawer-stat-lbl">كمية التنفيذ المتوقعة:</span>
+              <span class="adrawer-stat-val" id="dock_astatVol">--</span>
+              <span class="adrawer-stat-sub" id="dock_auctionPhaseTag">الجلسة العادية</span>
+            </div>
+            <div class="adrawer-stat-card">
+              <span class="adrawer-stat-lbl">فائض سيولة المزاد:</span>
+              <span class="adrawer-stat-val" id="dock_astatImbalance">--</span>
+              <span class="adrawer-stat-sub" id="dock_auctionClockDisplay">--:--:--</span>
+            </div>
+          </div>
+          <div class="auction-radar-box">
+            <div class="radar-header">
+              <span>🛡️ رادار تدفق الأوامر والتلاعب بالمزاد:</span>
+            </div>
+            <div class="radar-logs-list" id="auctionRadarLogs">
+              <div class="radar-log-item">
+                <span class="rlog-time">الرادار</span>
+                <span class="rlog-msg">جاري رصد أي سحب أو ضخ أو تعديل للأوامر أثناء الجلسة والمزاد...</span>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -673,11 +716,6 @@
                 <!-- قائمة المؤشرات النشطة المدمجة مباشرة تحت بيانات الشمعة -->
                 <div class="chart-indicators-legend" id="chartIndicatorsLegend"></div>
 
-                <!-- زر التحكم اللمسي الذكي للموبايل: تصفح الصفحة vs تحريك الشارت -->
-                <button type="button" class="mobile-chart-touch-toggle" id="mobileTouchToggleBtn" onclick="CustomChartEngine.toggleTouchMode()" title="تبديل وضع اللمس (تصفح الصفحة / تحريك الشارت)">
-                  <span id="mobileTouchToggleIcon">🖐️</span>
-                  <span id="mobileTouchToggleLabel">تصفح</span>
-                </button>
               </div>
 
 
@@ -693,6 +731,39 @@
 
             <!-- حاوية شارت TradingView الرسمي -->
             <div id="tvChartWrapper" class="chart-view-box hidden"></div>
+
+            <!-- رادار الذكاء الاصطناعي وسلوك السهم اللحظي (AI Tactical Radar Dock Pro) أسفل الشارت مباشرة -->
+            <div class="ai-tactical-dock ai-dock-pro" id="aiTacticalDock">
+              <div class="ai-dock-top-row">
+                <div class="ai-dock-brand">
+                  <span class="ai-pulse-icon">🤖</span>
+                  <span class="ai-dock-label">رادار الذكاء الاصطناعي</span>
+                  <span class="ai-status-pill" id="aiStatusPill">نشط</span>
+                  <span class="ai-dock-badge" id="aiGradeBadge">AI Ready</span>
+                </div>
+
+                <div class="ai-flow-radar-badge" id="tapeFlowStatusStrip">
+                  <span class="flow-pulse-dot">●</span>
+                  <span class="flow-label">التدفق:</span>
+                  <span class="flow-status" id="tapeFlowStatus">رصد لحظي...</span>
+                </div>
+
+                <div class="ai-dock-actions">
+                  <button class="ai-dock-btn ai-dock-btn-gold" onclick="openAiCopilotModal()" title="المساعد الذكي المدمج لتحليل الأسهم">🤖 المحلل الذكي</button>
+                  <button class="ai-dock-btn ai-dock-btn-gold" onclick="openAlphaScannerModal()" title="ماسح الفرص الحية Grade A+">⚡ ماسح Alpha</button>
+                  <button class="ai-dock-btn" onclick="openStockDnaModal()" title="بطاقة بصمة السهم التاريخية">🧬 بصمة السهم</button>
+                  <button class="ai-dock-btn" onclick="openTrackRecordModal()" title="كشف حساب أداء التوصيات">📈 سجل الأداء</button>
+                  <button class="ai-dock-btn" id="btnToggleTradeOverlay" onclick="toggleChartTradeSetup()" title="إظهار/إخفاء صفقة Entry/SL/TP">🎯 الصفقة</button>
+                  <button class="ai-dock-btn" onclick="openHalanTokenModal()" title="تحديث توكن حالا من المنصة">🔑 التوكن</button>
+                </div>
+              </div>
+
+              <div class="ai-dock-signal-row" id="aiSignalsStream">
+                <div class="ai-signal-card ai-signal-card-pro">
+                  <span class="ai-signal-text" id="aiSignalText">جاري قراءة دفتر الأوامر وتدفق السيولة اللحظية...</span>
+                </div>
+              </div>
+            </div>
           </div>
 
 
@@ -767,16 +838,13 @@
 
 
 
-              <!-- العمود 2: سجل التنفيذات والصفقات الحية المباشرة -->
+              <!-- العمود 2: سجل التنفيذات والصفقات الحية المباشرة (كامل الارتفاع) -->
               <div class="trading-subcol trading-tape-col">
                 <div class="trading-subcard tape-main-card">
                   <div class="subcard-header tape-header-slim">
                     <div class="tape-header-top-row">
                       <div class="subcard-title-group">
-                        <div class="tape-subtabs-pill">
-                          <button class="btn-subtab active" id="tabBtnTrades" onclick="switchRightPanelTab('trades')">⚡ الصفقات</button>
-                          <button class="btn-subtab" id="tabBtnAuction" onclick="switchRightPanelTab('auction')">🎯 المزاد & IEP</button>
-                        </div>
+                        <span class="subcard-title" style="font-size:12.5px; font-weight:800; color:#F8FAFC;">⚡ الصفقات الحية</span>
                         <span class="tape-count-pill" id="tradesBadgeCount">0</span>
                         <span class="tape-src-micro-pill src-live" id="tapeStreamSourceDot" title="بث Younit فوري (0ms)"><span class="dot-pulse"></span>0ms</span>
                       </div>
@@ -787,88 +855,23 @@
                       </div>
                     </div>
                   </div>
-                  <!-- سجل الصفقات -->
-                <div class="tab-pane active" id="paneTrades">
-                  <div class="trading-subcard tape-fullscreen-card">
-                    <div class="trades-table-wrapper" id="tradesTableWrapper">
-                      <table class="trades-grid-table">
-                        <thead>
-                          <tr>
-                            <th>الوقت</th>
-                            <th>السعر</th>
-                            <th>الكمية</th>
-                            <th>القيمة (ج.م)</th>
-                          </tr>
-                        </thead>
-                        <tbody id="tradesGridBody">
-                          <tr><td colspan="4" class="empty-depth">لا توجد صفقات منفذة مسجلة حالياً</td></tr>
-                        </tbody>
-                      </table>
-                    </div>
-
-                  </div>
-
-
-                </div>
-
-                <!-- التبويب 2: جلسة المزاد الذكية ورادار التدفق بكامل الارتفاع والمساحة الواسعة -->
-                <div class="tab-pane hidden" id="paneAuction" style="display:none;">
-                  <div class="trading-subcard auction-fullscreen-card">
-                    <div class="subcard-header">
-                      <div class="subcard-title">🎯 محرك المزاد وسعر التوازن التقديري (IEP)</div>
-                      <span class="auction-clock" id="dock_auctionClockDisplay">--:--:--</span>
-                    </div>
-
-
-                    <div class="auction-card-inner">
-                      <div class="iep-highlight-box large-iep-box">
-                        <div class="iep-title">سعر الإغلاق / الافتتاح التقديري المتوقع:</div>
-                        <div class="iep-price-row">
-                          <span class="iep-main-price" id="dock_iepMainPrice">--</span>
-                          <span class="iep-diff" id="dock_iepDiff">--</span>
-                        </div>
-
-
-                        <div class="iep-subtext" id="dock_auctionPhaseTag">وضع الجلسة: فحص...</div>
-                      </div>
-
-                      <div class="auction-stats-2col large-stats-grid">
-                        <div class="astat-box">
-                          <div class="astat-title">كمية التنفيذ المتوقعة</div>
-                          <div class="astat-num" id="dock_astatVol">--</div>
-                        </div>
-
-                        <div class="astat-box">
-                          <div class="astat-title">فائض سيولة المزاد</div>
-                          <div class="astat-num" id="dock_astatImbalance">--</div>
-                        </div>
-
-
-                      </div>
-
-                      <!-- رادار مراقبة تدفق الأوامر والتلاعب الممتد للجلسة -->
-                      <div class="auction-radar-box large-radar-box">
-                        <div class="radar-header">
-                          <span>🛡️ رادار تدفق الأوامر والتلاعب اللحظي:</span>
-                        </div>
-
-                        <div class="radar-logs-list" id="auctionRadarLogs">
-                          <div class="radar-log-item">
-                            <span class="rlog-time">الرادار</span>
-                            <span class="rlog-msg">جاري رصد أي سحب أو ضخ أو تعديل للأوامر...</span>
-                          </div>
-
-
-                        </div>
-                      </div>
-
-                    </div>
-
-
+                  <!-- سجل الصفقات بكامل مساحة البطاقة -->
+                  <div class="trades-table-wrapper" id="tradesTableWrapper">
+                    <table class="trades-grid-table">
+                      <thead>
+                        <tr>
+                          <th>الوقت</th>
+                          <th>السعر</th>
+                          <th>الكمية</th>
+                          <th>القيمة (ج.م)</th>
+                        </tr>
+                      </thead>
+                      <tbody id="tradesGridBody">
+                        <tr><td colspan="4" class="empty-depth">لا توجد صفقات منفذة مسجلة حالياً</td></tr>
+                      </tbody>
+                    </table>
                   </div>
                 </div>
-
-
               </div>
 
  <!-- نهاية trading-tape-col -->
@@ -889,38 +892,6 @@
 
     </div> <!-- نهاية workstation -->
 
-    <!-- رادار الذكاء الاصطناعي وسلوك السهم اللحظي (AI Tactical Radar Dock Pro) في موقعه المستقل المتناسق -->
-    <div class="ai-tactical-dock ai-dock-pro" id="aiTacticalDock">
-      <div class="ai-dock-top-row">
-        <div class="ai-dock-brand">
-          <span class="ai-pulse-icon">🤖</span>
-          <span class="ai-dock-label">رادار الذكاء الاصطناعي</span>
-          <span class="ai-status-pill" id="aiStatusPill">نشط</span>
-          <span class="ai-dock-badge" id="aiGradeBadge">AI Ready</span>
-        </div>
-
-        <div class="ai-flow-radar-badge" id="tapeFlowStatusStrip">
-          <span class="flow-pulse-dot">●</span>
-          <span class="flow-label">التدفق:</span>
-          <span class="flow-status" id="tapeFlowStatus">رصد لحظي...</span>
-        </div>
-
-        <div class="ai-dock-actions">
-          <button class="ai-dock-btn ai-dock-btn-gold" onclick="openAiCopilotModal()" title="المساعد الذكي المدمج لتحليل الأسهم">🤖 المحلل الذكي</button>
-          <button class="ai-dock-btn ai-dock-btn-gold" onclick="openAlphaScannerModal()" title="ماسح الفرص الحية Grade A+">⚡ ماسح Alpha</button>
-          <button class="ai-dock-btn" onclick="openStockDnaModal()" title="بطاقة بصمة السهم التاريخية">🧬 بصمة السهم</button>
-          <button class="ai-dock-btn" onclick="openTrackRecordModal()" title="كشف حساب أداء التوصيات">📈 سجل الأداء</button>
-          <button class="ai-dock-btn" id="btnToggleTradeOverlay" onclick="toggleChartTradeSetup()" title="إظهار/إخفاء صفقة Entry/SL/TP">🎯 الصفقة</button>
-          <button class="ai-dock-btn" onclick="openHalanTokenModal()" title="تحديث توكن حالا من المنصة">🔑 التوكن</button>
-        </div>
-      </div>
-
-      <div class="ai-dock-signal-row" id="aiSignalsStream">
-        <div class="ai-signal-card ai-signal-card-pro">
-          <span class="ai-signal-text" id="aiSignalText">جاري قراءة دفتر الأوامر وتدفق السيولة اللحظية...</span>
-        </div>
-      </div>
-    </div>
 
     <!-- اللوحة السفلية الشاملة: قائمة المراقبة الذكية + المتصدرون Top 10 بعرض المنصة الكامل -->
     <div class="bottom-market-deck">

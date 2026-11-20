@@ -753,17 +753,55 @@ const CustomChartEngine = {
     ov.innerHTML = html;
   },
 
+  isErrorState: false,
+  _autoRetryTimer: null,
+
+  clearChartError() {
+    this.isErrorState = false;
+    if (this._autoRetryTimer) {
+      clearInterval(this._autoRetryTimer);
+      this._autoRetryTimer = null;
+    }
+    this._setStatusOverlay(null);
+  },
+
   showChartError(symbol, message) {
     const clean = String(symbol || this.currentSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
     this.isReadyForTicks = false;
-    this._setStatusOverlay(`
-      <div style="text-align:center; padding:18px 24px; background:rgba(15,23,42,0.94); border:1px solid rgba(239,68,68,0.45); border-radius:12px; max-width:360px;">
-        <div style="font-size:22px; margin-bottom:6px;">⚠️</div>
-        <div style="font-size:13px; font-weight:700; color:#f87171; margin-bottom:6px;">تعذر تحميل شارت ${clean}</div>
-        <div style="font-size:11.5px; color:#94a3b8; margin-bottom:12px;">${message || 'لم تصل بيانات الشموع من المصدر حالياً.'}</div>
-        <button type="button" onclick="if(typeof loadCustomChartCandles==='function') loadCustomChartCandles(true);" style="background:#0ea5e9; color:#fff; border:none; padding:6px 14px; border-radius:8px; font-size:12px; font-weight:700; cursor:pointer;">⟳ إعادة المحاولة</button>
-      </div>
-    `);
+    this.isErrorState = true;
+    if (this._autoRetryTimer) {
+      clearInterval(this._autoRetryTimer);
+      this._autoRetryTimer = null;
+    }
+
+    let secondsLeft = 5;
+    const renderErrorBox = () => {
+      this._setStatusOverlay(`
+        <div style="text-align:center; padding:18px 24px; background:rgba(15,23,42,0.96); border:1px solid rgba(239,68,68,0.45); border-radius:12px; max-width:380px; box-shadow:0 8px 32px rgba(0,0,0,0.5);">
+          <div style="font-size:22px; margin-bottom:6px;">⚠️</div>
+          <div style="font-size:13px; font-weight:700; color:#f87171; margin-bottom:6px;">تعذر تحميل الشموع اللحظية لسهم ${clean}</div>
+          <div style="font-size:11.5px; color:#94a3b8; margin-bottom:12px;">${message || 'انقطع تدفق البيانات اللحظية — جاري التحقق التلقائي واستعادة الشموع.'}</div>
+          <div style="display:flex; align-items:center; justify-content:center; gap:10px; flex-wrap:wrap;">
+            <button type="button" onclick="if(typeof loadCustomChartCandles==='function') loadCustomChartCandles(true);" style="background:#0ea5e9; color:#fff; border:none; padding:6px 14px; border-radius:8px; font-size:12px; font-weight:700; cursor:pointer;">⟳ إعادة المحاولة الآن</button>
+            <span style="font-size:11px; color:#38bdf8;">استعادة تلقائية خلال (${secondsLeft}) ثوانٍ...</span>
+          </div>
+        </div>
+      `);
+    };
+
+    renderErrorBox();
+    this._autoRetryTimer = setInterval(() => {
+      secondsLeft--;
+      if (secondsLeft <= 0) {
+        clearInterval(this._autoRetryTimer);
+        this._autoRetryTimer = null;
+        if (typeof loadCustomChartCandles === 'function') {
+          loadCustomChartCandles(true);
+        }
+      } else {
+        renderErrorBox();
+      }
+    }, 1000);
   },
 
   clearForLoading(symbol) {
@@ -1018,10 +1056,22 @@ const CustomChartEngine = {
   // تحديث الشمعة الحالية والمؤشرات لحظياً
   updateLiveTick(price, volume = 0, high = null, low = null, symbol = null) {
     if (!this.candleSeries || !this.candlesData || !this.candlesData.length) return;
-    if (!this.isReadyForTicks) return;
-    if (!this.isMarketSessionNow(symbol)) return; // حماية صارمة: عدم المساس بالشموع التاريخية للأسهم المصرية خارج ساعات الجلسة الرسمية
-    if (symbol && this.currentSymbol && symbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase() !== this.currentSymbol.toUpperCase()) {
-      return;
+    if (!this.isReadyForTicks) {
+      if (this.isErrorState) {
+        this.clearChartError();
+        this.isReadyForTicks = true;
+      } else {
+        return;
+      }
+    }
+    const cleanSym = (symbol || this.currentSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+    const isIdx = (cleanSym === 'EGX30' || cleanSym === 'EGX70' || cleanSym === 'EGX70EWI' || cleanSym === 'EGX100' || cleanSym === 'EGX100EWI');
+    if (!isIdx && !this.isMarketSessionNow(symbol)) return; // حماية صارمة: عدم المساس بالشموع التاريخية للأسهم المصرية خارج ساعات الجلسة الرسمية
+
+    if (symbol && this.currentSymbol) {
+      const normIncoming = String(symbol).replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase().replace(/EWI$/i, '');
+      const normCurrent = String(this.currentSymbol).replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase().replace(/EWI$/i, '');
+      if (normIncoming !== normCurrent) return;
     }
 
     const numPrice = Number(price);
@@ -3801,29 +3851,6 @@ const CustomChartEngine = {
     }, 900);
   },
 
-  isTouchPanMode: false,
-
-  toggleTouchMode() {
-    this.isTouchPanMode = !this.isTouchPanMode;
-    const btn = document.getElementById('mobileTouchToggleBtn');
-    const icon = document.getElementById('mobileTouchToggleIcon');
-    const label = document.getElementById('mobileTouchToggleLabel');
-
-    const opts = {
-      handleScroll: {
-        vertTouchDrag: this.isTouchPanMode,
-        horzTouchDrag: true,
-        mouseWheel: true,
-        pressedMouseMove: true,
-      }
-    };
-    if (this.mainChart) this.mainChart.applyOptions(opts);
-    if (this.subChart) this.subChart.applyOptions(opts);
-
-    if (btn) btn.classList.toggle('active', this.isTouchPanMode);
-    if (icon) icon.innerText = this.isTouchPanMode ? '📈' : '🖐️';
-    if (label) label.innerText = this.isTouchPanMode ? 'تحريك' : 'تصفح';
-  },
 
   // إدارة قوائم الهيدر المنسدلة المدمجة (Hover للكمبيوتر / Click & Touch للموبايل)
   initHeaderDropdowns() {
