@@ -119,6 +119,12 @@ const TIER_SPECS = [
     file: 'tier4_scenarios.test.js',
     name: 'Tier 4: Real-World Workload Scenarios',
     targetMin: 12
+  },
+  {
+    tier: 5,
+    file: 'tier5_ergonomics.test.js',
+    name: 'Tier 5: UI Physical & Ergonomic Verification',
+    targetMin: 15
   }
 ];
 
