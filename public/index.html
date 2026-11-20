@@ -282,7 +282,7 @@
 
                   <!-- زر اختيار الفريم الفردي المنسدل المدمج (Hover للكمبيوتر / Click للموبايل) -->
                   <div class="tv-tf-dropdown-wrap" id="tvTfDropdownWrap">
-                    <button class="tv-tf-current-btn" id="tvCurrentTfBtn" title="الفريم الزمني">
+                    <button class="tv-tf-current-btn" id="tvCurrentTfBtn" onclick="toggleTfDropdown(event)" title="الفريم الزمني">
                       <span id="tvCurrentTfLabel">يومي</span>
                       <span class="tv-tf-arrow">▾</span>
                     </button>
@@ -301,7 +301,7 @@
 
                   <!-- محدد نوع الشموع المدمج المنسدل الأنيق -->
                   <div class="tv-candle-dropdown-wrap" id="tvCandleDropdownWrap">
-                    <button class="tv-tf-current-btn" id="tvCandleCurrentBtn" title="نوع الشموع">
+                    <button class="tv-tf-current-btn" id="tvCandleCurrentBtn" onclick="toggleCandleDropdown(event)" title="نوع الشموع">
                       <span id="tvCandleCurrentLabel">🕯️ ▾</span>
                     </button>
                     <div class="tv-tf-dropdown-menu hidden" id="tvCandleDropdownMenu">

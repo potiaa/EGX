@@ -3075,7 +3075,8 @@ body {
 .tv-tf-dropdown-wrap:hover .tv-tf-dropdown-menu,
 .tv-candle-dropdown-wrap:hover .tv-tf-dropdown-menu,
 .tv-tf-dropdown-wrap:hover .tv-tf-dropdown-menu.hidden,
-.tv-candle-dropdown-wrap:hover .tv-tf-dropdown-menu.hidden {
+.tv-candle-dropdown-wrap:hover .tv-tf-dropdown-menu.hidden,
+.tv-tf-dropdown-menu.force-open {
   display: flex !important;
   opacity: 1 !important;
   visibility: visible !important;
@@ -3083,20 +3084,31 @@ body {
 }
 .tv-tf-dropdown-menu {
   position: absolute;
-  top: 100%;
+  top: calc(100% + 1px);
   right: 0;
-  margin-top: 4px;
-  background: rgba(11, 15, 25, 0.96);
+  left: auto;
+  margin-top: 0;
+  background: rgba(10, 15, 28, 0.98);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.35);
   border-radius: 8px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.65);
-  min-width: 145px;
-  padding: 5px 0;
-  z-index: 9999;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.85), 0 0 16px rgba(56, 189, 248, 0.12);
+  min-width: 165px;
+  padding: 4px 0;
+  z-index: 99999;
   display: flex;
   flex-direction: column;
+}
+/* جسر شفاف ملاصق يمنع فقدان الـ Hover أثناء انتقال المؤشر من الزر إلى القائمة المنسدلة */
+.tv-tf-dropdown-menu::before {
+  content: '';
+  position: absolute;
+  top: -8px;
+  left: 0;
+  right: 0;
+  height: 8px;
+  background: transparent;
 }
 .tv-tf-dropdown-menu.hidden {
   display: none;
@@ -7217,8 +7229,9 @@ body {
     align-items: center !important;
     justify-content: flex-start !important;
     gap: 2px !important;
-    overflow-x: auto !important;
-    overflow-y: hidden !important;
+    overflow: visible !important;
+    overflow-x: visible !important;
+    overflow-y: visible !important;
     scrollbar-width: none !important;
     -webkit-overflow-scrolling: touch !important;
   }
@@ -8737,51 +8750,17 @@ body {
 }
 
 
-  /* Fixed Popover Dropdown Menus to bypass header clipping on Mobile */
-  .tv-tf-dropdown-menu,
-  .tv-candle-dropdown-menu {
-    position: fixed !important;
-    top: 92px !important;
-    right: 12px !important;
-    left: auto !important;
-    z-index: 999999 !important;
-    background: rgba(10, 15, 28, 0.98) !important;
-    backdrop-filter: blur(20px) !important;
-    -webkit-backdrop-filter: blur(20px) !important;
-    border: 1px solid rgba(56, 189, 248, 0.35) !important;
-    border-radius: 10px !important;
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.85) !important;
-    min-width: 175px !important;
-    max-height: 75vh !important;
-    overflow-y: auto !important;
+  /* Hallmark Enhanced Popovers & Search Dropdown for Mobile */
+  @media (max-width: 768px) {
+    #chartBarSearchDropdown {
+      position: fixed !important;
+      top: 92px !important;
+      right: 10px !important;
+      left: 10px !important;
+      max-width: 320px !important;
+      z-index: 999999 !important;
+    }
   }
-
-  .tv-ind-dropdown-menu {
-    position: fixed !important;
-    top: 72px !important;
-    left: 8px !important;
-    right: 8px !important;
-    max-width: 360px !important;
-    margin: 0 auto !important;
-    z-index: 999999 !important;
-    max-height: 80vh !important;
-    background: rgba(10, 15, 28, 0.98) !important;
-    backdrop-filter: blur(20px) !important;
-    -webkit-backdrop-filter: blur(20px) !important;
-    border: 1px solid rgba(56, 189, 248, 0.35) !important;
-    border-radius: 12px !important;
-    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.9) !important;
-  }
-
-  #chartBarSearchDropdown {
-    position: fixed !important;
-    top: 92px !important;
-    right: 10px !important;
-    left: 10px !important;
-    max-width: 320px !important;
-    z-index: 999999 !important;
-  }
-}
 
 /* ==========================================================================
    HALLMARK ENHANCEMENTS: AUCTION RIBBON, TAPE SUBTABS & TACTICAL AI RADAR

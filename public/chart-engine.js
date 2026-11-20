@@ -995,6 +995,11 @@ const CustomChartEngine = {
     const menu = document.getElementById('tvCandleDropdownMenu');
     if (menu) {
       menu.classList.add('hidden');
+      menu.classList.remove('force-open');
+      menu.style.position = '';
+      menu.style.top = '';
+      menu.style.right = '';
+      menu.style.left = '';
       menu.querySelectorAll('.tv-tf-menu-item').forEach(el => {
         el.classList.toggle('active', el.getAttribute('onclick')?.includes(type));
       });
@@ -3929,7 +3934,14 @@ const CustomChartEngine = {
 
   closeTfMenu() {
     const menu = document.getElementById('tvTfDropdownMenu');
-    if (menu) menu.classList.add('hidden');
+    if (menu) {
+      menu.classList.add('hidden');
+      menu.classList.remove('force-open');
+      menu.style.position = '';
+      menu.style.top = '';
+      menu.style.right = '';
+      menu.style.left = '';
+    }
   },
 
   openQuickAlertBubble(price, y) {

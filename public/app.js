@@ -1288,6 +1288,15 @@ function switchTimeframe(tf) {
   if (typeof CustomChartEngine !== 'undefined' && typeof CustomChartEngine.setTimeframeLabel === 'function') {
     CustomChartEngine.setTimeframeLabel(tf);
   }
+  const tfMenu = document.getElementById('tvTfDropdownMenu');
+  if (tfMenu) {
+    tfMenu.classList.add('hidden');
+    tfMenu.classList.remove('force-open');
+    tfMenu.style.position = '';
+    tfMenu.style.top = '';
+    tfMenu.style.right = '';
+    tfMenu.style.left = '';
+  }
 
   if (currentChartEngine === 'tv') {
     renderTradingViewWidget();
@@ -1450,6 +1459,82 @@ async function loadCustomChartCandles(isUserAction = false) {
     }
   }
 }
+
+// ============================================================================
+// إدارة القوائم المنسدلة المدمجة للفريم والشموع (Timeframe & Candles Dropdown)
+// ملاصقة لأسفل الزر ومحصنة ضد اختفاء الـ Hover
+// ============================================================================
+function toggleTfDropdown(e) {
+  if (e) e.stopPropagation();
+  const tfMenu = document.getElementById('tvTfDropdownMenu');
+  const cndMenu = document.getElementById('tvCandleDropdownMenu');
+  if (cndMenu) {
+    cndMenu.classList.add('hidden');
+    cndMenu.classList.remove('force-open');
+  }
+  const indMenu = document.getElementById('tvIndDropdownMenu');
+  if (indMenu && !indMenu.classList.contains('hidden')) closeIndicatorsDropdown();
+  if (!tfMenu) return;
+
+  const isClosed = tfMenu.classList.contains('hidden') || !tfMenu.classList.contains('force-open');
+  if (isClosed) {
+    tfMenu.classList.remove('hidden');
+    tfMenu.classList.add('force-open');
+  } else {
+    tfMenu.classList.add('hidden');
+    tfMenu.classList.remove('force-open');
+  }
+}
+
+function toggleCandleDropdown(e) {
+  if (e) e.stopPropagation();
+  const cndMenu = document.getElementById('tvCandleDropdownMenu');
+  const tfMenu = document.getElementById('tvTfDropdownMenu');
+  if (tfMenu) {
+    tfMenu.classList.add('hidden');
+    tfMenu.classList.remove('force-open');
+  }
+  const indMenu = document.getElementById('tvIndDropdownMenu');
+  if (indMenu && !indMenu.classList.contains('hidden')) closeIndicatorsDropdown();
+  if (!cndMenu) return;
+
+  const isClosed = cndMenu.classList.contains('hidden') || !cndMenu.classList.contains('force-open');
+  if (isClosed) {
+    cndMenu.classList.remove('hidden');
+    cndMenu.classList.add('force-open');
+  } else {
+    cndMenu.classList.add('hidden');
+    cndMenu.classList.remove('force-open');
+  }
+}
+
+// مستمع إغلاق القوائم المنسدلة عند النقر خارجها
+document.addEventListener('click', (e) => {
+  const tfWrap = document.getElementById('tvTfDropdownWrap');
+  if (tfWrap && !tfWrap.contains(e.target)) {
+    const m = document.getElementById('tvTfDropdownMenu');
+    if (m) {
+      m.classList.add('hidden');
+      m.classList.remove('force-open');
+      m.style.position = '';
+      m.style.top = '';
+      m.style.right = '';
+      m.style.left = '';
+    }
+  }
+  const cndWrap = document.getElementById('tvCandleDropdownWrap');
+  if (cndWrap && !cndWrap.contains(e.target)) {
+    const m = document.getElementById('tvCandleDropdownMenu');
+    if (m) {
+      m.classList.add('hidden');
+      m.classList.remove('force-open');
+      m.style.position = '';
+      m.style.top = '';
+      m.style.right = '';
+      m.style.left = '';
+    }
+  }
+});
 
 // ============================================================================
 // القائمة المنسدلة الاحترافية للمؤشرات الفنية (Indicators Dropdown Menu)
