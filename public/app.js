@@ -206,6 +206,7 @@ async function initSecurityGate() {
 async function submitGatePin() {
   const pinInput = document.getElementById('gatePinInput');
   const errEl = document.getElementById('gatePinError');
+  const submitBtn = document.querySelector('.btn-gate-submit');
   const remember = document.getElementById('gateRememberMe').checked;
   const raw = pinInput ? pinInput.value : '';
   const pin = normalizeDigits(raw);
@@ -215,12 +216,20 @@ async function submitGatePin() {
     return;
   }
 
+  const originalBtnHtml = submitBtn ? submitBtn.innerHTML : '';
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.innerHTML = '⏳ جاري التحقق من الهوية...';
+    submitBtn.style.opacity = '0.7';
+  }
+  if (errEl) errEl.innerText = '';
+
   try {
-    const res = await fetch('/api/verify-pin', {
+    const res = await fetchWithTimeout('/api/verify-pin', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ pin })
-    });
+    }, 15000);
     const data = await res.json();
 
     if (data && data.success) {
@@ -236,7 +245,13 @@ async function submitGatePin() {
       if (pinInput) { pinInput.value = ''; pinInput.focus(); }
     }
   } catch (err) {
-    if (errEl) errEl.innerText = 'حدث خطأ في الاتصال بالخادم';
+    if (errEl) errEl.innerText = '⚠️ جاري استيقاظ الخادم السحابي... يرجى الانتظار بضع ثوانٍ ثم الضغط مجدداً';
+  } finally {
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.innerHTML = originalBtnHtml;
+      submitBtn.style.opacity = '1';
+    }
   }
 }
 
@@ -3743,7 +3758,7 @@ async function openYounitModal() {
     const renderFailureBox = () => {
       if (!box) return;
       const errorContent = `
-        <div style="color:#f87171; margin-bottom:6px;">⚠️ تعذر جلب الحالة (قد يكون السيرفر في وضع الاستيقاظ المؤقت أو انتهت المهلة).</div>
+        <div style="color:#38bdf8; margin-bottom:6px; font-weight:600;">⏳ الخادم السحابي يستيقظ حالياً ويربط شاشات البث اللحظي... سيكتمل الاتصال تلقائياً.</div>
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:4px;">
           <button type="button" onclick="openYounitModal()" style="background:rgba(56,189,248,0.2); border:1px solid rgba(56,189,248,0.4); color:#38bdf8; padding:4px 12px; border-radius:5px; font-size:12px; font-weight:700; cursor:pointer;">🔄 إعادة المحاولة الآن</button>
           <span style="color:#94a3b8; font-size:11px;">إعادة المحاولة تلقائياً خلال (${secondsLeft}) ثوانٍ...</span>
