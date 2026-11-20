@@ -650,10 +650,11 @@ function fetchTradingViewCandles(symbol, interval = 'D', count = 300) {
   else if (interval === '60' || interval === '1h') resolution = '60';
   else if (interval === 'D' || interval === '1d') resolution = 'D';
   else if (interval === 'W' || interval === '1wk') resolution = 'W';
+  else if (interval === 'M' || interval === '1M' || interval === '1mo') resolution = '1M';
 
   const bucketCount = count <= 400 ? 400 : (count <= 600 ? 600 : 1800);
   const cacheKey = `${tvSymbol}|${resolution}|${bucketCount}`;
-  const isDailyOrWeekly = (resolution === 'D' || resolution === 'W');
+  const isDailyOrWeekly = (resolution === 'D' || resolution === 'W' || resolution === '1M' || resolution === 'M');
   const ttlMs = isDailyOrWeekly ? 90000 : (isEgxTradingSessionNow() ? 15000 : 60000);
   const now = Date.now();
 
@@ -2401,31 +2402,42 @@ async function enrichCandlesWithHalanRealtime(symbol, interval, candles) {
     if (isIndexSymbol(clean)) {
       const quote = await getLiveIndexQuote(clean);
       if (quote && quote.price > 0 && candles && candles.length) {
-        const isDaily = (interval === 'D' || interval === '1d' || interval === 'W' || interval === '1wk');
+        const isDaily = (interval === 'D' || interval === '1d');
+        const isWeekly = (interval === 'W' || interval === '1wk');
+        const isMonthly = (interval === 'M' || interval === '1M' || interval === '1mo');
+        const isMultiDay = (isDaily || isWeekly || isMonthly);
         const now = new Date();
         const nowSec = Math.floor(now.getTime() / 1000);
         const cairoDateStr = now.toLocaleDateString('sv-SE', { timeZone: 'Africa/Cairo' });
         const lastCandle = candles[candles.length - 1];
 
-        if (isDaily) {
-          const lastDate = lastCandle.dateStr ? lastCandle.dateStr.slice(0, 10) : '';
-          if (lastDate === cairoDateStr) {
+        if (isMultiDay) {
+          if (isDaily) {
+            const lastDate = lastCandle.dateStr ? lastCandle.dateStr.slice(0, 10) : '';
+            if (lastDate === cairoDateStr) {
+              lastCandle.close = Number(quote.price);
+              lastCandle.high = Math.max(Number(lastCandle.high || 0), Number(quote.price));
+              const pLow = (lastCandle.low != null && Number(lastCandle.low) > 0) ? Number(lastCandle.low) : Number(quote.price);
+              lastCandle.low = Math.min(pLow, Number(quote.price));
+              if (quote.volume > 0) lastCandle.volume = Number(quote.volume);
+            } else if (isEgxTradingSessionNow()) {
+              const todayStartSec = Math.floor(new Date(cairoDateStr + 'T10:00:00+02:00').getTime() / 1000);
+              candles.push({
+                time: todayStartSec,
+                dateStr: cairoDateStr + ' 10:00:00',
+                open: Number(quote.price - (quote.changeAbs || 0)),
+                high: Math.max(Number(quote.price), Number(quote.price - (quote.changeAbs || 0))),
+                low: Math.min(Number(quote.price), Number(quote.price - (quote.changeAbs || 0))),
+                close: Number(quote.price),
+                volume: Number(quote.volume || 0)
+              });
+            }
+          } else {
+            // أسبوعي أو شهري: تحديث الشمعة الحالية الجارية فقط دون إنشاء شمعة يومية منفصلة
             lastCandle.close = Number(quote.price);
             lastCandle.high = Math.max(Number(lastCandle.high || 0), Number(quote.price));
             const pLow = (lastCandle.low != null && Number(lastCandle.low) > 0) ? Number(lastCandle.low) : Number(quote.price);
             lastCandle.low = Math.min(pLow, Number(quote.price));
-            if (quote.volume > 0) lastCandle.volume = Number(quote.volume);
-          } else if (isEgxTradingSessionNow()) {
-            const todayStartSec = Math.floor(new Date(cairoDateStr + 'T10:00:00+02:00').getTime() / 1000);
-            candles.push({
-              time: todayStartSec,
-              dateStr: cairoDateStr + ' 10:00:00',
-              open: Number(quote.price - (quote.changeAbs || 0)),
-              high: Math.max(Number(quote.price), Number(quote.price - (quote.changeAbs || 0))),
-              low: Math.min(Number(quote.price), Number(quote.price - (quote.changeAbs || 0))),
-              close: Number(quote.price),
-              volume: Number(quote.volume || 0)
-            });
           }
         } else {
           // الفريمات اللحظية للمؤشرات (1m, 5m, 15m, 60m):
@@ -2462,12 +2474,15 @@ async function enrichCandlesWithHalanRealtime(symbol, interval, candles) {
     const isin = await HalanBrokerage.resolveIsin(clean);
     if (!isin) return candles;
 
-    const isDaily = (interval === 'D' || interval === '1d' || interval === 'W' || interval === '1wk');
+    const isDaily = (interval === 'D' || interval === '1d');
+    const isWeekly = (interval === 'W' || interval === '1wk');
+    const isMonthly = (interval === 'M' || interval === '1M' || interval === '1mo');
+    const isMultiDay = (isDaily || isWeekly || isMonthly);
 
     // الأولوية الأولى: السعر الفوري من Younit Live، والاحتياطي: حالا
     const quote = YounitEngine.getLiveQuote(clean) || await HalanBrokerage.getSharedQuote(isin, 1800, 3000);
 
-    if (isDaily) {
+    if (isMultiDay) {
       if (!quote || !quote.lastTradePrice) return candles;
       const qLow = Number(quote.lowPrice);
       const qHigh = Number(quote.highPrice);
@@ -2479,26 +2494,34 @@ async function enrichCandlesWithHalanRealtime(symbol, interval, candles) {
       const now = new Date();
       const cairoDateStr = now.toLocaleDateString('sv-SE', { timeZone: 'Africa/Cairo' });
       const lastCandle = candles.length > 0 ? candles[candles.length - 1] : null;
-      const lastDate = lastCandle && lastCandle.dateStr ? lastCandle.dateStr.slice(0, 10) : '';
 
-      if (lastCandle && lastDate === cairoDateStr) {
+      if (isDaily) {
+        const lastDate = lastCandle && lastCandle.dateStr ? lastCandle.dateStr.slice(0, 10) : '';
+        if (lastCandle && lastDate === cairoDateStr) {
+          lastCandle.close = qLast;
+          lastCandle.high = Math.max(Number(lastCandle.high || safeHigh), safeHigh);
+          const prevLow = (lastCandle.low != null && Number(lastCandle.low) > 0) ? Number(lastCandle.low) : safeLow;
+          lastCandle.low = Math.min(prevLow, safeLow);
+          if (quote.cumVolume > 0) lastCandle.volume = Number(quote.cumVolume);
+        } else if (isEgxTradingSessionNow() && quote.cumVolume > 0) {
+          // إضافة شمعة للأسهم فقط إذا كان هناك تداول فعلي وحجم تداول في جلسة عمل رسمية
+          const todayStartSec = Math.floor(new Date(cairoDateStr + 'T10:00:00+02:00').getTime() / 1000);
+          candles.push({
+            time: todayStartSec,
+            dateStr: cairoDateStr + ' 10:00:00',
+            open: Number(quote.refPrice || qLast),
+            high: safeHigh,
+            low: safeLow,
+            close: qLast,
+            volume: Number(quote.cumVolume || 0)
+          });
+        }
+      } else if (lastCandle) {
+        // أسبوعي أو شهري: تحديث الشمعة الحالية الجارية فقط دون تشويه حجم تداول الشهر/الأسبوع التراكمي
         lastCandle.close = qLast;
         lastCandle.high = Math.max(Number(lastCandle.high || safeHigh), safeHigh);
         const prevLow = (lastCandle.low != null && Number(lastCandle.low) > 0) ? Number(lastCandle.low) : safeLow;
         lastCandle.low = Math.min(prevLow, safeLow);
-        if (quote.cumVolume > 0) lastCandle.volume = Number(quote.cumVolume);
-      } else if (isEgxTradingSessionNow() && quote.cumVolume > 0) {
-        // إضافة شمعة للأسهم فقط إذا كان هناك تداول فعلي وحجم تداول في جلسة عمل رسمية
-        const todayStartSec = Math.floor(new Date(cairoDateStr + 'T10:00:00+02:00').getTime() / 1000);
-        candles.push({
-          time: todayStartSec,
-          dateStr: cairoDateStr + ' 10:00:00',
-          open: Number(quote.refPrice || qLast),
-          high: safeHigh,
-          low: safeLow,
-          close: qLast,
-          volume: Number(quote.cumVolume || 0)
-        });
       }
       return candles;
     }

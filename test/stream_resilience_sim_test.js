@@ -323,6 +323,13 @@ async function runSimulation() {
   assert.ok('younitTokenValid' in preRes.body);
   console.log('PASS: /api/ai/pre-session-init -> 200 OK with Younit token check');
 
+  // Verify /api/candles with interval=M (Monthly timeframe support)
+  const monthlyRes = await req('/api/candles?symbol=COMI&interval=M&count=5');
+  assert.strictEqual(monthlyRes.status, 200);
+  assert.strictEqual(monthlyRes.body.interval, 'M');
+  assert.ok(Array.isArray(monthlyRes.body.candles));
+  console.log('PASS: /api/candles?symbol=COMI&interval=M -> 200 OK with monthly resolution');
+
   srv.kill('SIGINT');
 
   console.log('\n====================================================================');

@@ -118,7 +118,7 @@ const CustomChartEngine = {
 
     // دالة تنسيق التوقيت والتاريخ العربي المصري الرسمي
     const egyptTimeFormatter = (time) => {
-      const isDailyOrWeekly = (this.activeInterval === 'D' || this.activeInterval === 'W');
+      const isDailyOrWeekly = (this.activeInterval === 'D' || this.activeInterval === 'W' || this.activeInterval === 'M');
       return this.formatArabicChartDate(time, !isDailyOrWeekly);
     };
 
@@ -857,7 +857,7 @@ const CustomChartEngine = {
       this.activeInterval = currentChartInterval;
     }
 
-    const isDailyOrWeekly = (this.activeInterval === 'D' || this.activeInterval === 'W');
+    const isDailyOrWeekly = (this.activeInterval === 'D' || this.activeInterval === 'W' || this.activeInterval === 'M');
     if (this.mainChart) {
       try {
         this.mainChart.timeScale().applyOptions({ timeVisible: !isDailyOrWeekly });
@@ -1089,14 +1089,14 @@ const CustomChartEngine = {
     const lastCandle = this.candlesData[this.candlesData.length - 1];
     if (!lastCandle) return;
 
-    const nowSec = Math.floor(Date.now() / 1000);
-    const tf = (this.activeInterval || 'D').toUpperCase();
+    const rawTf = String(this.activeInterval || 'D');
+    const tf = rawTf.toUpperCase();
 
     let stepSec = 0;
-    if (tf === '1' || tf === '1M') stepSec = 60;
-    else if (tf === '5' || tf === '5M') stepSec = 300;
-    else if (tf === '15' || tf === '15M') stepSec = 900;
-    else if (tf === '60' || tf === '1H') stepSec = 3600;
+    if (rawTf === '1' || rawTf === '1m') stepSec = 60;
+    else if (rawTf === '5' || rawTf === '5m') stepSec = 300;
+    else if (rawTf === '15' || rawTf === '15m') stepSec = 900;
+    else if (rawTf === '60' || rawTf === '1h' || rawTf === '1H') stepSec = 3600;
 
     if (stepSec > 0) {
       const currentBucketTime = Math.floor(nowSec / stepSec) * stepSec;
@@ -3915,12 +3915,15 @@ const CustomChartEngine = {
       '60': '1س',
       'D': 'يومي',
       'W': 'أسبوعي',
-      'M': 'شهري'
+      'M': 'شهري',
+      '1M': 'شهري'
     };
     if (lbl) lbl.innerText = tfMap[tf] || tf;
 
     document.querySelectorAll('.tv-tf-menu-item').forEach(el => {
-      el.classList.toggle('active', el.getAttribute('data-tf') === tf);
+      const dataTf = el.getAttribute('data-tf');
+      const isMatch = (dataTf === tf) || (tf === 'M' && dataTf === '1M') || (tf === '1M' && dataTf === 'M');
+      el.classList.toggle('active', isMatch);
     });
     this.closeTfMenu();
   },

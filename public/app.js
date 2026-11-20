@@ -11,7 +11,7 @@ let watchlist = JSON.parse(localStorage.getItem('egx_watchlist') || '[]');
 // تذكر واستعادة آخر سهم تم فتحه كما طلب المستخدم
 const savedLastSymbol = localStorage.getItem('egx_last_symbol') || 'COMI';
 let currentChartSymbol = 'EGX:' + savedLastSymbol.replace(/^EGX:/i, '');
-let currentChartInterval = 'D'; // '1', '5', '15', '60', 'D', 'W'
+let currentChartInterval = 'D'; // '1', '5', '15', '60', 'D', 'W', 'M'
 let currentChartEngine = 'custom'; // الشارت المطور الخاص بنا هو الشارت الافتراضي اللحظي
 let currentLeaderTab = 'gainers';
 let currentQuickTag = localStorage.getItem('egx_screener_tag') || 'all';
@@ -1327,6 +1327,7 @@ function renderTradingViewWidget() {
   else if (intervalParam === '5') intervalParam = '5';
   else if (intervalParam === '1') intervalParam = '1';
   else if (intervalParam === 'W') intervalParam = 'W';
+  else if (intervalParam === 'M') intervalParam = 'M';
   else intervalParam = 'D';
 
   const embedUrl = `https://s.tradingview.com/widgetembed/?frameElementId=tv_chart_iframe&symbol=${encodeURIComponent(tvSymbol)}&interval=${intervalParam}&hidesidetoolbar=0&symboledit=1&saveimage=1&toolbarbg=0a1120&theme=dark&style=1&timezone=Africa%2FCairo&locale=ar_AE&studies=%5B%5D`;
