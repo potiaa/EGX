@@ -1550,6 +1550,12 @@ function toggleIndicatorsDropdown(event) {
   if (tfMenu) tfMenu.classList.add('hidden');
   if (cndMenu) cndMenu.classList.add('hidden');
 
+  // على شاشات الموبايل: فتح النافذة السفلية المخصصة للموبايل مباشرة لتجربة استخدام فائقة السلاسة
+  if (window.innerWidth <= 768) {
+    openIndicatorsModal();
+    return;
+  }
+
   const menu = document.getElementById('tvIndDropdownMenu');
   if (!menu) return;
   if (!menu.classList.contains('hidden')) {

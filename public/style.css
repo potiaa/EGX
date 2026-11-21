@@ -3095,10 +3095,15 @@ body {
   border-color: rgba(56, 189, 248, 0.4);
   color: #7dd3fc;
 }
-.tv-tf-dropdown-wrap:hover .tv-tf-dropdown-menu,
-.tv-candle-dropdown-wrap:hover .tv-tf-dropdown-menu,
-.tv-tf-dropdown-wrap:hover .tv-tf-dropdown-menu.hidden,
-.tv-candle-dropdown-wrap:hover .tv-tf-dropdown-menu.hidden,
+@media (hover: hover) and (pointer: fine) {
+  .tv-tf-dropdown-wrap:hover .tv-tf-dropdown-menu:not(.hidden),
+  .tv-candle-dropdown-wrap:hover .tv-tf-dropdown-menu:not(.hidden) {
+    display: flex !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
+  }
+}
 .tv-tf-dropdown-menu.force-open {
   display: flex !important;
   opacity: 1 !important;
@@ -3134,7 +3139,10 @@ body {
   background: transparent;
 }
 .tv-tf-dropdown-menu.hidden {
-  display: none;
+  display: none !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
 }
 .tv-tf-menu-item {
   padding: 7px 12px;
@@ -3381,15 +3389,16 @@ body {
 @media (max-width: 768px) {
   .tv-ind-dropdown-menu {
     position: fixed !important;
-    top: auto !important;
-    bottom: 60px !important;
+    top: 50% !important;
     left: 50% !important;
     right: auto !important;
-    transform: translateX(-50%) !important;
+    bottom: auto !important;
+    transform: translate(-50%, -50%) !important;
     width: min(340px, 94vw) !important;
-    max-height: 380px !important;
+    max-height: 80vh !important;
     box-shadow: 0 20px 50px rgba(0, 0, 0, 0.9) !important;
     border: 1px solid rgba(56, 189, 248, 0.35) !important;
+    z-index: 999999 !important;
   }
 }
 
@@ -3581,32 +3590,33 @@ body {
   color: #ef4444;
 }
 
-/* 2. شريط أدوات الرسم اليساري واللسان الجانبي المنزلق (Slide-out Tab) */
+/* 2. شريط أدوات الرسم اليساري واللسان الجانبي المنزلق (Slide-out Tab) — متموضع في الثلث الأسفل */
 .clt-side-tab {
   position: absolute;
-  top: 48px;
-  left: 0;
-  width: 14px;
-  height: 38px;
-  background: rgba(15, 23, 42, 0.88);
+  top: 72% !important;
+  transform: translateY(-50%) !important;
+  left: 0 !important;
+  width: 16px;
+  height: 44px;
+  background: rgba(15, 23, 42, 0.92);
   backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.25);
   border-left: none;
-  border-radius: 0 6px 6px 0;
+  border-radius: 0 8px 8px 0;
   color: #94a3b8;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  font-size: 12px;
+  font-size: 13px;
   z-index: 60;
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-  box-shadow: 2px 0 10px rgba(0, 0, 0, 0.3);
+  box-shadow: 2px 0 12px rgba(0, 0, 0, 0.4);
 }
 .clt-side-tab:hover {
   background: #0284c7;
   color: #ffffff;
-  width: 18px;
+  width: 20px;
 }
 
 .chart-left-toolbar {
@@ -4419,7 +4429,9 @@ body {
     left: 4px;
   }
   .clt-side-tab {
-    top: 40px;
+    top: 72% !important;
+    transform: translateY(-50%) !important;
+    left: 0 !important;
   }
   .tv-context-bar {
     height: 34px;

@@ -603,11 +603,16 @@ const CustomChartEngine = {
           dateObj = new Date(rawTime);
         }
         if (!isNaN(dateObj.getTime())) {
-          timeStr = new Intl.DateTimeFormat('sv-SE', {
+          const isIntraday = (this.activeInterval === '1' || this.activeInterval === '5' || this.activeInterval === '15' || this.activeInterval === '60');
+          const dtfOpts = {
             timeZone: 'Africa/Cairo',
-            year: 'numeric', month: '2-digit', day: '2-digit',
-            hour: '2-digit', minute: '2-digit'
-          }).format(dateObj).replace('T', ' ');
+            year: 'numeric', month: '2-digit', day: '2-digit'
+          };
+          if (isIntraday) {
+            dtfOpts.hour = '2-digit';
+            dtfOpts.minute = '2-digit';
+          }
+          timeStr = new Intl.DateTimeFormat('sv-SE', dtfOpts).format(dateObj).replace('T', ' ');
         }
       } catch (e) {}
     }
@@ -631,7 +636,7 @@ const CustomChartEngine = {
           <span class="ohlc-seg"><span class="lbl">L</span> <span class="val val-lo">${lo.toFixed(2)}</span></span>
           <span class="ohlc-seg"><span class="lbl">C</span> <span class="val ${colorClass}">${cl.toFixed(2)}</span></span>
           <span class="ohlc-seg"><span class="val ${colorClass}">${sign}${chg.toFixed(2)} (${sign}${chgPct.toFixed(2)}%)</span></span>
-          ${volFormatted ? `<span class="ohlc-seg ohlc-vol-seg"><span class="lbl">حجم تداول</span> <span class="val">${volFormatted}</span></span>` : ''}
+          ${volFormatted ? `<span class="ohlc-seg ohlc-vol-seg"><span class="lbl">V</span> <span class="val">${volFormatted}</span></span>` : ''}
           ${timeStr ? `<span class="ohlc-seg ohlc-time-seg" title="توقيت القاهرة"><span class="lbl">🕒</span> <span class="val">${timeStr}</span></span>` : ''}
         </div>
       </div>
@@ -3884,43 +3889,24 @@ const CustomChartEngine = {
 
   // إدارة قوائم الهيدر المنسدلة المدمجة (Hover للكمبيوتر / Click & Touch للموبايل)
   initHeaderDropdowns() {
+    const isFinePointer = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+
     // 1. قائمة الفريم الزمني
     const tfWrap = document.getElementById('tvTfDropdownWrap');
     const tfMenu = document.getElementById('tvTfDropdownMenu');
-    if (tfWrap && tfMenu && !tfWrap._hasHoverBound) {
+    if (tfWrap && tfMenu && !tfWrap._hasHoverBound && isFinePointer) {
       tfWrap._hasHoverBound = true;
       tfWrap.addEventListener('mouseenter', () => tfMenu.classList.remove('hidden'));
       tfWrap.addEventListener('mouseleave', () => tfMenu.classList.add('hidden'));
-      const tfBtn = document.getElementById('tvCurrentTfBtn');
-      if (tfBtn) {
-        const handleTfToggle = (e) => {
-          e.stopPropagation();
-          const cndMenu = document.getElementById('tvCandleDropdownMenu');
-          if (cndMenu) cndMenu.classList.add('hidden');
-          if (typeof closeIndicatorsDropdown === 'function') closeIndicatorsDropdown();
-          tfMenu.classList.toggle('hidden');
-        };
-        tfBtn.addEventListener('click', handleTfToggle);
-      }
     }
 
     // 2. قائمة نوع الشموع
     const cndWrap = document.getElementById('tvCandleDropdownWrap');
     const cndMenu = document.getElementById('tvCandleDropdownMenu');
-    if (cndWrap && cndMenu && !cndWrap._hasHoverBound) {
+    if (cndWrap && cndMenu && !cndWrap._hasHoverBound && isFinePointer) {
       cndWrap._hasHoverBound = true;
       cndWrap.addEventListener('mouseenter', () => cndMenu.classList.remove('hidden'));
       cndWrap.addEventListener('mouseleave', () => cndMenu.classList.add('hidden'));
-      const cndBtn = document.getElementById('tvCandleCurrentBtn');
-      if (cndBtn) {
-        const handleCndToggle = (e) => {
-          e.stopPropagation();
-          if (tfMenu) tfMenu.classList.add('hidden');
-          if (typeof closeIndicatorsDropdown === 'function') closeIndicatorsDropdown();
-          cndMenu.classList.toggle('hidden');
-        };
-        cndBtn.addEventListener('click', handleCndToggle);
-      }
     }
 
     window.addEventListener('click', () => {
