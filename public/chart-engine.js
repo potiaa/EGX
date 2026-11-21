@@ -2681,7 +2681,11 @@ const CustomChartEngine = {
         this.saveDrawings();
         this.selectedDrawing = newDrawing;
         canvas.style.pointerEvents = 'auto';
-        this.showContextBar(p2.x || p1.x, (p2.y || p1.y) - 45);
+        if (newDrawing.tool !== 'measure') {
+          this.showContextBar(p2.x || p1.x, (p2.y || p1.y) - 45);
+        } else {
+          this.hideContextBar();
+        }
       }
 
       this.tempDrawing = null;
@@ -2759,9 +2763,17 @@ const CustomChartEngine = {
         this.selectedDrawing = hit.drawing;
         canvas.style.pointerEvents = 'auto';
         this.redrawCanvas();
-        this.showContextBar(pos.x, pos.y - 45);
+        if (hit.drawing.tool !== 'measure') {
+          this.showContextBar(pos.x, pos.y - 45);
+        } else {
+          this.hideContextBar();
+        }
       } else {
-        // النقر في الفراغ: إلغاء التحديد وإخفاء الأشرطة
+        // النقر في الفراغ: إزالة مسطرة القياس المؤقتة فوراً (سلوك TradingView القياسي)
+        if (this.selectedDrawing && this.selectedDrawing.tool === 'measure') {
+          this.drawings = this.drawings.filter(d => d.id !== this.selectedDrawing.id);
+          this.saveDrawings();
+        }
         this.selectedDrawing = null;
         this.hideContextBar();
         this.closeAlertBubble();
@@ -2956,8 +2968,16 @@ const CustomChartEngine = {
         this.selectedDrawing = hit.drawing;
         canvas.style.pointerEvents = 'auto';
         this.redrawCanvas();
-        this.showContextBar(pos.x, pos.y - 45);
+        if (hit.drawing.tool !== 'measure') {
+          this.showContextBar(pos.x, pos.y - 45);
+        } else {
+          this.hideContextBar();
+        }
       } else if (this.selectedDrawing) {
+        if (this.selectedDrawing.tool === 'measure') {
+          this.drawings = this.drawings.filter(d => d.id !== this.selectedDrawing.id);
+          this.saveDrawings();
+        }
         this.selectedDrawing = null;
         this.hideContextBar();
         this.closeAlertBubble();
@@ -3034,11 +3054,20 @@ const CustomChartEngine = {
       const canvas = document.getElementById('chartDrawingCanvas');
       if (canvas) canvas.style.pointerEvents = 'auto';
       this.redrawCanvas();
-      this.showContextBar(x, y - 45);
+      if (drawHit.drawing.tool !== 'measure') {
+        this.showContextBar(x, y - 45);
+      } else {
+        this.hideContextBar();
+      }
       return;
     }
 
-    // 3. النقر في الفراغ: إلغاء تحديد الرسم وإخفاء الشريط العائم والفقاعات
+    // 3. النقر في الفراغ: إلغاء تحديد الرسم وإزالة أداة المسطرة المؤقتة إن وجدت
+    const hasMeasure = this.drawings.some(d => d.tool === 'measure');
+    if (hasMeasure) {
+      this.drawings = this.drawings.filter(d => d.tool !== 'measure');
+      this.saveDrawings();
+    }
     this.selectedDrawing = null;
     this.hideContextBar();
     this.closeAlertBubble();
@@ -3434,27 +3463,30 @@ const CustomChartEngine = {
       const bw = Math.abs(x2 - x1);
       const bh = Math.abs(y2 - y1);
 
-      // المستطيل المظلل الأزرق
-      ctx.save();
-      ctx.fillStyle = 'rgba(41, 98, 255, 0.15)';
-      ctx.fillRect(minX, minY, bw, bh);
-      ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = '#2962ff';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(minX, minY, bw, bh);
-
-      // خط الاتجاه القطري
-      ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
-      ctx.stroke();
-      ctx.restore();
-
       // الحسابات الكمية الدقيقة (السعر، النسبة، عدد الشموع، الوقت، والحجم الإجمالي)
       const p1Val = d.p1.price || (this.candleSeries ? this.candleSeries.coordinateToPrice(y1) : 0) || 0;
       const p2Val = d.p2.price || (this.candleSeries ? this.candleSeries.coordinateToPrice(y2) : 0) || 0;
       const diff = p2Val - p1Val;
       const diffPct = p1Val > 0 ? (diff / p1Val) * 100 : 0;
+      const isUp = diff >= 0;
+
+      // 1. تظليل شفاف خفيف جداً (0.07) يضمن بقاء الشموع والظلال مرئية بنقاء 100% دون أي حجب
+      ctx.save();
+      ctx.fillStyle = isUp ? 'rgba(8, 153, 129, 0.07)' : 'rgba(242, 54, 69, 0.07)';
+      ctx.fillRect(minX, minY, bw, bh);
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = isUp ? 'rgba(8, 153, 129, 0.7)' : 'rgba(242, 54, 69, 0.7)';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(minX, minY, bw, bh);
+
+      // خط الاتجاه القطري الداخلي
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = isUp ? 'rgba(8, 153, 129, 0.45)' : 'rgba(242, 54, 69, 0.45)';
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      ctx.restore();
 
       let barCount = 1;
       let totalVol = 0;
@@ -3489,16 +3521,33 @@ const CustomChartEngine = {
         }
       }
 
-      // بطاقة معلومات TradingView العائمة (Measure Info Card)
-      const cardW = 165;
-      const cardH = 58;
-      const cardX = Math.max(10, Math.min(canvasW - cardW - 10, minX + bw / 2 - cardW / 2));
-      const cardY = Math.max(10, Math.min(canvasH - cardH - 10, minY + bh / 2 - cardH / 2));
+      // 2. بطاقة معلومات المسطرة العائمة المضغوطة (Floating Compact Measure HUD Badge)
+      // في TradingView يتم وضع البطاقة عند نقطة النهاية P2 خارج المستطيل حتى لا تغطي الشموع إطلاقاً!
+      const cardW = 152;
+      const cardH = 46;
+      let cardX = x2 - cardW / 2;
+      cardX = Math.max(8, Math.min(canvasW - cardW - 8, cardX));
+
+      let cardY = 0;
+      if (y2 < y1) {
+        // حركة صاعدة: وضع البطاقة أعلى نقطة النهاية P2 خارج مساحة الشموع
+        cardY = y2 - cardH - 10;
+        if (cardY < 8) cardY = y2 + 10;
+      } else {
+        // حركة هابطة: وضع البطاقة أسفل نقطة النهاية P2 خارج مساحة الشموع
+        cardY = y2 + 10;
+        if (cardY + cardH > canvasH - 8) cardY = y2 - cardH - 10;
+      }
 
       ctx.save();
       ctx.setLineDash([]);
-      ctx.fillStyle = 'rgba(26, 30, 42, 0.94)';
-      ctx.strokeStyle = '#363a45';
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetY = 2;
+
+      // خلفية زجاجية داكنة خفيفة وحافة ملونة ناعمة
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+      ctx.strokeStyle = isUp ? 'rgba(8, 153, 129, 0.6)' : 'rgba(242, 54, 69, 0.6)';
       ctx.lineWidth = 1;
       ctx.beginPath();
       if (ctx.roundRect) ctx.roundRect(cardX, cardY, cardW, cardH, 6);
@@ -3506,23 +3555,26 @@ const CustomChartEngine = {
       ctx.fill();
       ctx.stroke();
 
-      const isUp = diff >= 0;
+      // إيقاف الظل وضبط الاتجاه القياسي LTR للأرقام لمنع قلب الإشارات والنسب
+      ctx.shadowColor = 'transparent';
+      ctx.direction = 'ltr';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+
       const sign = isUp ? '+' : '';
-      const chgColor = isUp ? '#089981' : '#f23645';
-
-      ctx.font = 'bold 11.5px Inter, sans-serif';
-      ctx.fillStyle = chgColor;
-      ctx.fillText(`${sign}${diff.toFixed(2)} (${sign}${diffPct.toFixed(2)}%)`, cardX + 8, cardY + 18);
-
-      ctx.font = '10.5px Inter, sans-serif';
-      ctx.fillStyle = '#d1d4dc';
-      const timeText = timeDiffStr ? `${barCount} bars (${timeDiffStr})` : `${barCount} bars`;
-      ctx.fillText(timeText, cardX + 8, cardY + 34);
-
-      ctx.font = '10px Inter, sans-serif';
-      ctx.fillStyle = '#787b86';
       const volText = totalVol >= 1e6 ? `${(totalVol / 1e6).toFixed(2)}M` : (totalVol >= 1e3 ? `${(totalVol / 1e3).toFixed(1)}K` : totalVol);
-      ctx.fillText(`Vol: ${volText}`, cardX + 8, cardY + 49);
+
+      // السطر الأول: التغير في السعر والنسبة المئوية
+      ctx.font = 'bold 12px Inter, -apple-system, sans-serif';
+      ctx.fillStyle = isUp ? '#00e676' : '#ff3b69';
+      ctx.fillText(`${sign}${diff.toFixed(2)} (${sign}${diffPct.toFixed(2)}%)`, cardX + 10, cardY + 16);
+
+      // السطر الثاني: عدد الشموع والوقت والحجم
+      ctx.font = '10px Inter, -apple-system, sans-serif';
+      ctx.fillStyle = '#94a3b8';
+      const durationText = timeDiffStr ? `, ${timeDiffStr}` : '';
+      ctx.fillText(`${barCount} bars${durationText} | V: ${volText}`, cardX + 10, cardY + 32);
+
       ctx.restore();
     }
 
@@ -3573,7 +3625,7 @@ const CustomChartEngine = {
           { x: x2, y: y2 },
           { x: (x1 + x2) / 2, y: (y1 + y2) / 2 + chOff }
         ].forEach(pt => drawTvHandle(pt.x, pt.y));
-      } else {
+      } else if (d.tool !== 'measure') {
         [ { x: x1, y: y1 }, { x: x2, y: y2 } ].forEach(pt => drawTvHandle(pt.x, pt.y));
       }
     }
@@ -3586,7 +3638,10 @@ const CustomChartEngine = {
   // ========================================================
   showContextBar(x, y) {
     const bar = document.getElementById('chartDrawingContextBar');
-    if (!bar || !this.selectedDrawing) return;
+    if (!bar || !this.selectedDrawing || this.selectedDrawing.tool === 'measure') {
+      this.hideContextBar();
+      return;
+    }
 
     this.initContextBar();
     bar.classList.remove('hidden');
