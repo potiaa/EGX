@@ -3647,10 +3647,22 @@ async function sendCopilotMessage() {
       body: JSON.stringify({ symbol: sym, message: msg, mode: 'pro', geminiApiKey: savedGemKey })
     }).then(r => r.json());
     if (res && res.success) {
+      const providerLabel = res.provider === 'coarena' ? 'Coarena Model API' : (res.geminiConnected ? 'Cloud AI' : 'Local Quant Engine');
       const modelTag = res.geminiConnected
-        ? `<span style="color:#10b981; font-weight:800; font-size:11px;">● متصـل بـ ${res.model}</span>`
+        ? `<span style="color:#10b981; font-weight:800; font-size:11px;">● متصـل بـ ${res.model} (${providerLabel})</span>`
         : `<span style="color:#fbbf24; font-weight:800; font-size:11px;">⚡ ${res.model}</span>`;
-      bDiv.innerHTML = `<div style="margin-bottom:6px;">${modelTag}</div><div>${formatCopilotMarkdown(res.answer || '')}</div>`;
+
+      let feedbackHtml = '';
+      if (res.requestId) {
+        feedbackHtml = `
+          <div class="copilot-feedback-row" id="fb-${res.requestId}">
+            <span class="copilot-feedback-lbl">تقييم دقة التحليل:</span>
+            <button type="button" class="copilot-fb-btn up" onclick="rateCopilotReply('${res.requestId}', 'up', this)" title="إجابة ممتازة ودقيقة">👍 دقيق</button>
+            <button type="button" class="copilot-fb-btn down" onclick="rateCopilotReply('${res.requestId}', 'down', this)" title="تحتاج مراجعة">👎 غير دقيق</button>
+          </div>
+        `;
+      }
+      bDiv.innerHTML = `<div style="margin-bottom:6px;">${modelTag}</div><div>${formatCopilotMarkdown(res.answer || '')}</div>${feedbackHtml}`;
     } else {
       bDiv.textContent = 'تعذر الحصول على رد: ' + (res?.error || 'خطأ غير معروف');
     }
@@ -3658,6 +3670,28 @@ async function sendCopilotMessage() {
     bDiv.textContent = 'تعذر الاتصال بالخادم.';
   }
   log.scrollTop = log.scrollHeight;
+}
+
+async function rateCopilotReply(requestId, rating, btn) {
+  if (!requestId || !btn) return;
+  const parent = btn.closest('.copilot-feedback-row');
+  try {
+    btn.disabled = true;
+    const res = await fetch('/api/ai/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ requestId, rating })
+    }).then(r => r.json());
+    if (res && (res.ok || res.success || res.status === 200)) {
+      if (parent) {
+        parent.innerHTML = `<span class="copilot-fb-success">✓ تم إرسال تقييمك بنجاح إلى Coarena (${rating === 'up' ? '👍 دقيق' : '👎 غير دقيق'})</span>`;
+      }
+    } else {
+      btn.disabled = false;
+    }
+  } catch (e) {
+    btn.disabled = false;
+  }
 }
 
 async function openTrackRecordModal() {

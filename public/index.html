@@ -371,53 +371,171 @@
               <div class="chart-left-toolbar" id="chartLeftToolbar">
                 <button class="clt-toggle-btn" id="cltToggleBtn" onclick="CustomChartEngine.toggleLeftToolbar()" title="طي / إظهار شريط الرسم">◀</button>
                 <div class="clt-items-box">
-                  <!-- المغناطيس الذكي -->
-                  <button class="clt-tool-btn" data-tool="magnet" onclick="CustomChartEngine.toggleMagnet()" title="المغناطيس الذكي (Snap to OHLC)">🧲</button>
-                  <div class="clt-divider"></div>
+                  <!-- المؤشر / Crosshair القياسي -->
+                  <button class="clt-tool-btn" data-tool="cursor" onclick="CustomChartEngine.setTool(null)" title="مؤشر التقاطع (Crosshair)">
+                    <span class="clt-icon">
+                      <svg width="18" height="18" viewBox="0 0 28 28" fill="currentColor">
+                        <path d="M14 2a1 1 0 0 1 1 1v10h10a1 1 0 1 1 0 2H15v10a1 1 0 1 1-2 0V15H3a1 1 0 1 1 0-2h10V3a1 1 0 0 1 1-1z"/>
+                      </svg>
+                    </span>
+                  </button>
 
-                  <!-- مجموعة أدوات الخطوط مع قائمة فرعية منبثقة -->
-                  <div class="clt-group-wrap">
-                    <button class="clt-tool-btn" data-tool="trendline" onclick="CustomChartEngine.setTool('trendline')" title="أدوات الخطوط">
-                      <span class="clt-icon">📈</span>
-                      <span class="clt-arrow">›</span>
-                    </button>
-                    <div class="clt-flyout-menu">
-                      <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('lines', 'trendline')">📈 خط اتجاه (Trendline)</div>
-                      <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('lines', 'ray')">↗️ شعاع ممتد (Ray)</div>
-                      <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('lines', 'hline')">➖ خط أفقي (Horizontal Line)</div>
-                      <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('lines', 'vline')">│ خط رأسي (Vertical Line)</div>
-                      <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('lines', 'channel')">⫽ قناة متوازية (Channel)</div>
-                    </div>
-                  </div>
-
-                  <!-- مجموعة أدوات فيبوناتشي مع قائمة فرعية منبثقة -->
-                  <div class="clt-group-wrap">
-                    <button class="clt-tool-btn" data-tool="fibonacci" onclick="CustomChartEngine.setTool('fibonacci')" title="أدوات فيبوناتشي">
-                      <span class="clt-icon">📊</span>
-                      <span class="clt-arrow">›</span>
-                    </button>
-                    <div class="clt-flyout-menu">
-                      <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('fib', 'fibonacci')">📊 تصحيح فيبوناتشي (Retracement)</div>
-                      <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('fib', 'fib_ext')">📈 امتداد فيبوناتشي (Extension)</div>
-                    </div>
-                  </div>
-
-                  <!-- مجموعة الأشكال والمناطق مع قائمة فرعية منبثقة -->
-                  <div class="clt-group-wrap">
-                    <button class="clt-tool-btn" data-tool="box" onclick="CustomChartEngine.setTool('box')" title="الأشكال والمناطق">
-                      <span class="clt-icon">⏹️</span>
-                      <span class="clt-arrow">›</span>
-                    </button>
-                    <div class="clt-flyout-menu">
-                      <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('shapes', 'box')">⏹️ منطقة دعم/مقاومة (Zone Box)</div>
-                      <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('shapes', 'circle')">⭕ دائرة / بيضاوي (Circle)</div>
-                      <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('shapes', 'measure')">📐 مسطرة قياس التغير (Measure)</div>
-                    </div>
-                  </div>
+                  <!-- المغناطيس الذكي (Smart Magnet - Snap to OHLC) -->
+                  <button class="clt-tool-btn" data-tool="magnet" onclick="CustomChartEngine.toggleMagnet()" title="المغناطيس الذكي (Snap to OHLC)">
+                    <span class="clt-icon">
+                      <svg width="18" height="18" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M8 5v8a6 6 0 0 0 12 0V5" stroke-linecap="round"/>
+                        <path d="M8 5h4M16 5h4" stroke-width="2.5"/>
+                        <path d="M8 9h4M16 9h4" stroke-width="1.5" stroke-dasharray="1 1"/>
+                      </svg>
+                    </span>
+                  </button>
 
                   <div class="clt-divider"></div>
-                  <!-- مسح جميع الرسومات -->
-                  <button class="clt-tool-btn clt-btn-danger" onclick="CustomChartEngine.clearAllDrawings()" title="مسح جميع الرسومات">🗑️</button>
+
+                  <!-- مجموعة أدوات الخطوط مع قائمة فرعية منبثقة (TradingView Trend Line Tools) -->
+                  <div class="clt-group-wrap">
+                    <button class="clt-tool-btn" data-tool="trendline" id="btnGroupLines" onclick="CustomChartEngine.setTool('trendline')" title="أدوات الخطوط (Trend Lines)">
+                      <span class="clt-icon" id="iconGroupLines">
+                        <svg width="18" height="18" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
+                          <circle cx="6.5" cy="21.5" r="2.5" fill="currentColor"/>
+                          <circle cx="21.5" cy="6.5" r="2.5" fill="currentColor"/>
+                          <path d="M8.5 19.5l11-11" stroke-linecap="round"/>
+                        </svg>
+                      </span>
+                      <span class="clt-arrow">
+                        <svg width="6" height="6" viewBox="0 0 6 6"><polygon points="0,6 6,6 6,0" fill="currentColor"/></svg>
+                      </span>
+                    </button>
+                    <div class="clt-flyout-menu">
+                      <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('lines', 'trendline')">
+                        <svg width="16" height="16" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
+                          <circle cx="6.5" cy="21.5" r="2.5" fill="currentColor"/>
+                          <circle cx="21.5" cy="6.5" r="2.5" fill="currentColor"/>
+                          <path d="M8.5 19.5l11-11" stroke-linecap="round"/>
+                        </svg>
+                        <span>خط اتجاه (Trend Line)</span>
+                        <span class="clt-shortcut">Alt+T</span>
+                      </div>
+                      <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('lines', 'ray')">
+                        <svg width="16" height="16" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
+                          <circle cx="6.5" cy="21.5" r="2.5" fill="currentColor"/>
+                          <path d="M8.5 19.5l14-14" stroke-linecap="round"/>
+                          <path d="M17 5.5h5.5V11" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                        <span>شعاع ممتد (Ray)</span>
+                      </div>
+                      <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('lines', 'hline')">
+                        <svg width="16" height="16" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
+                          <circle cx="14" cy="14" r="2.5" fill="currentColor"/>
+                          <path d="M3 14h22" stroke-linecap="round"/>
+                        </svg>
+                        <span>خط أفقي (Horizontal Line)</span>
+                        <span class="clt-shortcut">Alt+H</span>
+                      </div>
+                      <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('lines', 'vline')">
+                        <svg width="16" height="16" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
+                          <circle cx="14" cy="14" r="2.5" fill="currentColor"/>
+                          <path d="M14 3v22" stroke-linecap="round"/>
+                        </svg>
+                        <span>خط رأسي (Vertical Line)</span>
+                        <span class="clt-shortcut">Alt+V</span>
+                      </div>
+                      <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('lines', 'channel')">
+                        <svg width="16" height="16" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
+                          <path d="M4 19l14-14M10 23l14-14" stroke-linecap="round"/>
+                          <path d="M7 21l14-14" stroke-width="1.2" stroke-dasharray="2 2"/>
+                        </svg>
+                        <span>قناة متوازية (Parallel Channel)</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- مجموعة أدوات فيبوناتشي (TradingView Fibonacci Tools) -->
+                  <div class="clt-group-wrap">
+                    <button class="clt-tool-btn" data-tool="fibonacci" id="btnGroupFib" onclick="CustomChartEngine.setTool('fibonacci')" title="أدوات فيبوناتشي (Fibonacci)">
+                      <span class="clt-icon" id="iconGroupFib">
+                        <svg width="18" height="18" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.6">
+                          <path d="M4 6h20M4 11h20M4 17h20M4 22h20"/>
+                          <circle cx="6" cy="22" r="2" fill="currentColor"/>
+                          <circle cx="22" cy="6" r="2" fill="currentColor"/>
+                          <path d="M6 22L22 6" stroke-width="1.2" stroke-dasharray="2 2"/>
+                        </svg>
+                      </span>
+                      <span class="clt-arrow">
+                        <svg width="6" height="6" viewBox="0 0 6 6"><polygon points="0,6 6,6 6,0" fill="currentColor"/></svg>
+                      </span>
+                    </button>
+                    <div class="clt-flyout-menu">
+                      <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('fib', 'fibonacci')">
+                        <svg width="16" height="16" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.6">
+                          <path d="M4 6h20M4 11h20M4 17h20M4 22h20"/>
+                          <circle cx="6" cy="22" r="2" fill="currentColor"/>
+                          <circle cx="22" cy="6" r="2" fill="currentColor"/>
+                          <path d="M6 22L22 6" stroke-width="1.2" stroke-dasharray="2 2"/>
+                        </svg>
+                        <span>تصحيح فيبوناتشي (Retracement)</span>
+                        <span class="clt-shortcut">Alt+F</span>
+                      </div>
+                      <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('fib', 'fib_ext')">
+                        <svg width="16" height="16" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.6">
+                          <path d="M4 5h20M4 10h20M4 15h20M4 20h20M4 25h20"/>
+                          <path d="M5 23l6-10 6 5 6-12" stroke-width="1.4"/>
+                        </svg>
+                        <span>امتداد فيبوناتشي (Extension)</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- مجموعة الأشكال والمناطق (TradingView Geometric Shapes) -->
+                  <div class="clt-group-wrap">
+                    <button class="clt-tool-btn" data-tool="box" id="btnGroupShapes" onclick="CustomChartEngine.setTool('box')" title="الأشكال والمناطق (Geometric Shapes)">
+                      <span class="clt-icon" id="iconGroupShapes">
+                        <svg width="18" height="18" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
+                          <rect x="5" y="7" width="18" height="14" rx="1.5"/>
+                        </svg>
+                      </span>
+                      <span class="clt-arrow">
+                        <svg width="6" height="6" viewBox="0 0 6 6"><polygon points="0,6 6,6 6,0" fill="currentColor"/></svg>
+                      </span>
+                    </button>
+                    <div class="clt-flyout-menu">
+                      <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('shapes', 'box')">
+                        <svg width="16" height="16" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
+                          <rect x="5" y="7" width="18" height="14" rx="1.5"/>
+                        </svg>
+                        <span>مستطيل / منطقة (Rectangle)</span>
+                      </div>
+                      <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('shapes', 'circle')">
+                        <svg width="16" height="16" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
+                          <ellipse cx="14" cy="14" rx="10" ry="8"/>
+                        </svg>
+                        <span>دائرة / بيضاوي (Circle)</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- أداة مسطرة القياس المستقلة (TradingView Measure Tool) -->
+                  <button class="clt-tool-btn" data-tool="measure" onclick="CustomChartEngine.setTool('measure')" title="مسطرة قياس المدى والتغير (Measure)">
+                    <span class="clt-icon">
+                      <svg width="18" height="18" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
+                        <rect x="4" y="6" width="20" height="16" rx="2" stroke-dasharray="2 2"/>
+                        <path d="M4 14h20M14 6v16" stroke-width="1.2"/>
+                        <path d="M8 11v3M20 11v3M11 9h3M11 19h3" stroke-width="1.2"/>
+                      </svg>
+                    </span>
+                  </button>
+
+                  <div class="clt-divider"></div>
+
+                  <!-- مسح جميع الرسومات (Clear All Drawings) -->
+                  <button class="clt-tool-btn clt-btn-danger" onclick="CustomChartEngine.clearAllDrawings()" title="مسح جميع الرسومات (Clear All Drawings)">
+                    <span class="clt-icon">
+                      <svg width="18" height="18" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
+                        <path d="M5 8h18M10 8V5a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v3M19 8v14a2 2 0 0 1-2 2H11a2 2 0 0 1-2-2V8M12 12v7M16 12v7" stroke-linecap="round" stroke-linejoin="round"/>
+                      </svg>
+                    </span>
+                  </button>
                 </div>
               </div>
 
@@ -474,6 +592,62 @@
 
               <!-- الشريط العائم القابل للتحريك لأدوات تعديل الرسم (Floating Context Bar) مطابق تماماً لـ TradingView -->
               <div id="chartDrawingContextBar" class="tv-context-bar hidden">
+                <!-- مقبض سحب الشريط العائم (⋮⋮) في أقصى اليسار -->
+                <div class="tv-ctx-drag-handle" id="ctxDragHandle" title="اسحب لتحريك الشريط">
+                  <svg width="12" height="16" viewBox="0 0 12 16" fill="currentColor">
+                    <circle cx="3" cy="3" r="1.5"/><circle cx="9" cy="3" r="1.5"/>
+                    <circle cx="3" cy="8" r="1.5"/><circle cx="9" cy="8" r="1.5"/>
+                    <circle cx="3" cy="13" r="1.5"/><circle cx="9" cy="13" r="1.5"/>
+                  </svg>
+                </div>
+
+                <div class="tv-ctx-sep"></div>
+
+                <!-- زر لون الخط والشفافية (Stroke Color Swatch Circle) -->
+                <button class="tv-ctx-btn tv-ctx-color-circle-btn" id="ctxBtnColor" title="لون الخط والشفافية" onclick="CustomChartEngine.toggleContextColorPicker(event, 'stroke')">
+                  <span class="tv-ctx-circle-swatch" id="ctxLineColorSwatch" style="background:#2962ff;"></span>
+                </button>
+
+                <!-- زر لون الخلفية والشفافية (Fill Color Swatch Circle - للأشكال والمناطق والقنوات) -->
+                <button class="tv-ctx-btn tv-ctx-color-circle-btn" id="ctxBtnFillColor" title="لون الخلفية والشفافية" onclick="CustomChartEngine.toggleContextColorPicker(event, 'fill')">
+                  <span class="tv-ctx-circle-swatch tv-ctx-fill-swatch" id="ctxFillColorSwatch" style="background:rgba(41,98,255,0.18);"></span>
+                </button>
+
+                <div class="tv-ctx-sep"></div>
+
+                <!-- محدد السُمك السريع (1px, 2px, 3px, 4px) مع سهم TradingView -->
+                <button class="tv-ctx-btn tv-ctx-thick-btn" id="ctxBtnThickness" title="تغيير سُمك الخط" onclick="CustomChartEngine.cycleDrawingThickness()">
+                  <span id="ctxThicknessLabel">2px</span>
+                  <span class="ctx-dash">—</span>
+                </button>
+
+                <!-- محدد نمط الخط (صلب، متقطع، منقط) -->
+                <button class="tv-ctx-btn tv-ctx-pattern-btn" id="ctxBtnPattern" title="نمط الخط (صلب / متقطع / منقط)" onclick="CustomChartEngine.cycleDrawingPattern()">
+                  <span id="ctxPatternPreview">━━</span>
+                </button>
+
+                <div class="tv-ctx-sep"></div>
+
+                <!-- زر النص التوضيحي للرسم (T) -->
+                <button class="tv-ctx-btn tv-ctx-t-btn" id="ctxBtnText" title="نص الرسم والتسمية" onclick="CustomChartEngine.promptDrawingText()">
+                  <span class="ctx-t-letter">T</span>
+                </button>
+
+                <!-- زر الإعدادات المتقدمة (Gear / Cogwheel) -->
+                <button class="tv-ctx-btn" id="ctxBtnSettings" title="إعدادات الرسم المتقدمة" onclick="CustomChartEngine.openDrawingSettingsModal()">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="3"></circle>
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                  </svg>
+                </button>
+
+                <!-- زر القفل -->
+                <button class="tv-ctx-btn" id="ctxBtnLock" title="قفل / فتح الرسم" onclick="CustomChartEngine.toggleDrawingLock()">
+                  <span id="ctxLockIcon">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 9.9-1"></path></svg>
+                  </span>
+                </button>
+
                 <!-- قائمة المزيد (...) -->
                 <div class="tv-ctx-dropdown-wrap">
                   <button class="tv-ctx-btn" id="ctxBtnMore" title="المزيد من الخيارات" onclick="CustomChartEngine.toggleContextMoreMenu(event)">
@@ -481,63 +655,23 @@
                   </button>
                   <div class="tv-ctx-more-menu hidden" id="tvCtxMoreMenu">
                     <div class="tv-ctx-menu-item" onclick="CustomChartEngine.cloneSelectedDrawing()">
-                      <span class="item-icon">📋</span> تكرار الرسم
+                      <span class="item-icon">📋</span> تكرار الرسم (Clone)
                     </div>
                     <div class="tv-ctx-menu-item" onclick="CustomChartEngine.bringSelectedDrawingToFront()">
-                      <span class="item-icon">⬆️</span> إحضار للمقدمة
+                      <span class="item-icon">⬆️</span> إحضار للمقدمة (Bring to Front)
                     </div>
                     <div class="tv-ctx-menu-item" onclick="CustomChartEngine.sendSelectedDrawingToBack()">
-                      <span class="item-icon">⬇️</span> إرسال للخلف
+                      <span class="item-icon">⬇️</span> إرسال للخلف (Send to Back)
                     </div>
                   </div>
                 </div>
 
+                <div class="tv-ctx-sep"></div>
+
                 <!-- زر الحذف -->
-                <button class="tv-ctx-btn tv-ctx-btn-delete" id="ctxBtnDelete" title="حذف الرسم" onclick="CustomChartEngine.deleteSelectedDrawing()">
+                <button class="tv-ctx-btn tv-ctx-btn-delete" id="ctxBtnDelete" title="حذف الرسم (Delete)" onclick="CustomChartEngine.deleteSelectedDrawing()">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                 </button>
-
-                <!-- زر القفل -->
-                <button class="tv-ctx-btn" id="ctxBtnLock" title="قفل / فتح الرسم" onclick="CustomChartEngine.toggleDrawingLock()">
-                  <span id="ctxLockIcon">🔓</span>
-                </button>
-
-                <!-- زر الإعدادات المتقدمة (Gear / Cogwheel) -->
-                <button class="tv-ctx-btn" id="ctxBtnSettings" title="إعدادات الرسم المتقدمة" onclick="CustomChartEngine.openDrawingSettingsModal()">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="12" cy="12" r="3"></circle>
-                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-                  </svg>
-                </button>
-
-                <!-- محدد السُمك السريع (— 2px —) -->
-                <button class="tv-ctx-btn tv-ctx-thick-btn" id="ctxBtnThickness" title="تغيير سُمك الخط" onclick="CustomChartEngine.cycleDrawingThickness()">
-                  <span class="ctx-dash">—</span>
-                  <span id="ctxThicknessLabel">2px</span>
-                  <span class="ctx-dash">—</span>
-                </button>
-
-                <!-- زر النص التوضيحي للرسم (T) مع شريط اللون -->
-                <button class="tv-ctx-btn tv-ctx-t-btn" id="ctxBtnText" title="نص الرسم" onclick="CustomChartEngine.promptDrawingText()">
-                  <span class="ctx-t-letter">T</span>
-                  <span class="ctx-color-bar" id="ctxTextColorLine" style="background:#2962ff;"></span>
-                </button>
-
-                <!-- زر القلم واختيار اللون والشفافية (✏️) مع شريط اللون -->
-                <button class="tv-ctx-btn tv-ctx-color-btn" id="ctxBtnColor" title="اللون والشفافية" onclick="CustomChartEngine.toggleContextColorPicker(event)">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg>
-                  <span class="ctx-color-bar" id="ctxColorLine" style="background:#2962ff;"></span>
-                </button>
-
-                <!-- زر القوالب السريعة (⊞+) -->
-                <button class="tv-ctx-btn" id="ctxBtnTemplates" title="قوالب الأنماط السريعة" onclick="CustomChartEngine.cycleQuickColor()">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><line x1="17.5" y1="14" x2="17.5" y2="21"/><line x1="14" y1="17.5" x2="21" y2="17.5"/></svg>
-                </button>
-
-                <!-- مقبض سحب الشريط العائم (⋮⋮) -->
-                <div class="tv-ctx-drag-handle" id="ctxDragHandle" title="اسحب لتحريك الشريط">
-                  <span>⋮⋮</span>
-                </div>
               </div>
 
               <!-- نافذة اختيار اللون والشفافية المنبثقة (TradingView Color Picker with Opacity Slider) -->
@@ -632,6 +766,21 @@
                               <label class="tv-check-label"><input type="checkbox" id="tvSetExtendLeft"> لليسار</label>
                               <label class="tv-check-label"><input type="checkbox" id="tvSetExtendRight"> لليمين</label>
                             </div>
+                          </div>
+                          <div class="tv-form-row" id="tvSetFillRow">
+                            <label>تعبئة الخلفية:</label>
+                            <div class="tv-checkbox-group">
+                              <label class="tv-check-label"><input type="checkbox" id="tvSetFillCheck" checked> تفعيل الخلفية</label>
+                            </div>
+                          </div>
+                          <div class="tv-form-row" id="tvSetFillOpacityRow">
+                            <label>شفافية الخلفية:</label>
+                            <input type="range" min="0" max="100" value="18" class="tv-cp-slider" id="tvSetFillOpacitySlider" style="width:120px;" oninput="document.getElementById('tvSetFillOpacityVal').innerText = '%' + this.value">
+                            <span class="tv-cp-opacity-val" id="tvSetFillOpacityVal">%18</span>
+                          </div>
+                          <div class="tv-form-row">
+                            <label>ملصقات الأسعار:</label>
+                            <label class="tv-check-label"><input type="checkbox" id="tvSetShowPrice" checked> إظهار السعر</label>
                           </div>
                           <div class="tv-form-row">
                             <label>النص المعروض:</label>

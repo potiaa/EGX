@@ -5,7 +5,7 @@ const path = require('path');
 const { URL } = require('url');
 const { exec } = require('child_process');
 const { runQuantAnalysis } = require('./engine/quant');
-const { generateAutoSignalSummary, answerCopilotQuestion, TrackRecordStore, resolveGeminiApiKey, setRuntimeGeminiKey } = require('./engine/aiAnalyst');
+const { generateAutoSignalSummary, answerCopilotQuestion, TrackRecordStore, resolveGeminiApiKey, setRuntimeGeminiKey, sendCoarenaFeedback } = require('./engine/aiAnalyst');
 const { TelegramBot, NotificationLedger } = require('./engine/telegram');
 const { YounitEngine } = require('./engine/younit');
 const { runGate1Evaluation } = require('./engine/gate1');
@@ -4432,6 +4432,22 @@ function normalizeDigits(str) {
         });
       } catch (e) {
         sendJsonResponse(req, res, 400, { success: false, error: e.message });
+      }
+    });
+    return;
+  }
+
+  // API 9.05: تقييم ردود الذكاء الاصطناعي وإرسالها إلى Coarena Feedback API (POST https://coarena.ai/api/v1/feedback)
+  if (pathname === '/api/ai/feedback' && req.method === 'POST') {
+    let body = '';
+    req.on('data', chunk => body += chunk);
+    req.on('end', async () => {
+      try {
+        const { requestId, rating = 'up', note = null } = JSON.parse(body || '{}');
+        const resFb = await sendCoarenaFeedback(requestId, rating, note);
+        sendJsonResponse(req, res, resFb.ok ? 200 : 400, resFb);
+      } catch (e) {
+        sendJsonResponse(req, res, 500, { success: false, error: e.message });
       }
     });
     return;

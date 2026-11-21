@@ -2304,23 +2304,42 @@ const CustomChartEngine = {
     } catch (e) {}
   },
 
+  SUBTOOL_SVGS: {
+    trendline: '<svg width="18" height="18" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="6.5" cy="21.5" r="2.5" fill="currentColor"/><circle cx="21.5" cy="6.5" r="2.5" fill="currentColor"/><path d="M8.5 19.5l11-11" stroke-linecap="round"/></svg>',
+    ray: '<svg width="18" height="18" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="6.5" cy="21.5" r="2.5" fill="currentColor"/><path d="M8.5 19.5l14-14" stroke-linecap="round"/><path d="M17 5.5h5.5V11" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    hline: '<svg width="18" height="18" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="14" cy="14" r="2.5" fill="currentColor"/><path d="M3 14h22" stroke-linecap="round"/></svg>',
+    vline: '<svg width="18" height="18" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="14" cy="14" r="2.5" fill="currentColor"/><path d="M14 3v22" stroke-linecap="round"/></svg>',
+    channel: '<svg width="18" height="18" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19l14-14M10 23l14-14" stroke-linecap="round"/><path d="M7 21l14-14" stroke-width="1.2" stroke-dasharray="2 2"/></svg>',
+    fibonacci: '<svg width="18" height="18" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6h20M4 11h20M4 17h20M4 22h20"/><circle cx="6" cy="22" r="2" fill="currentColor"/><circle cx="22" cy="6" r="2" fill="currentColor"/><path d="M6 22L22 6" stroke-width="1.2" stroke-dasharray="2 2"/></svg>',
+    fib_ext: '<svg width="18" height="18" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 5h20M4 10h20M4 15h20M4 20h20M4 25h20"/><path d="M5 23l6-10 6 5 6-12" stroke-width="1.4"/></svg>',
+    box: '<svg width="18" height="18" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="7" width="18" height="14" rx="1.5"/></svg>',
+    circle: '<svg width="18" height="18" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="14" cy="14" rx="10" ry="8"/></svg>',
+    measure: '<svg width="18" height="18" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="6" width="20" height="16" rx="2" stroke-dasharray="2 2"/><path d="M4 14h20M14 6v16" stroke-width="1.2"/><path d="M8 11v3M20 11v3M11 9h3M11 19h3" stroke-width="1.2"/></svg>'
+  },
+
   setTool(tool) {
+    if (tool === 'cursor') tool = null;
     this.activeTool = this.activeTool === tool ? null : tool;
     const toolGroups = {
       trendline: ['trendline', 'ray', 'hline', 'vline', 'channel'],
       fibonacci: ['fibonacci', 'fib_ext'],
-      box: ['box', 'circle', 'measure']
+      box: ['box', 'circle'],
+      measure: ['measure']
     };
     document.querySelectorAll('.clt-tool-btn').forEach(b => {
       const dt = b.getAttribute('data-tool');
-      const isMatch = dt === this.activeTool || (toolGroups[dt] && toolGroups[dt].includes(this.activeTool));
-      b.classList.toggle('active', Boolean(isMatch));
+      if (dt === 'cursor') {
+        b.classList.toggle('active', this.activeTool == null);
+      } else {
+        const isMatch = dt === this.activeTool || (toolGroups[dt] && toolGroups[dt].includes(this.activeTool));
+        b.classList.toggle('active', Boolean(isMatch));
+      }
     });
 
     const canvas = document.getElementById('chartDrawingCanvas');
     if (canvas) {
-      canvas.style.pointerEvents = this.activeTool ? 'auto' : 'none';
-      canvas.style.cursor = this.activeTool ? 'crosshair' : 'default';
+      canvas.style.pointerEvents = (this.activeTool || this.selectedDrawing) ? 'auto' : 'none';
+      canvas.style.cursor = this.activeTool ? 'crosshair' : (this.selectedDrawing ? 'default' : 'default');
     }
   },
 
@@ -2516,16 +2535,21 @@ const CustomChartEngine = {
     return { x1, y1, x2, y2 };
   },
 
-  // فحص ما إذا كان المؤشر فوق أحد مقابض التوجيه (●━━━━●) أو جسم الرسم بدقة وحساسية عالية
+  // فحص ما إذا كان المؤشر فوق أحد مقابض التوجيه (TradingView Grab Handles) أو جسم الرسم
   hitTestHandles(x, y, d) {
     if (!d || !d.p1 || !d.p2) return null;
     const coords = this.getDrawingCoordinates(d);
     if (!coords) return null;
 
-    // مقبض النقطة الأولى p1
-    if (Math.hypot(x - coords.x1, y - coords.y1) <= 18) return 'p1';
-    // مقبض النقطة الثانية p2
-    if (Math.hypot(x - coords.x2, y - coords.y2) <= 18) return 'p2';
+    // مقبض النقطة الأولى p1 والنقطة الثانية p2
+    if (Math.hypot(x - coords.x1, y - coords.y1) <= 15) return 'p1';
+    if (Math.hypot(x - coords.x2, y - coords.y2) <= 15) return 'p2';
+
+    // مقابض زوايا المستطيل الأربعة (Box / Rectangle)
+    if (d.tool === 'box') {
+      if (Math.hypot(x - coords.x2, y - coords.y1) <= 15) return 'tr';
+      if (Math.hypot(x - coords.x1, y - coords.y2) <= 15) return 'bl';
+    }
 
     // فحص جسم الرسم
     if (d.tool === 'trendline' || d.tool === 'ray' || d.tool === 'channel') {
@@ -2596,31 +2620,37 @@ const CustomChartEngine = {
           opacity: 100,
           lineWidth: 2,
           lineStyle: 'solid',
-          isLocked: false
+          isLocked: false,
+          fillColor: '#2962ff',
+          fillOpacity: 18,
+          fillBg: true,
+          showPrice: true,
+          visibility: { '1m': true, '5m': true, '15m': true, '1h': true, 'D': true, 'W': true }
         };
         if (isFib) {
           newDrawing.fibLevels = isExt ? [
-            { lvl: 0.0, label: '0.0', color: '#94a3b8', enabled: true },
-            { lvl: 0.236, label: '0.236', color: '#38bdf8', enabled: true },
-            { lvl: 0.382, label: '0.382', color: '#10b981', enabled: true },
-            { lvl: 0.5, label: '0.5', color: '#f59e0b', enabled: true },
-            { lvl: 0.618, label: '0.618', color: '#ec4899', enabled: true },
-            { lvl: 0.786, label: '0.786', color: '#8b5cf6', enabled: true },
-            { lvl: 1.0, label: '1.0', color: '#ef4444', enabled: true },
+            { lvl: 0.0, label: '0.0', color: '#787b86', enabled: true },
+            { lvl: 0.236, label: '0.236', color: '#f23645', enabled: true },
+            { lvl: 0.382, label: '0.382', color: '#ff9800', enabled: true },
+            { lvl: 0.5, label: '0.5', color: '#4caf50', enabled: true },
+            { lvl: 0.618, label: '0.618', color: '#089981', enabled: true },
+            { lvl: 0.786, label: '0.786', color: '#00bcd4', enabled: true },
+            { lvl: 1.0, label: '1.0', color: '#787b86', enabled: true },
             { lvl: 1.272, label: '1.272', color: '#a855f7', enabled: true },
             { lvl: 1.414, label: '1.414', color: '#06b6d4', enabled: true },
-            { lvl: 1.618, label: '1.618', color: '#22c55e', enabled: true },
+            { lvl: 1.618, label: '1.618', color: '#2962ff', enabled: true },
             { lvl: 2.0, label: '2.0', color: '#eab308', enabled: true },
-            { lvl: 2.618, label: '2.618', color: '#f97316', enabled: true }
+            { lvl: 2.618, label: '2.618', color: '#9c27b0', enabled: true }
           ] : [
-            { lvl: 0.0, label: '0.0', color: '#94a3b8', enabled: true },
-            { lvl: 0.236, label: '0.236', color: '#38bdf8', enabled: true },
-            { lvl: 0.382, label: '0.382', color: '#10b981', enabled: true },
-            { lvl: 0.5, label: '0.5', color: '#f59e0b', enabled: true },
-            { lvl: 0.618, label: '0.618', color: '#ec4899', enabled: true },
-            { lvl: 0.786, label: '0.786', color: '#8b5cf6', enabled: true },
-            { lvl: 1.0, label: '1.0', color: '#ef4444', enabled: true },
-            { lvl: 1.618, label: '1.618', color: '#22c55e', enabled: true }
+            { lvl: 0.0, label: '0.0', color: '#787b86', enabled: true },
+            { lvl: 0.236, label: '0.236', color: '#f23645', enabled: true },
+            { lvl: 0.382, label: '0.382', color: '#ff9800', enabled: true },
+            { lvl: 0.5, label: '0.5', color: '#4caf50', enabled: true },
+            { lvl: 0.618, label: '0.618', color: '#089981', enabled: true },
+            { lvl: 0.786, label: '0.786', color: '#00bcd4', enabled: true },
+            { lvl: 1.0, label: '1.0', color: '#787b86', enabled: true },
+            { lvl: 1.618, label: '1.618', color: '#2962ff', enabled: true },
+            { lvl: 2.618, label: '2.618', color: '#9c27b0', enabled: true }
           ];
         }
         this.saveStateForUndo();
@@ -2686,7 +2716,10 @@ const CustomChartEngine = {
           color: '#2962ff',
           opacity: 100,
           lineWidth: 2,
-          lineStyle: 'solid'
+          lineStyle: 'solid',
+          fillColor: '#2962ff',
+          fillOpacity: 18,
+          fillBg: true
         };
         this.isDrawingAiming = true;
         this.isDrawingMouseDown = true;
@@ -2723,6 +2756,13 @@ const CustomChartEngine = {
         this.drawingDragDistance = (this.drawingDragDistance || 0) + Math.hypot(e.movementX || 0, e.movementY || 0);
       }
 
+      // تحديث نقطة المغناطيس الذكي اللحظية لعرض النقطة الزرقاء المتوهجة
+      if (this.isMagnetActive && (this.activeTool || this.isDrawingAiming)) {
+        this.lastSnapPoint = this.getSnappedPoint(pos.x, pos.y);
+      } else if (this.lastSnapPoint) {
+        this.lastSnapPoint = null;
+      }
+
       // الحالة الأولى: تحريك وتوجيه النقطة الثانية بحرية تامة مع الماوس بدون الحاجة للضغط المستمر
       if (this.isDrawingAiming && this.tempDrawing) {
         const cur = this.getSnappedPoint(pos.x, pos.y);
@@ -2731,13 +2771,20 @@ const CustomChartEngine = {
         return;
       }
 
-      // الحالة الثانية: تعديل نقاط توجيه الرسم بسحب المقبض (p1 أو p2) أو تحريك الرسم بالكامل
+      // الحالة الثانية: تعديل نقاط توجيه الرسم بسحب المقبض (p1 أو p2 أو زوايا المستطيل) أو تحريك الرسم بالكامل
       if (this.isDraggingHandle && this.selectedDrawing) {
+        if (this.selectedDrawing.isLocked) return;
         const cur = this.getSnappedPoint(pos.x, pos.y);
         if (this.draggingHandle === 'p1') {
           this.selectedDrawing.p1 = { time: cur.time, price: cur.price, logical: cur.logical, x: cur.x, y: cur.y };
         } else if (this.draggingHandle === 'p2') {
           this.selectedDrawing.p2 = { time: cur.time, price: cur.price, logical: cur.logical, x: cur.x, y: cur.y };
+        } else if (this.draggingHandle === 'tr') {
+          this.selectedDrawing.p2 = { ...this.selectedDrawing.p2, time: cur.time, logical: cur.logical, x: cur.x };
+          this.selectedDrawing.p1 = { ...this.selectedDrawing.p1, price: cur.price, y: cur.y };
+        } else if (this.draggingHandle === 'bl') {
+          this.selectedDrawing.p1 = { ...this.selectedDrawing.p1, time: cur.time, logical: cur.logical, x: cur.x };
+          this.selectedDrawing.p2 = { ...this.selectedDrawing.p2, price: cur.price, y: cur.y };
         } else if (this.draggingHandle === 'body') {
           const dx = pos.x - this.dragStartPos.x;
           const dy = pos.y - this.dragStartPos.y;
@@ -2753,13 +2800,22 @@ const CustomChartEngine = {
       // الحالة الثالثة: تحديث مؤشر الماوس عند التمرير فوق المقابض بعد الرسم
       if (this.selectedDrawing && !this.activeTool) {
         const handleHit = this.hitTestHandles(pos.x, pos.y, this.selectedDrawing);
-        if (handleHit === 'p1' || handleHit === 'p2') {
-          canvas.style.cursor = 'crosshair';
+        if (handleHit && handleHit !== 'body') {
+          canvas.style.cursor = 'pointer';
         } else if (handleHit === 'body') {
-          canvas.style.cursor = 'grab';
+          canvas.style.cursor = 'move';
         } else {
           canvas.style.cursor = 'default';
         }
+      } else if (this.isMagnetActive && this.activeTool) {
+        this.redrawCanvas();
+      }
+    });
+
+    canvas.addEventListener('mouseleave', () => {
+      if (this.lastSnapPoint) {
+        this.lastSnapPoint = null;
+        this.redrawCanvas();
       }
     });
 
@@ -2787,9 +2843,17 @@ const CustomChartEngine = {
       }
     });
 
-    // إلغاء الرسم أو التحديد عند الضغط على مفتاح Escape
+    // اختصارات لوحة المفاتيح القياسية لـ TradingView (Delete / Escape / Undo / Redo)
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
+      const activeTag = document.activeElement ? document.activeElement.tagName.toLowerCase() : '';
+      if (activeTag === 'input' || activeTag === 'textarea' || activeTag === 'select') return;
+
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (this.selectedDrawing && !this.selectedDrawing.isLocked) {
+          e.preventDefault();
+          this.deleteSelectedDrawing();
+        }
+      } else if (e.key === 'Escape') {
         if (this.isDrawingAiming) {
           this.tempDrawing = null;
           this.isDrawingAiming = false;
@@ -2801,6 +2865,16 @@ const CustomChartEngine = {
           canvas.style.pointerEvents = 'none';
           this.redrawCanvas();
         }
+      } else if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z')) {
+        e.preventDefault();
+        if (e.shiftKey) {
+          this.redoDrawing();
+        } else {
+          this.undoDrawing();
+        }
+      } else if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || e.key === 'Y')) {
+        e.preventDefault();
+        this.redoDrawing();
       }
     });
 
@@ -2990,11 +3064,30 @@ const CustomChartEngine = {
     if (this.tempDrawing) {
       this.renderSingleDrawing(ctx, this.tempDrawing, true, false);
     }
+
+    // 4. رسم مؤشر المغناطيس الذكي التفاعلي المتوهج (TradingView Smart Magnet Snap Dot)
+    if (this.isMagnetActive && this.lastSnapPoint && (this.activeTool || this.isDrawingAiming)) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(this.lastSnapPoint.x, this.lastSnapPoint.y, 4, 0, Math.PI * 2);
+      ctx.fillStyle = '#2962ff';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(this.lastSnapPoint.x, this.lastSnapPoint.y, 8, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(41, 98, 255, 0.45)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.restore();
+    }
   },
 
   // تحويل كود اللون السداسي ونسبة الشفافية إلى صيغة RGBA
   hexToRgba(hex, alphaPercent = 100) {
-    if (!hex) return 'rgba(56, 189, 248, 1)';
+    if (!hex) return 'rgba(41, 98, 255, 1)';
     if (hex.startsWith('rgba')) return hex;
     let clean = hex.replace('#', '');
     if (clean.length === 3) {
@@ -3011,6 +3104,11 @@ const CustomChartEngine = {
   renderSingleDrawing(ctx, d, isTemp = false, isSelected = false) {
     if (!d || !d.p1 || !d.p2) return;
 
+    // فحص الظهور حسب الفريم الزمني النشط (TradingView Timeframe Visibility)
+    if (d.visibility && this.activeInterval && d.visibility[this.activeInterval] === false) {
+      return;
+    }
+
     const coords = this.getDrawingCoordinates(d);
     if (!coords) return;
 
@@ -3019,10 +3117,10 @@ const CustomChartEngine = {
     const canvasW = ctx.canvas.width / (window.devicePixelRatio || 1);
     const canvasH = ctx.canvas.height / (window.devicePixelRatio || 1);
 
-    const baseColor = d.color || '#38bdf8';
+    const baseColor = d.color || '#2962ff';
     const opacity = d.opacity != null ? d.opacity : 100;
     const strokeColor = this.hexToRgba(baseColor, opacity);
-    const fillColor = this.hexToRgba(baseColor, Math.min(opacity, 18));
+    const fillColor = d.fillColor ? this.hexToRgba(d.fillColor, d.fillOpacity != null ? d.fillOpacity : 18) : this.hexToRgba(baseColor, d.fillOpacity != null ? d.fillOpacity : 18);
     const lineWidth = d.lineWidth || 2;
 
     ctx.save();
@@ -3030,7 +3128,7 @@ const CustomChartEngine = {
     ctx.fillStyle = strokeColor;
     ctx.lineWidth = lineWidth;
 
-    // تطبيق نمط الخط
+    // تطبيق نمط الخط (TradingView Line Styles)
     if (d.lineStyle === 'dashed') ctx.setLineDash([6, 6]);
     else if (d.lineStyle === 'dotted') ctx.setLineDash([2, 4]);
     else ctx.setLineDash([]);
@@ -3070,8 +3168,19 @@ const CustomChartEngine = {
       ctx.stroke();
 
       const priceVal = d.p1.price || (this.candleSeries ? this.candleSeries.coordinateToPrice(y1) : 0) || 0;
-      ctx.font = 'bold 10px Inter, sans-serif';
-      ctx.fillText(`خط أفقي: ${priceVal.toFixed(2)}`, 10, y1 - 4);
+      if (d.showPrice !== false) {
+        ctx.save();
+        ctx.setLineDash([]);
+        ctx.fillStyle = baseColor;
+        const tagText = priceVal.toFixed(2);
+        ctx.font = 'bold 11px Inter, sans-serif';
+        const tagW = ctx.measureText(tagText).width + 12;
+        const tagX = Math.max(10, canvasW - tagW - 6);
+        ctx.fillRect(tagX, y1 - 9, tagW, 18);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(tagText, tagX + 6, y1 + 4);
+        ctx.restore();
+      }
 
     } else if (d.tool === 'vline') {
       ctx.beginPath();
@@ -3080,25 +3189,39 @@ const CustomChartEngine = {
       ctx.stroke();
 
     } else if (d.tool === 'channel') {
-      const channelOffset = 30;
+      const channelOffset = d.channelOffset || 35;
+      // الخط العلوي
       ctx.beginPath();
       ctx.moveTo(x1, y1);
       ctx.lineTo(x2, y2);
       ctx.stroke();
 
+      // الخط السفلي الموازي
       ctx.beginPath();
       ctx.moveTo(x1, y1 + channelOffset);
       ctx.lineTo(x2, y2 + channelOffset);
       ctx.stroke();
 
-      ctx.fillStyle = fillColor;
+      // الخط الأوسط المنقط (TradingView Median Line 50%)
+      ctx.save();
+      ctx.setLineDash([4, 4]);
       ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
-      ctx.lineTo(x2, y2 + channelOffset);
-      ctx.lineTo(x1, y1 + channelOffset);
-      ctx.closePath();
-      ctx.fill();
+      ctx.moveTo(x1, y1 + channelOffset / 2);
+      ctx.lineTo(x2, y2 + channelOffset / 2);
+      ctx.stroke();
+      ctx.restore();
+
+      // تعبئة خلفية القناة الشفافة
+      if (d.fillBg !== false) {
+        ctx.fillStyle = fillColor;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.lineTo(x2, y2 + channelOffset);
+        ctx.lineTo(x1, y1 + channelOffset);
+        ctx.closePath();
+        ctx.fill();
+      }
 
     } else if (d.tool === 'box') {
       const minX = Math.min(x1, x2);
@@ -3106,8 +3229,10 @@ const CustomChartEngine = {
       const bw = Math.abs(x2 - x1);
       const bh = Math.abs(y2 - y1);
 
-      ctx.fillStyle = fillColor;
-      ctx.fillRect(minX, minY, bw, bh);
+      if (d.fillBg !== false) {
+        ctx.fillStyle = fillColor;
+        ctx.fillRect(minX, minY, bw, bh);
+      }
       ctx.strokeRect(minX, minY, bw, bh);
 
       if (d.text) {
@@ -3125,52 +3250,54 @@ const CustomChartEngine = {
       const cx = minX + rx;
       const cy = minY + ry;
 
-      ctx.fillStyle = fillColor;
+      if (d.fillBg !== false) {
+        ctx.fillStyle = fillColor;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, Math.max(rx, 2), Math.max(ry, 2), 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.beginPath();
       ctx.ellipse(cx, cy, Math.max(rx, 2), Math.max(ry, 2), 0, 0, Math.PI * 2);
-      ctx.fill();
       ctx.stroke();
 
     } else if (d.tool === 'fibonacci' || d.tool === 'fib_ext') {
       const isExt = d.tool === 'fib_ext';
       const defaultRetracement = [
-        { lvl: 0.0, label: '0.0', color: '#94a3b8', enabled: true },
-        { lvl: 0.236, label: '0.236', color: '#38bdf8', enabled: true },
-        { lvl: 0.382, label: '0.382', color: '#10b981', enabled: true },
-        { lvl: 0.5, label: '0.5', color: '#f59e0b', enabled: true },
-        { lvl: 0.618, label: '0.618', color: '#ec4899', enabled: true },
-        { lvl: 0.786, label: '0.786', color: '#8b5cf6', enabled: true },
-        { lvl: 1.0, label: '1.0', color: '#ef4444', enabled: true },
-        { lvl: 1.618, label: '1.618', color: '#22c55e', enabled: true }
+        { lvl: 0.0, label: '0.0', color: '#787b86', enabled: true },
+        { lvl: 0.236, label: '0.236', color: '#f23645', enabled: true },
+        { lvl: 0.382, label: '0.382', color: '#ff9800', enabled: true },
+        { lvl: 0.5, label: '0.5', color: '#4caf50', enabled: true },
+        { lvl: 0.618, label: '0.618', color: '#089981', enabled: true },
+        { lvl: 0.786, label: '0.786', color: '#00bcd4', enabled: true },
+        { lvl: 1.0, label: '1.0', color: '#787b86', enabled: true },
+        { lvl: 1.618, label: '1.618', color: '#2962ff', enabled: true },
+        { lvl: 2.618, label: '2.618', color: '#9c27b0', enabled: true }
       ];
       const defaultExtension = [
-        { lvl: 0.0, label: '0.0', color: '#94a3b8', enabled: true },
-        { lvl: 0.236, label: '0.236', color: '#38bdf8', enabled: true },
-        { lvl: 0.382, label: '0.382', color: '#10b981', enabled: true },
-        { lvl: 0.5, label: '0.5', color: '#f59e0b', enabled: true },
-        { lvl: 0.618, label: '0.618', color: '#ec4899', enabled: true },
-        { lvl: 0.786, label: '0.786', color: '#8b5cf6', enabled: true },
-        { lvl: 1.0, label: '1.0', color: '#ef4444', enabled: true },
+        { lvl: 0.0, label: '0.0', color: '#787b86', enabled: true },
+        { lvl: 0.236, label: '0.236', color: '#f23645', enabled: true },
+        { lvl: 0.382, label: '0.382', color: '#ff9800', enabled: true },
+        { lvl: 0.5, label: '0.5', color: '#4caf50', enabled: true },
+        { lvl: 0.618, label: '0.618', color: '#089981', enabled: true },
+        { lvl: 0.786, label: '0.786', color: '#00bcd4', enabled: true },
+        { lvl: 1.0, label: '1.0', color: '#787b86', enabled: true },
         { lvl: 1.272, label: '1.272', color: '#a855f7', enabled: true },
         { lvl: 1.414, label: '1.414', color: '#06b6d4', enabled: true },
-        { lvl: 1.618, label: '1.618', color: '#22c55e', enabled: true },
+        { lvl: 1.618, label: '1.618', color: '#2962ff', enabled: true },
         { lvl: 2.0, label: '2.0', color: '#eab308', enabled: true },
-        { lvl: 2.618, label: '2.618', color: '#f97316', enabled: true }
+        { lvl: 2.618, label: '2.618', color: '#9c27b0', enabled: true }
       ];
 
       const levels = (d.fibLevels && d.fibLevels.length) ? d.fibLevels : (isExt ? defaultExtension : defaultRetracement);
       if (!d.fibLevels) d.fibLevels = JSON.parse(JSON.stringify(levels));
 
-      // حساب الأسعار الحقيقية من نقاط البداية والنهاية
       let p1Price = d.p1 && d.p1.price != null ? Number(d.p1.price) : (this.candleSeries ? this.candleSeries.coordinateToPrice(y1) : 0);
       let p2Price = d.p2 && d.p2.price != null ? Number(d.p2.price) : (this.candleSeries ? this.candleSeries.coordinateToPrice(y2) : 0);
-
       const hasValidPrices = (p1Price > 0 && p2Price > 0 && p1Price !== p2Price);
 
       const leftX = Math.min(x1, x2);
       const rightX = (d.fibExtendLines || d.extendRight) ? canvasW : Math.max(x1, x2, leftX + 80);
 
-      // حساب إحداثيات Y لكل مستوى بالاعتماد المباشر على السعر priceToCoordinate
       const computedLevels = levels.map(item => {
         let lvlPrice = 0;
         let curY = 0;
@@ -3178,7 +3305,6 @@ const CustomChartEngine = {
           if (isExt) {
             lvlPrice = p1Price + (p2Price - p1Price) * item.lvl;
           } else {
-            // تصحيح فيبوناتشي: المستوى 0% عند نقطة النهاية p2 والمستوى 100% عند نقطة البداية p1
             lvlPrice = p2Price - (p2Price - p1Price) * item.lvl;
           }
           curY = this.candleSeries.priceToCoordinate(lvlPrice);
@@ -3192,17 +3318,27 @@ const CustomChartEngine = {
         return { ...item, curY, lvlPrice };
       });
 
-      // رسم أشرطة الخلفية الملونة إذا كانت مفعلة (Background Fill Bands)
+      // رسم أشرطة الخلفية الملونة بين المستويات (Background Fill Bands)
       if (d.fibFillBg !== false && computedLevels.length >= 2) {
         for (let j = 0; j < computedLevels.length - 1; j++) {
           const l1 = computedLevels[j];
           const l2 = computedLevels[j + 1];
           if (l1.enabled !== false && l2.enabled !== false) {
-            ctx.fillStyle = this.hexToRgba(l2.color, 12);
+            ctx.fillStyle = this.hexToRgba(l2.color, 10);
             ctx.fillRect(leftX, Math.min(l1.curY, l2.curY), rightX - leftX, Math.abs(l2.curY - l1.curY));
           }
         }
       }
+
+      // خط الاتجاه الرئيسي بين النقطتين
+      ctx.save();
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      ctx.restore();
 
       // رسم خطوط المستويات والتسميات الدقيقة
       computedLevels.forEach(item => {
@@ -3220,43 +3356,157 @@ const CustomChartEngine = {
       });
 
     } else if (d.tool === 'measure') {
+      // أداة مسطرة القياس الرسمية لـ TradingView (Measure Tool 1:1)
       const minX = Math.min(x1, x2);
       const minY = Math.min(y1, y2);
       const bw = Math.abs(x2 - x1);
       const bh = Math.abs(y2 - y1);
 
-      ctx.fillStyle = 'rgba(16, 185, 129, 0.12)';
+      // المستطيل المظلل الأزرق
+      ctx.save();
+      ctx.fillStyle = 'rgba(41, 98, 255, 0.15)';
       ctx.fillRect(minX, minY, bw, bh);
-      ctx.strokeStyle = '#10b981';
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = '#2962ff';
+      ctx.lineWidth = 1.5;
       ctx.strokeRect(minX, minY, bw, bh);
 
-      const p1Val = d.p1.price || this.candleSeries.coordinateToPrice(y1) || 0;
-      const p2Val = d.p2.price || this.candleSeries.coordinateToPrice(y2) || 0;
+      // خط الاتجاه القطري
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      ctx.restore();
+
+      // الحسابات الكمية الدقيقة (السعر، النسبة، عدد الشموع، الوقت، والحجم الإجمالي)
+      const p1Val = d.p1.price || (this.candleSeries ? this.candleSeries.coordinateToPrice(y1) : 0) || 0;
+      const p2Val = d.p2.price || (this.candleSeries ? this.candleSeries.coordinateToPrice(y2) : 0) || 0;
       const diff = p2Val - p1Val;
       const diffPct = p1Val > 0 ? (diff / p1Val) * 100 : 0;
 
-      ctx.font = 'bold 11px Inter, sans-serif';
-      ctx.fillStyle = diff >= 0 ? '#10b981' : '#ef4444';
-      ctx.fillText(`${diff >= 0 ? '+' : ''}${diff.toFixed(2)} (${diffPct.toFixed(2)}%)`, minX + 6, minY + 16);
+      let barCount = 1;
+      let totalVol = 0;
+      let timeDiffStr = '';
+
+      if (this.candlesData && this.candlesData.length) {
+        const t1 = d.p1.time != null ? Number(d.p1.time) : 0;
+        const t2 = d.p2.time != null ? Number(d.p2.time) : 0;
+        const minT = Math.min(t1, t2);
+        const maxT = Math.max(t1, t2);
+        let idx1 = -1, idx2 = -1;
+        for (let k = 0; k < this.candlesData.length; k++) {
+          const ct = Number(this.candlesData[k].time);
+          if (idx1 === -1 && ct >= minT) idx1 = k;
+          if (ct <= maxT) idx2 = k;
+        }
+        if (idx1 !== -1 && idx2 !== -1 && idx2 >= idx1) {
+          barCount = idx2 - idx1 + 1;
+          for (let k = idx1; k <= idx2; k++) {
+            totalVol += (this.candlesData[k].volume || 0);
+          }
+        }
+        const secDiff = Math.abs(t2 - t1);
+        if (secDiff >= 86400) {
+          timeDiffStr = `${Math.round(secDiff / 86400)}d`;
+        } else if (secDiff >= 3600) {
+          const h = Math.floor(secDiff / 3600);
+          const m = Math.floor((secDiff % 3600) / 60);
+          timeDiffStr = `${h}h ${m}m`;
+        } else if (secDiff > 0) {
+          timeDiffStr = `${Math.round(secDiff / 60)}m`;
+        }
+      }
+
+      // بطاقة معلومات TradingView العائمة (Measure Info Card)
+      const cardW = 165;
+      const cardH = 58;
+      const cardX = Math.max(10, Math.min(canvasW - cardW - 10, minX + bw / 2 - cardW / 2));
+      const cardY = Math.max(10, Math.min(canvasH - cardH - 10, minY + bh / 2 - cardH / 2));
+
+      ctx.save();
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(26, 30, 42, 0.94)';
+      ctx.strokeStyle = '#363a45';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(cardX, cardY, cardW, cardH, 6);
+      else ctx.rect(cardX, cardY, cardW, cardH);
+      ctx.fill();
+      ctx.stroke();
+
+      const isUp = diff >= 0;
+      const sign = isUp ? '+' : '';
+      const chgColor = isUp ? '#089981' : '#f23645';
+
+      ctx.font = 'bold 11.5px Inter, sans-serif';
+      ctx.fillStyle = chgColor;
+      ctx.fillText(`${sign}${diff.toFixed(2)} (${sign}${diffPct.toFixed(2)}%)`, cardX + 8, cardY + 18);
+
+      ctx.font = '10.5px Inter, sans-serif';
+      ctx.fillStyle = '#d1d4dc';
+      const timeText = timeDiffStr ? `${barCount} bars (${timeDiffStr})` : `${barCount} bars`;
+      ctx.fillText(timeText, cardX + 8, cardY + 34);
+
+      ctx.font = '10px Inter, sans-serif';
+      ctx.fillStyle = '#787b86';
+      const volText = totalVol >= 1e6 ? `${(totalVol / 1e6).toFixed(2)}M` : (totalVol >= 1e3 ? `${(totalVol / 1e3).toFixed(1)}K` : totalVol);
+      ctx.fillText(`Vol: ${volText}`, cardX + 8, cardY + 49);
+      ctx.restore();
     }
 
-    // رسم مقابض التحكم الدائرية الزرقاء عند اختيار الرسم (Selection Grab Handles ●━━━━●)
+    // رسم مقابض التحكم الدائرية المطابقة تماماً لـ TradingView (Selection Grab Handles)
+    // دائرة بيضاء صلبة بإطار أزرق #2962ff وظل ناعم
     if (isSelected && !isTemp) {
-      ctx.setLineDash([]);
-      [ { x: x1, y: y1 }, { x: x2, y: y2 } ].forEach(pt => {
+      const drawTvHandle = (hx, hy) => {
+        ctx.save();
+        ctx.setLineDash([]);
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+        ctx.shadowBlur = 4;
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = 1;
         ctx.beginPath();
-        ctx.arc(pt.x, pt.y, 5, 0, Math.PI * 2);
-        ctx.fillStyle = '#060a12';
+        ctx.arc(hx, hy, 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff';
         ctx.fill();
-        ctx.lineWidth = 2.5;
-        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = '#2962ff';
         ctx.stroke();
-      });
+        ctx.restore();
+      };
+
+      if (d.tool === 'box') {
+        [
+          { x: x1, y: y1 },
+          { x: x2, y: y1 },
+          { x: x2, y: y2 },
+          { x: x1, y: y2 },
+          { x: (x1 + x2) / 2, y: y1 },
+          { x: (x1 + x2) / 2, y: y2 },
+          { x: x1, y: (y1 + y2) / 2 },
+          { x: x2, y: (y1 + y2) / 2 }
+        ].forEach(pt => drawTvHandle(pt.x, pt.y));
+      } else if (d.tool === 'circle') {
+        const minX = Math.min(x1, x2), maxX = Math.max(x1, x2), minY = Math.min(y1, y2), maxY = Math.max(y1, y2);
+        const midX = (minX + maxX) / 2, midY = (minY + maxY) / 2;
+        [
+          { x: midX, y: minY },
+          { x: midX, y: maxY },
+          { x: minX, y: midY },
+          { x: maxX, y: midY }
+        ].forEach(pt => drawTvHandle(pt.x, pt.y));
+      } else if (d.tool === 'channel') {
+        const chOff = d.channelOffset || 35;
+        [
+          { x: x1, y: y1 },
+          { x: x2, y: y2 },
+          { x: (x1 + x2) / 2, y: (y1 + y2) / 2 + chOff }
+        ].forEach(pt => drawTvHandle(pt.x, pt.y));
+      } else {
+        [ { x: x1, y: y1 }, { x: x2, y: y2 } ].forEach(pt => drawTvHandle(pt.x, pt.y));
+      }
     }
 
     ctx.restore();
-  },
-
   // ========================================================
   // الشريط العائم القابل للتحريك لتعديل الرسومات (Floating Context Bar)
   // ========================================================
@@ -3268,19 +3518,38 @@ const CustomChartEngine = {
     bar.classList.remove('hidden');
 
     const d = this.selectedDrawing;
-    const colorLine = document.getElementById('ctxColorLine');
-    if (colorLine) colorLine.style.background = d.color || '#38bdf8';
+    const lineSwatch = document.getElementById('ctxLineColorSwatch');
+    if (lineSwatch) lineSwatch.style.background = d.color || '#2962ff';
+
+    const fillBtn = document.getElementById('ctxBtnFillColor');
+    const fillSwatch = document.getElementById('ctxFillColorSwatch');
+    const supportsFill = ['box', 'circle', 'channel', 'fibonacci', 'fib_ext'].includes(d.tool);
+    if (fillBtn) {
+      fillBtn.style.display = supportsFill ? 'inline-flex' : 'none';
+      if (fillSwatch) {
+        fillSwatch.style.background = this.hexToRgba(d.fillColor || d.color || '#2962ff', d.fillOpacity != null ? d.fillOpacity : 18);
+      }
+    }
 
     const thickLabel = document.getElementById('ctxThicknessLabel');
     if (thickLabel) thickLabel.innerText = `${d.lineWidth || 2}px`;
 
+    const patPreview = document.getElementById('ctxPatternPreview');
+    if (patPreview) {
+      patPreview.innerText = d.lineStyle === 'dashed' ? '‒ ‒' : (d.lineStyle === 'dotted' ? '••••' : '━━');
+    }
+
     const lockIcon = document.getElementById('ctxLockIcon');
-    if (lockIcon) lockIcon.innerText = d.isLocked ? '🔒' : '🔓';
+    if (lockIcon) {
+      lockIcon.innerHTML = d.isLocked
+        ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>'
+        : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 9.9-1"></path></svg>';
+    }
 
     // تموضع الشريط العائم فوق الرسم دون الخروج من الحاوية
     const wrapper = document.getElementById('customChartWrapper');
     const wrapW = wrapper ? wrapper.clientWidth : window.innerWidth;
-    const clampX = Math.max(10, Math.min(x - 120, wrapW - 320));
+    const clampX = Math.max(10, Math.min(x - 120, wrapW - 350));
     const clampY = Math.max(40, y);
 
     bar.style.left = `${clampX}px`;
@@ -3336,19 +3605,6 @@ const CustomChartEngine = {
     window.addEventListener('touchend', onMouseUp);
   },
 
-  cycleQuickColor() {
-    if (!this.selectedDrawing) return;
-    const colors = ['#38bdf8', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#ffffff'];
-    const curIdx = colors.indexOf(this.selectedDrawing.color || '#38bdf8');
-    const nextColor = colors[(curIdx + 1) % colors.length];
-    this.saveStateForUndo();
-    this.selectedDrawing.color = nextColor;
-    const line = document.getElementById('ctxColorLine');
-    if (line) line.style.background = nextColor;
-    this.redrawCanvas();
-    this.saveDrawings();
-  },
-
   cycleDrawingThickness() {
     if (!this.selectedDrawing) return;
     const thicks = [1, 2, 3, 4];
@@ -3392,8 +3648,12 @@ const CustomChartEngine = {
   toggleDrawingLock() {
     if (!this.selectedDrawing) return;
     this.selectedDrawing.isLocked = !this.selectedDrawing.isLocked;
-    const icon = document.getElementById('ctxLockIcon');
-    if (icon) icon.innerText = this.selectedDrawing.isLocked ? '🔒' : '🔓';
+    const lockIcon = document.getElementById('ctxLockIcon');
+    if (lockIcon) {
+      lockIcon.innerHTML = this.selectedDrawing.isLocked
+        ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>'
+        : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 9.9-1"></path></svg>';
+    }
     this.saveDrawings();
   },
 
@@ -3482,27 +3742,29 @@ const CustomChartEngine = {
     });
   },
 
-  toggleContextColorPicker(event) {
+  toggleContextColorPicker(event, target = 'stroke') {
     if (event) event.stopPropagation();
     const popup = document.getElementById('tvColorPickerPopup');
     if (!popup) return;
 
-    if (!popup.classList.contains('hidden')) {
+    if (!popup.classList.contains('hidden') && this.activeColorPickerTarget === target) {
       this.closeColorPicker();
       return;
     }
 
     this.initColorPickerPopup();
-    this.activeColorPickerTarget = 'drawing';
+    this.activeColorPickerTarget = target;
     popup.classList.remove('hidden');
 
-    const curColor = (this.selectedDrawing && this.selectedDrawing.color) ? this.selectedDrawing.color : '#2962ff';
-    const curOpacity = (this.selectedDrawing && this.selectedDrawing.opacity != null) ? this.selectedDrawing.opacity : 100;
+    const d = this.selectedDrawing;
+    const curColor = d ? (target === 'fill' ? (d.fillColor || d.color || '#2962ff') : (d.color || '#2962ff')) : '#2962ff';
+    const curOpacity = d ? (target === 'fill' ? (d.fillOpacity != null ? d.fillOpacity : 18) : (d.opacity != null ? d.opacity : 100)) : 100;
 
+    this.selectColorSwatch(curColor, false);
     this.updateOpacityValue(curOpacity);
 
-    // تموضع النافذة المنبثقة
-    const btn = document.getElementById('ctxBtnColor');
+    // تموضع النافذة المنبثقة تحت الزر المضغوط مباشرة
+    const btn = target === 'fill' ? document.getElementById('ctxBtnFillColor') : document.getElementById('ctxBtnColor');
     if (btn) {
       const rect = btn.getBoundingClientRect();
       popup.style.left = `${Math.max(10, rect.left - 60)}px`;
@@ -3524,7 +3786,7 @@ const CustomChartEngine = {
     this.activeColorPickerTarget = null;
   },
 
-  selectColorSwatch(hex) {
+  selectColorSwatch(hex, applyToDrawing = true) {
     document.querySelectorAll('.tv-cp-swatch').forEach(s => {
       s.classList.toggle('active', s.getAttribute('data-color') === hex);
     });
@@ -3536,17 +3798,24 @@ const CustomChartEngine = {
       }
     });
 
+    if (!applyToDrawing) return;
+
     const slider = document.getElementById('tvCpOpacitySlider') || document.getElementById('tvModalOpacitySlider');
     const opacity = slider ? parseInt(slider.value, 10) : 100;
 
     if (this.selectedDrawing) {
       this.saveStateForUndo();
-      this.selectedDrawing.color = hex;
-      this.selectedDrawing.opacity = opacity;
-      const line = document.getElementById('ctxColorLine');
-      const textLine = document.getElementById('ctxTextColorLine');
-      if (line) line.style.background = hex;
-      if (textLine) textLine.style.background = hex;
+      if (this.activeColorPickerTarget === 'fill') {
+        this.selectedDrawing.fillColor = hex;
+        this.selectedDrawing.fillOpacity = opacity;
+        const fillSwatch = document.getElementById('ctxFillColorSwatch');
+        if (fillSwatch) fillSwatch.style.background = this.hexToRgba(hex, opacity);
+      } else {
+        this.selectedDrawing.color = hex;
+        this.selectedDrawing.opacity = opacity;
+        const lineSwatch = document.getElementById('ctxLineColorSwatch');
+        if (lineSwatch) lineSwatch.style.background = hex;
+      }
       this.redrawCanvas();
       this.saveDrawings();
     }
@@ -3571,7 +3840,13 @@ const CustomChartEngine = {
     });
 
     if (this.selectedDrawing) {
-      this.selectedDrawing.opacity = opacity;
+      if (this.activeColorPickerTarget === 'fill') {
+        this.selectedDrawing.fillOpacity = opacity;
+        const fillSwatch = document.getElementById('ctxFillColorSwatch');
+        if (fillSwatch) fillSwatch.style.background = this.hexToRgba(this.selectedDrawing.fillColor || this.selectedDrawing.color || '#2962ff', opacity);
+      } else {
+        this.selectedDrawing.opacity = opacity;
+      }
       this.redrawCanvas();
       this.saveDrawings();
     }
@@ -3606,6 +3881,10 @@ const CustomChartEngine = {
     if (this.selectedDrawing) {
       this.saveStateForUndo();
       this.selectedDrawing.lineStyle = pattern;
+      const prev = document.getElementById('ctxPatternPreview');
+      if (prev) {
+        prev.innerText = pattern === 'dashed' ? '‒ ‒' : (pattern === 'dotted' ? '••••' : '━━');
+      }
       this.redrawCanvas();
       this.saveDrawings();
     }
@@ -3658,7 +3937,7 @@ const CustomChartEngine = {
     modal.classList.remove('hidden');
 
     const d = this.selectedDrawing;
-    this.selectColorSwatch(d.color || '#2962ff');
+    this.selectColorSwatch(d.color || '#2962ff', false);
     this.updateOpacityValue(d.opacity != null ? d.opacity : 100);
 
     const titleEl = document.getElementById('tvDrawingSettingsTitle');
@@ -3672,6 +3951,7 @@ const CustomChartEngine = {
       box: 'إعدادات المستطيل / منطقة الدعم والمقاومة (Rectangle)',
       channel: 'إعدادات القناة السعرية المتوازية (Parallel Channel)',
       circle: 'إعدادات الدائرة (Circle)',
+      measure: 'إعدادات مسطرة القياس (Measure)',
       text: 'إعدادات النص والتسمية (Text Label)'
     };
     if (titleEl) titleEl.innerText = toolTitles[d.tool] || 'إعدادات أداة الرسم';
@@ -3696,6 +3976,24 @@ const CustomChartEngine = {
     if (extL) extL.checked = Boolean(d.extendLeft);
     if (extR) extR.checked = Boolean(d.extendRight);
 
+    // خيارات الخلفية وإظهار الأسعار
+    const fillCheck = document.getElementById('tvSetFillCheck');
+    const fillSlider = document.getElementById('tvSetFillOpacitySlider');
+    const fillVal = document.getElementById('tvSetFillOpacityVal');
+    const fillRow = document.getElementById('tvSetFillRow');
+    const fillOpRow = document.getElementById('tvSetFillOpacityRow');
+    const supportsFill = ['box', 'circle', 'channel', 'fibonacci', 'fib_ext'].includes(d.tool);
+    if (fillRow) fillRow.style.display = supportsFill ? 'flex' : 'none';
+    if (fillOpRow) fillOpRow.style.display = supportsFill ? 'flex' : 'none';
+    if (fillCheck) fillCheck.checked = d.fillBg !== false;
+    if (fillSlider) {
+      fillSlider.value = d.fillOpacity != null ? d.fillOpacity : 18;
+      if (fillVal) fillVal.innerText = `%${fillSlider.value}`;
+    }
+
+    const showPriceCheck = document.getElementById('tvSetShowPrice');
+    if (showPriceCheck) showPriceCheck.checked = d.showPrice !== false;
+
     const txtInput = document.getElementById('tvSetTextInput');
     const txtInputPane = document.getElementById('tvSetTextInputPane');
     if (txtInput) txtInput.value = d.text || '';
@@ -3712,6 +4010,14 @@ const CustomChartEngine = {
     if (p1Input) p1Input.value = d.p1 && d.p1.price ? Number(d.p1.price).toFixed(2) : '';
     if (p2Input) p2Input.value = d.p2 && d.p2.price ? Number(d.p2.price).toFixed(2) : '';
 
+    // تعبئة فريمات الظهور (Visibility)
+    ['1m', '5m', '15m', '1h', 'D', 'W'].forEach(tf => {
+      const cb = document.getElementById(`vis${tf}`);
+      if (cb) {
+        cb.checked = !d.visibility || d.visibility[tf] !== false;
+      }
+    });
+
     this.switchSettingsTab(isFib ? 'fib' : 'style');
   },
 
@@ -3727,28 +4033,29 @@ const CustomChartEngine = {
 
     const isExt = d.tool === 'fib_ext';
     const defaultRetracement = [
-      { lvl: 0.0, label: '0.0', color: '#94a3b8', enabled: true },
-      { lvl: 0.236, label: '0.236', color: '#38bdf8', enabled: true },
-      { lvl: 0.382, label: '0.382', color: '#10b981', enabled: true },
-      { lvl: 0.5, label: '0.5', color: '#f59e0b', enabled: true },
-      { lvl: 0.618, label: '0.618', color: '#ec4899', enabled: true },
-      { lvl: 0.786, label: '0.786', color: '#8b5cf6', enabled: true },
-      { lvl: 1.0, label: '1.0', color: '#ef4444', enabled: true },
-      { lvl: 1.618, label: '1.618', color: '#22c55e', enabled: true }
+      { lvl: 0.0, label: '0.0', color: '#787b86', enabled: true },
+      { lvl: 0.236, label: '0.236', color: '#f23645', enabled: true },
+      { lvl: 0.382, label: '0.382', color: '#ff9800', enabled: true },
+      { lvl: 0.5, label: '0.5', color: '#4caf50', enabled: true },
+      { lvl: 0.618, label: '0.618', color: '#089981', enabled: true },
+      { lvl: 0.786, label: '0.786', color: '#00bcd4', enabled: true },
+      { lvl: 1.0, label: '1.0', color: '#787b86', enabled: true },
+      { lvl: 1.618, label: '1.618', color: '#2962ff', enabled: true },
+      { lvl: 2.618, label: '2.618', color: '#9c27b0', enabled: true }
     ];
     const defaultExtension = [
-      { lvl: 0.0, label: '0.0', color: '#94a3b8', enabled: true },
-      { lvl: 0.236, label: '0.236', color: '#38bdf8', enabled: true },
-      { lvl: 0.382, label: '0.382', color: '#10b981', enabled: true },
-      { lvl: 0.5, label: '0.5', color: '#f59e0b', enabled: true },
-      { lvl: 0.618, label: '0.618', color: '#ec4899', enabled: true },
-      { lvl: 0.786, label: '0.786', color: '#8b5cf6', enabled: true },
-      { lvl: 1.0, label: '1.0', color: '#ef4444', enabled: true },
+      { lvl: 0.0, label: '0.0', color: '#787b86', enabled: true },
+      { lvl: 0.236, label: '0.236', color: '#f23645', enabled: true },
+      { lvl: 0.382, label: '0.382', color: '#ff9800', enabled: true },
+      { lvl: 0.5, label: '0.5', color: '#4caf50', enabled: true },
+      { lvl: 0.618, label: '0.618', color: '#089981', enabled: true },
+      { lvl: 0.786, label: '0.786', color: '#00bcd4', enabled: true },
+      { lvl: 1.0, label: '1.0', color: '#787b86', enabled: true },
       { lvl: 1.272, label: '1.272', color: '#a855f7', enabled: true },
       { lvl: 1.414, label: '1.414', color: '#06b6d4', enabled: true },
-      { lvl: 1.618, label: '1.618', color: '#22c55e', enabled: true },
+      { lvl: 1.618, label: '1.618', color: '#2962ff', enabled: true },
       { lvl: 2.0, label: '2.0', color: '#eab308', enabled: true },
-      { lvl: 2.618, label: '2.618', color: '#f97316', enabled: true }
+      { lvl: 2.618, label: '2.618', color: '#9c27b0', enabled: true }
     ];
 
     if (!d.fibLevels || !d.fibLevels.length) {
@@ -3811,6 +4118,14 @@ const CustomChartEngine = {
     if (extL) d.extendLeft = extL.checked;
     if (extR) d.extendRight = extR.checked;
 
+    const fillCheck = document.getElementById('tvSetFillCheck');
+    const fillSlider = document.getElementById('tvSetFillOpacitySlider');
+    if (fillCheck) d.fillBg = fillCheck.checked;
+    if (fillSlider) d.fillOpacity = parseInt(fillSlider.value, 10);
+
+    const showPriceCheck = document.getElementById('tvSetShowPrice');
+    if (showPriceCheck) d.showPrice = showPriceCheck.checked;
+
     const txtInput = document.getElementById('tvSetTextInput');
     const txtInputPane = document.getElementById('tvSetTextInputPane');
     const textVal = (txtInputPane && txtInputPane.value) ? txtInputPane.value.trim() : (txtInput ? txtInput.value.trim() : '');
@@ -3832,6 +4147,16 @@ const CustomChartEngine = {
     const p2Input = document.getElementById('tvSetPrice2');
     if (p1Input && p1Input.value) d.p1.price = parseFloat(p1Input.value);
     if (p2Input && p2Input.value) d.p2.price = parseFloat(p2Input.value);
+
+    // حفظ خيارات الظهور حسب الفريمات الزمنية
+    d.visibility = {
+      '1m': document.getElementById('vis1m') ? document.getElementById('vis1m').checked : true,
+      '5m': document.getElementById('vis5m') ? document.getElementById('vis5m').checked : true,
+      '15m': document.getElementById('vis15m') ? document.getElementById('vis15m').checked : true,
+      '1h': document.getElementById('vis1h') ? document.getElementById('vis1h').checked : true,
+      'D': document.getElementById('visD') ? document.getElementById('visD').checked : true,
+      'W': document.getElementById('visW') ? document.getElementById('visW').checked : true
+    };
 
     this.redrawCanvas();
     this.saveDrawings();
@@ -4087,6 +4412,15 @@ const CustomChartEngine = {
   // ========================================================
   selectSubTool(group, subTool) {
     this.setTool(subTool);
+    const groupIconIds = {
+      lines: 'iconGroupLines',
+      fib: 'iconGroupFib',
+      shapes: 'iconGroupShapes'
+    };
+    const iconEl = document.getElementById(groupIconIds[group]);
+    if (iconEl && this.SUBTOOL_SVGS && this.SUBTOOL_SVGS[subTool]) {
+      iconEl.innerHTML = this.SUBTOOL_SVGS[subTool];
+    }
     document.querySelectorAll('.clt-flyout-menu').forEach(m => m.classList.remove('active'));
   },
 

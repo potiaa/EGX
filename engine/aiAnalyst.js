@@ -38,6 +38,22 @@ function loadLocalEnvFiles() {
 loadLocalEnvFiles();
 
 let runtimeGeminiKeyOverride = null;
+let runtimeCoarenaKeyOverride = null;
+
+const COARENA_BASE_URL = (process.env.COARENA_BASE_URL || 'https://coarena.ai/api/v1').replace(/\/+$/, '');
+const COARENA_DEFAULT_API_KEY = 'coa_2d9c1a2bb3585b36bcea8fdab24b66e0';
+const COARENA_FLASH_MODEL = (process.env.COARENA_FLASH_MODEL || 'gemini-3-8-flash').trim();
+const COARENA_PRO_MODEL = (process.env.COARENA_PRO_MODEL || 'gpt-6-luna').trim();
+const COARENA_FALLBACK_MODEL = (process.env.COARENA_FALLBACK_MODEL || 'deepseek-v4-1-flash-1017').trim();
+
+function resolveCoarenaApiKey() {
+  loadLocalEnvFiles();
+  const raw = runtimeCoarenaKeyOverride
+    || process.env.COARENA_API_KEY
+    || COARENA_DEFAULT_API_KEY
+    || '';
+  return String(raw).replace(/^["']|["']$/g, '').trim();
+}
 
 function resolveGeminiApiKey() {
   loadLocalEnvFiles();
@@ -53,8 +69,13 @@ function resolveGeminiApiKey() {
 function setRuntimeGeminiKey(key) {
   const clean = String(key || '').replace(/^["']|["']$/g, '').trim();
   if (clean) {
-    runtimeGeminiKeyOverride = clean;
-    process.env.GEMINI_API_KEY = clean;
+    if (clean.startsWith('coa_')) {
+      runtimeCoarenaKeyOverride = clean;
+      process.env.COARENA_API_KEY = clean;
+    } else {
+      runtimeGeminiKeyOverride = clean;
+      process.env.GEMINI_API_KEY = clean;
+    }
   }
 }
 
@@ -63,6 +84,108 @@ const GEMINI_PRO_MODEL = (process.env.GEMINI_PRO_MODEL || 'gemini-2.5-pro').trim
 
 // Per-symbol cooldown cache for auto-analysis to protect free-tier quota
 const aiSummaryCache = new Map(); // symbol -> { text, model, createdAt, score }
+
+// استدعاء Coarena Model API (OpenAI-compatible) مع إمكانية تصنيف الردود
+async function callCoarena(prompt, { model = COARENA_PRO_MODEL, systemInstruction = '', timeoutMs = 18000 } = {}) {
+  const apiKey = resolveCoarenaApiKey();
+  if (!apiKey) {
+    return { ok: false, keyMissing: true, skipped: true, reason: 'COARENA_API_KEY غير متاح' };
+  }
+
+  const runModel = async (targetModel) => {
+    const url = `${COARENA_BASE_URL}/chat/completions`;
+    const messages = [];
+    if (systemInstruction) {
+      messages.push({ role: 'system', content: systemInstruction });
+    }
+    messages.push({ role: 'user', content: prompt });
+
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${apiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: targetModel,
+        messages,
+        temperature: 0.3,
+        max_tokens: 1200
+      }),
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+
+    if (!res.ok) {
+      const errTxt = await res.text().catch(() => '');
+      let cleanReason = `HTTP ${res.status}`;
+      try {
+        const parsedErr = JSON.parse(errTxt);
+        if (parsedErr?.error?.message) cleanReason = `${res.status}: ${parsedErr.error.message}`;
+      } catch (e) {
+        if (errTxt) cleanReason = `${res.status}: ${errTxt.slice(0, 160)}`;
+      }
+      throw new Error(`Coarena (${targetModel}) -> ${cleanReason}`);
+    }
+
+    const json = await res.json();
+    const content = json?.choices?.[0]?.message?.content || '';
+    if (!content.trim()) {
+      throw new Error(`Coarena (${targetModel}) returned empty content`);
+    }
+
+    const requestId = json?.id || res.headers.get('x-coarena-request-id') || null;
+    return {
+      ok: true,
+      provider: 'coarena',
+      model: json?.model || targetModel,
+      text: content.trim(),
+      requestId
+    };
+  };
+
+  const candidateModels = [];
+  if (model) candidateModels.push(model);
+  if (!candidateModels.includes(COARENA_PRO_MODEL)) candidateModels.push(COARENA_PRO_MODEL);
+  if (!candidateModels.includes(COARENA_FLASH_MODEL)) candidateModels.push(COARENA_FLASH_MODEL);
+  if (!candidateModels.includes(COARENA_FALLBACK_MODEL)) candidateModels.push(COARENA_FALLBACK_MODEL);
+
+  const errors = [];
+  for (const m of candidateModels) {
+    try {
+      return await runModel(m);
+    } catch (err) {
+      errors.push(err.message);
+    }
+  }
+  return { ok: false, keyMissing: false, error: errors.join(' | ') };
+}
+
+// إرسال تقييم الرد إلى Coarena Feedback API (POST https://coarena.ai/api/v1/feedback)
+async function sendCoarenaFeedback(requestId, rating = 'up', note = null) {
+  if (!requestId) return { ok: false, error: 'request_id is required' };
+  const apiKey = resolveCoarenaApiKey();
+  const cleanRating = (rating === 'down' || rating === -1 || rating === false || rating === 'bad') ? 'down' : 'up';
+
+  try {
+    const res = await fetch('https://coarena.ai/api/v1/feedback', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${apiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        request_id: requestId,
+        rating: cleanRating,
+        ...(note ? { note } : {})
+      }),
+      signal: AbortSignal.timeout(6000)
+    });
+    const json = await res.json();
+    return { ok: res.ok, status: res.status, data: json };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+}
 
 async function callGemini(prompt, { model = GEMINI_FLASH_MODEL, systemInstruction = '', timeoutMs = 18000 } = {}) {
   const apiKey = resolveGeminiApiKey();
@@ -101,7 +224,7 @@ async function callGemini(prompt, { model = GEMINI_FLASH_MODEL, systemInstructio
     if (!text.trim()) {
       throw new Error(`Gemini (${targetModel}) returned an empty response`);
     }
-    return { ok: true, model: targetModel, text: text.trim() };
+    return { ok: true, provider: 'gemini', model: targetModel, text: text.trim(), requestId: null };
   };
 
   // Ordered fallback chain so if Pro hits free-tier rate limits or model availability, Flash responds immediately
@@ -119,6 +242,27 @@ async function callGemini(prompt, { model = GEMINI_FLASH_MODEL, systemInstructio
     }
   }
   return { ok: false, keyMissing: false, error: errors.join(' | ') };
+}
+
+// محرك ذكاء اصطناعي موحد: الأولوية لـ Coarena Free Models مع fallback تلقائي إلى Gemini
+async function callAiModel(prompt, { coarenaModel = COARENA_PRO_MODEL, geminiModel = GEMINI_FLASH_MODEL, systemInstruction = '', timeoutMs = 18000 } = {}) {
+  // 1. محاولة استدعاء Coarena أولاً (نماذج GPT-6 Luna / Gemini 3.8 Flash / DeepSeek V4.1)
+  const coarenaRes = await callCoarena(prompt, { model: coarenaModel, systemInstruction, timeoutMs });
+  if (coarenaRes.ok && coarenaRes.text) {
+    return coarenaRes;
+  }
+
+  // 2. إذا تعذر الاتصال بـ Coarena، محاولة Google Gemini مباشرة
+  const geminiRes = await callGemini(prompt, { model: geminiModel, systemInstruction, timeoutMs });
+  if (geminiRes.ok && geminiRes.text) {
+    return geminiRes;
+  }
+
+  return {
+    ok: false,
+    keyMissing: coarenaRes.keyMissing && geminiRes.keyMissing,
+    error: [coarenaRes.error || coarenaRes.reason, geminiRes.error || geminiRes.reason].filter(Boolean).join(' | ')
+  };
 }
 
 function buildQuantContextPrompt(quant, dna, egx30Quote) {
@@ -170,10 +314,10 @@ async function generateAutoSignalSummary(quant, dna, egx30Quote) {
 
   const sys = 'أنت محلل كمي خبير في البورصة المصرية (EGX) متخصص في السكالبينج والمضاربة قصيرة الأجل. اكتب تشخيصاً موجزاً وحاسماً باللغة العربية (RTL) في 3 سطور فقط بناءً على الأرقام المرسلة بدون اختراع أي أرقام.';
   const prompt = `حلل السهم التالي وأعطِ خلاصة قرار السكالبينج وقصير الأجل:\n${buildQuantContextPrompt(quant, dna, egx30Quote)}`;
-  const res = await callGemini(prompt, { model: GEMINI_FLASH_MODEL, systemInstruction: sys });
+  const res = await callAiModel(prompt, { coarenaModel: COARENA_FLASH_MODEL, geminiModel: GEMINI_FLASH_MODEL, systemInstruction: sys });
 
   if (res.ok && res.text) {
-    const out = { text: res.text, model: res.model, createdAt: now, score: quant.score };
+    const out = { text: res.text, model: res.model, provider: res.provider || 'coarena', requestId: res.requestId || null, createdAt: now, score: quant.score };
     aiSummaryCache.set(quant.symbol, out);
     return out;
   }
@@ -281,18 +425,31 @@ function buildDeepAnalyticalReport(question, quant, dna, egx30Quote, diagInfo = 
 }
 
 async function answerCopilotQuestion(question, quant, dna, egx30Quote, usePro = true) {
+  const sym = quant?.symbol || 'COMI';
   const sys = [
     'أنت المحلل الذكي المدمج في منصة EGX PRO (أقوى منصة احترافية للبورصة المصرية).',
     'أنت خبير عالمي في التداول اللحظي (T+0 Scalping)، قراءة دفتر الأوامر (Order Book)، شريط الصفقات (Tape Reading & CVD)، وسلوك صانع السوق (الميكر).',
+    `ابدأ تحليلك دائماً بذكر رمز السهم المعني (${sym}) بوضوح في أول سطر.`,
     'أجب باللغة العربية الاحترافية الواضحة (RTL) في نقاط منظمة ومحددة بالأرقام مباشرة من البيانات المرفقة دون عبارات إنشائية أو روتينية.',
     'حدد بوضوح: 1) قراءة نية الميكر والسيولة (CVD, RVOL, VWAP, الدفتر) 2) مستويات الدعم والمقاومة الفورية 3) خطة العمل الدقيقة وإدارة المخاطر.'
   ].join(' ');
   const contextJson = buildQuantContextPrompt(quant, dna, egx30Quote);
-  const prompt = `بيانات السهم اللحظية والتاريخية من محرك EGX PRO:\n${contextJson}\n\nسؤال المتداول:\n${question}`;
-  const res = await callGemini(prompt, { model: usePro ? GEMINI_PRO_MODEL : GEMINI_FLASH_MODEL, systemInstruction: sys });
+  const prompt = `بيانات سهم ${sym} اللحظية والتاريخية من محرك EGX PRO:\n${contextJson}\n\nسؤال المتداول حول سهم ${sym}:\n${question}`;
+  const res = await callAiModel(prompt, {
+    coarenaModel: usePro ? COARENA_PRO_MODEL : COARENA_FLASH_MODEL,
+    geminiModel: usePro ? GEMINI_PRO_MODEL : GEMINI_FLASH_MODEL,
+    systemInstruction: sys
+  });
 
   if (res.ok && res.text) {
-    return { ok: true, model: res.model, answer: res.text, geminiConnected: true };
+    return {
+      ok: true,
+      provider: res.provider || 'coarena',
+      model: res.model,
+      answer: res.text,
+      requestId: res.requestId || null,
+      geminiConnected: true
+    };
   }
 
   const deepReport = buildDeepAnalyticalReport(question, quant, dna, egx30Quote, {
@@ -302,9 +459,11 @@ async function answerCopilotQuestion(question, quant, dna, egx30Quote, usePro = 
 
   return {
     ok: true,
-    model: res.keyMissing ? 'quant-engine-pro (No API Key)' : 'quant-engine-pro (Gemini Fallback)',
+    provider: 'local',
+    model: res.keyMissing ? 'quant-engine-pro (No API Key)' : 'quant-engine-pro (Fallback Engine)',
     answer: deepReport,
     geminiConnected: false,
+    requestId: null,
     warning: res.error || res.reason
   };
 }
@@ -733,7 +892,11 @@ const TrackRecordStore = {
 TrackRecordStore.ensureLoaded();
 
 module.exports = {
+  callCoarena,
+  sendCoarenaFeedback,
   callGemini,
+  callAiModel,
+  resolveCoarenaApiKey,
   resolveGeminiApiKey,
   setRuntimeGeminiKey,
   generateAutoSignalSummary,

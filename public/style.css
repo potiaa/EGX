@@ -3668,17 +3668,15 @@ body {
   position: absolute;
   top: 42px;
   left: 8px;
-  width: 38px;
-  background: rgba(11, 15, 25, 0.85);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 8px;
+  width: 42px;
+  background: #131722;
+  border: 1px solid #2a2e39;
+  border-radius: 6px;
   z-index: 60;
   display: flex;
   flex-direction: column;
   padding: 4px 2px;
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
   transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.25s ease;
 }
 .chart-left-toolbar.collapsed {
@@ -3691,52 +3689,62 @@ body {
   position: relative;
 }
 .clt-tool-btn {
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   margin: 1px auto;
-  border-radius: 6px;
+  border-radius: 4px;
   border: none;
   background: transparent;
-  color: #94a3b8;
+  color: #787b86;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  font-size: 14px;
   position: relative;
-  transition: all 0.15s;
+  transition: all 0.12s;
 }
 .clt-tool-btn:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: #2a2e39;
   color: #f1f5f9;
-  transform: scale(1.05);
 }
 .clt-tool-btn.active {
-  background: rgba(56, 189, 248, 0.2);
-  color: #38bdf8;
-  box-shadow: 0 0 10px rgba(56, 189, 248, 0.3);
+  background: rgba(41, 98, 255, 0.18);
+  color: #2962ff;
+  box-shadow: 0 0 10px rgba(41, 98, 255, 0.25);
+}
+.clt-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 .clt-arrow {
   position: absolute;
   bottom: 2px;
   right: 2px;
-  font-size: 9px;
-  line-height: 1;
-  opacity: 0.5;
+  width: 6px;
+  height: 6px;
+  color: #787b86;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.clt-tool-btn:hover .clt-arrow,
+.clt-tool-btn.active .clt-arrow {
+  color: #2962ff;
 }
 
 /* القوائم الفرعية المنبثقة للأدوات (Flyout Submenus) مع جسر تفاعلي لمنع الاختفاء أثناء حركة الفأرة */
 .clt-flyout-menu {
   position: absolute;
   top: 0;
-  left: 36px;
-  min-width: 195px;
-  background: rgba(15, 23, 42, 0.96);
-  backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 8px;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(56, 189, 248, 0.15);
-  padding: 5px;
+  left: 40px;
+  min-width: 220px;
+  background: #1e222d;
+  border: 1px solid #363a45;
+  border-radius: 6px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.75);
+  padding: 4px;
   display: none;
   flex-direction: column;
   gap: 2px;
@@ -3765,10 +3773,10 @@ body {
   to { opacity: 1; transform: translateX(0); }
 }
 .clt-flyout-item {
-  padding: 6px 10px;
-  font-size: 11.5px;
-  color: #cbd5e1;
-  border-radius: 5px;
+  padding: 7px 10px;
+  font-size: 12px;
+  color: #d1d4dc;
+  border-radius: 4px;
   cursor: pointer;
   text-align: right;
   transition: all 0.12s;
@@ -3776,9 +3784,23 @@ body {
   align-items: center;
   gap: 8px;
 }
+.clt-flyout-item svg {
+  flex-shrink: 0;
+  color: #787b86;
+  transition: color 0.12s;
+}
 .clt-flyout-item:hover {
-  background: rgba(56, 189, 248, 0.16);
-  color: #38bdf8;
+  background: rgba(41, 98, 255, 0.14);
+  color: #2962ff;
+}
+.clt-flyout-item:hover svg {
+  color: #2962ff;
+}
+.clt-shortcut {
+  font-size: 10px;
+  color: #787b86;
+  margin-right: auto;
+  font-family: monospace;
 }
 
 /* 3. الشريط العائم القابل للتحريك لتعديل الرسم (Floating Context Bar) مطابق تماماً لـ TradingView */
@@ -3788,29 +3810,35 @@ body {
   background: #1e222d;
   border: 1px solid #363a45;
   border-radius: 6px;
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.05);
   display: flex;
   align-items: center;
   padding: 0 6px;
   gap: 3px;
   z-index: 120;
   user-select: none;
-  direction: ltr; /* ترتيب الأزرار بالضبط كما في الصورة المرفقة من اليسار لليمين */
+  direction: ltr; /* ترتيب أزرار الشريط العائم من اليسار لليمين */
   animation: tvContextPop 0.15s ease-out;
 }
 @keyframes tvContextPop {
   from { opacity: 0; transform: scale(0.92); }
   to { opacity: 1; transform: scale(1); }
 }
+.tv-ctx-sep {
+  width: 1px;
+  height: 16px;
+  background: #363a45;
+  margin: 0 2px;
+  flex-shrink: 0;
+}
 .tv-context-bar .tv-ctx-drag-handle {
-  width: 18px;
+  width: 16px;
   height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
   color: #787b86;
   cursor: grab;
-  font-size: 14px;
 }
 .tv-context-bar .tv-ctx-drag-handle:active {
   cursor: grabbing;
@@ -3822,7 +3850,6 @@ body {
   min-width: 28px;
   height: 28px;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
   color: #d1d4dc;
@@ -3833,36 +3860,49 @@ body {
   padding: 0 4px;
 }
 .tv-context-bar .tv-ctx-btn:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: #2a2e39;
   color: #ffffff;
 }
 .tv-context-bar .tv-ctx-btn-delete:hover {
   color: #ef4444;
   background: rgba(239, 68, 68, 0.15);
 }
+.tv-ctx-circle-swatch {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.3);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  display: inline-block;
+  cursor: pointer;
+}
+.tv-ctx-fill-swatch {
+  position: relative;
+  background: repeating-conic-gradient(#3a3f4d 0% 25%, #1e222d 0% 50%) 50% / 6px 6px;
+}
 .tv-context-bar .tv-ctx-thick-btn {
-  flex-direction: row;
-  gap: 3px;
   font-size: 11px;
   font-weight: 700;
-  padding: 0 6px;
-  min-width: 52px;
+  padding: 0 4px;
   color: #d1d4dc;
-  font-family: -apple-system, BlinkMacSystemFont, 'Trebuchet MS', Roboto, Ubuntu, sans-serif;
+  gap: 2px;
+  font-family: inherit;
 }
 .tv-context-bar .ctx-dash {
   color: #787b86;
   font-weight: normal;
 }
-.tv-context-bar .tv-ctx-t-btn,
-.tv-context-bar .tv-ctx-color-btn {
-  padding-bottom: 2px;
+.tv-context-bar .tv-ctx-pattern-btn {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 0 4px;
+  color: #d1d4dc;
 }
 .tv-context-bar .ctx-t-letter {
   font-weight: 800;
   font-size: 14px;
   line-height: 1.1;
-  font-family: -apple-system, BlinkMacSystemFont, 'Trebuchet MS', Roboto, Ubuntu, sans-serif;
+  font-family: inherit;
 }
 .tv-context-bar .ctx-color-bar {
   width: 18px;
@@ -6820,6 +6860,13 @@ body {
 .copilot-msg { padding: 8px 12px; border-radius: 10px; font-size: 12.5px; line-height: 1.6; white-space: pre-wrap; }
 .copilot-msg.user { background: var(--accent-glow, rgba(56,189,248,0.18)); border: 1px solid var(--accent); align-self: flex-start; }
 .copilot-msg.bot { background: var(--bg-card); border: 1px solid var(--border); align-self: stretch; }
+.copilot-feedback-row { margin-top: 10px; padding-top: 8px; border-top: 1px dashed rgba(255, 255, 255, 0.08); display: flex; align-items: center; gap: 8px; font-size: 11px; }
+.copilot-feedback-lbl { color: var(--text-muted); }
+.copilot-fb-btn { background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.12); color: #cbd5e1; padding: 2px 8px; border-radius: 6px; cursor: pointer; font-size: 11px; transition: all 0.2s ease; }
+.copilot-fb-btn:hover { background: rgba(56, 189, 248, 0.15); border-color: #38bdf8; color: #38bdf8; }
+.copilot-fb-btn.up:hover { background: rgba(16, 185, 129, 0.15); border-color: #10b981; color: #10b981; }
+.copilot-fb-btn.down:hover { background: rgba(239, 68, 68, 0.15); border-color: #ef4444; color: #ef4444; }
+.copilot-fb-success { color: #10b981; font-size: 11px; font-weight: 600; }
 
 
 /* ==========================================================================

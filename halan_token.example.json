@@ -1,0 +1,4 @@
+{
+  "access_token": "PASTE_YOUR_HALAN_JWT_ACCESS_TOKEN_HERE",
+  "token_type": "Bearer"
+}
