@@ -337,6 +337,12 @@ function isSignalActiveState(st) {
   return norm === 'Active' || norm === 'TP1';
 }
 
+function isTestSignal(sigOrSym) {
+  if (!sigOrSym) return false;
+  const sym = typeof sigOrSym === 'string' ? sigOrSym : (sigOrSym.symbol || sigOrSym.id || '');
+  return /_TEST_|^TEST_|_TEST$/i.test(String(sym));
+}
+
 const TrackRecordStore = {
   signals: [], // max 300 signals (active + historical archive)
   loadedFromDisk: false,
@@ -350,10 +356,12 @@ const TrackRecordStore = {
       try {
         const raw = JSON.parse(fs.readFileSync(TRACK_RECORD_FILE, 'utf8'));
         if (raw && Array.isArray(raw.signals)) {
-          this.signals = raw.signals.map(s => ({
-            ...s,
-            lifecycleStatus: normalizeStatus(s.lifecycleStatus || s.status)
-          })).slice(0, 300);
+          this.signals = raw.signals
+            .filter(s => s && s.symbol && !isTestSignal(s))
+            .map(s => ({
+              ...s,
+              lifecycleStatus: normalizeStatus(s.lifecycleStatus || s.status)
+            })).slice(0, 300);
         }
       } catch (e) {}
     }
@@ -362,9 +370,10 @@ const TrackRecordStore = {
   saveToDisk() {
     ensureDataDir();
     try {
+      const cleanSignals = this.signals.filter(s => s && s.symbol && !isTestSignal(s));
       const payload = {
         updatedAt: new Date().toISOString(),
-        signals: this.signals.slice(0, 300)
+        signals: cleanSignals.slice(0, 300)
       };
       fs.writeFileSync(TRACK_RECORD_FILE, JSON.stringify(payload, null, 2), 'utf8');
     } catch (e) {}
@@ -378,7 +387,7 @@ const TrackRecordStore = {
 
   getAllActiveSignals() {
     this.ensureLoaded();
-    return this.signals.filter(s => isSignalActiveState(s.lifecycleStatus || s.status));
+    return this.signals.filter(s => s && s.symbol && !isTestSignal(s) && isSignalActiveState(s.lifecycleStatus || s.status));
   },
 
   recordSignal(quant, sessionDate) {
@@ -478,7 +487,9 @@ const TrackRecordStore = {
     sig._isNew = true;
     this.signals.unshift(sig);
     if (this.signals.length > 300) this.signals.pop();
-    this.saveToDisk();
+    if (!isTestSignal(sig)) {
+      this.saveToDisk();
+    }
     return sig;
   },
 
@@ -512,7 +523,7 @@ const TrackRecordStore = {
         sig.lastTransition = 'TP2';
         updates.push(sig);
         changed = true;
-        if (typeof this.onLifecycleChange === 'function') {
+        if (!isTestSignal(sig) && typeof this.onLifecycleChange === 'function') {
           try { this.onLifecycleChange(sig, 'TP2', numPrice); } catch (e) {}
         }
         continue;
@@ -529,7 +540,7 @@ const TrackRecordStore = {
         sig.lastTransition = 'TP1';
         updates.push(sig);
         changed = true;
-        if (typeof this.onLifecycleChange === 'function') {
+        if (!isTestSignal(sig) && typeof this.onLifecycleChange === 'function') {
           try { this.onLifecycleChange(sig, 'TP1', numPrice); } catch (e) {}
         }
         continue;
@@ -545,7 +556,7 @@ const TrackRecordStore = {
         sig.lastTransition = 'CLOSED';
         updates.push(sig);
         changed = true;
-        if (typeof this.onLifecycleChange === 'function') {
+        if (!isTestSignal(sig) && typeof this.onLifecycleChange === 'function') {
           try { this.onLifecycleChange(sig, 'CLOSED', numPrice); } catch (e) {}
         }
         continue;
@@ -563,7 +574,7 @@ const TrackRecordStore = {
         sig.lastTransition = isBe ? 'CLOSED' : 'SL';
         updates.push(sig);
         changed = true;
-        if (typeof this.onLifecycleChange === 'function') {
+        if (!isTestSignal(sig) && typeof this.onLifecycleChange === 'function') {
           try { this.onLifecycleChange(sig, isBe ? 'CLOSED' : 'SL', numPrice); } catch (e) {}
         }
         continue;
@@ -583,7 +594,7 @@ const TrackRecordStore = {
       }
     }
 
-    if (changed) {
+    if (changed && !isTestSignal(cleanSym)) {
       this.saveToDisk();
     }
     return updates;
@@ -667,7 +678,8 @@ const TrackRecordStore = {
 
   getStats() {
     this.ensureLoaded();
-    const evaluated = this.signals.filter(s => {
+    const cleanSignals = this.signals.filter(s => s && s.symbol && !isTestSignal(s));
+    const evaluated = cleanSignals.filter(s => {
       const lc = normalizeStatus(s.lifecycleStatus || s.status);
       return lc === 'TP1' || lc === 'TP2' || lc === 'SL' || lc === 'Closed' || s.status === 'TP1_HIT' || s.status === 'SL_HIT' || s.status === 'BREAKEVEN_EXIT';
     });
@@ -679,7 +691,7 @@ const TrackRecordStore = {
     const profitFactor = grossLoss > 0 ? Number((grossWin / grossLoss).toFixed(2)) : (grossWin > 0 ? 9.99 : 0);
     const activeSignals = this.getAllActiveSignals();
     return {
-      totalSignals: this.signals.length,
+      totalSignals: cleanSignals.length,
       activeCount: activeSignals.length,
       closedCount: evaluated.length,
       winsCount: wins.length,
@@ -687,20 +699,22 @@ const TrackRecordStore = {
       winRatePct,
       profitFactor,
       activeSignals: activeSignals.slice(0, 30),
-      signals: this.signals.slice(0, 80)
+      signals: cleanSignals.slice(0, 80)
     };
   },
 
   exportAll() {
     this.ensureLoaded();
-    return { updatedAt: new Date().toISOString(), signals: this.signals.slice(0, 300) };
+    const cleanSignals = this.signals.filter(s => s && s.symbol && !isTestSignal(s));
+    return { updatedAt: new Date().toISOString(), signals: cleanSignals.slice(0, 300) };
   },
 
   importAll(payload) {
     this.ensureLoaded();
     if (payload && Array.isArray(payload.signals)) {
       const byId = new Map();
-      for (const s of [...payload.signals, ...this.signals]) {
+      const allIncoming = [...payload.signals, ...this.signals].filter(s => s && s.symbol && !isTestSignal(s));
+      for (const s of allIncoming) {
         if (s && s.id && !byId.has(s.id)) {
           byId.set(s.id, {
             ...s,

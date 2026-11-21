@@ -12,6 +12,7 @@ const { runGate1Evaluation } = require('./engine/gate1');
 
 // ربط إشعارات دورة حياة التوصية (TP1 / TP2 / SL / Closed) تلقائياً مع تيليجرام بنظام منع التكرار Idempotency
 TrackRecordStore.onLifecycleChange = (sig, eventType, price) => {
+  if (!sig || !sig.symbol || sig.symbol.includes('_TEST_') || sig.symbol.startsWith('TEST_') || sig.symbol.includes('TEST')) return;
   const { isTradingSession } = require('./engine/younit');
   if (TelegramBot.isConfigured() && (isTradingSession() || process.env.NODE_ENV === 'test')) {
     TelegramBot.sendLifecycleAlert(sig, eventType, price).catch(() => {});
@@ -4203,7 +4204,7 @@ function normalizeDigits(str) {
       const isGateAllowed = !gate1Eval || gate1Eval.gate1Passed !== false;
       if (analysis.tradeSetup && analysis.score >= 75 && analysis.signalAction === 'BUY' && isGateAllowed) {
         const recSig = TrackRecordStore.recordSignal(analysis, getCairoNow().dateStr);
-        if (recSig && recSig._isNew) {
+        if (recSig && recSig._isNew && !recSig.symbol.includes('TEST')) {
           newlyIssued = true;
           if (GitHubSync.isConfigured()) {
             GitHubSync.writeJson('data/track_record.json', TrackRecordStore.exportAll(), `chore: issue signal ${symbol}`).catch(() => {});

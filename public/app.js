@@ -3703,7 +3703,7 @@ async function openTrackRecordModal() {
       </div>`;
     };
 
-    const allSigs = res.signals || [];
+    const allSigs = (res.signals || []).filter(s => s && s.symbol && !s.symbol.includes('_TEST_') && !s.symbol.startsWith('TEST_') && !s.symbol.includes('TEST'));
     const activeRows = allSigs.filter(s => (s.lifecycleStatus === 'Active' || s.lifecycleStatus === 'TP1' || s.status === 'OPEN' || s.status === 'TRAILING_BE')).map(renderSigRow).join('');
     const historyRows = allSigs.filter(s => !(s.lifecycleStatus === 'Active' || s.lifecycleStatus === 'TP1' || s.status === 'OPEN' || s.status === 'TRAILING_BE')).slice(0, 25).map(renderSigRow).join('');
 
