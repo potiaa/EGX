@@ -4195,13 +4195,58 @@ const CustomChartEngine = {
     rowsCont.innerHTML = d.fibLevels.map((item, idx) => `
       <div class="tv-fib-level-row">
         <div class="tv-fib-right-group">
-          <input type="checkbox" ${item.enabled !== false ? 'checked' : ''} id="fibCheck_${idx}" onchange="CustomChartEngine.onFibCheckChange(${idx}, this.checked)">
-          <input type="color" value="${item.color}" class="tv-fib-color-box" id="fibColor_${idx}" onchange="CustomChartEngine.onFibColorChange(${idx}, this.value)">
-          <span class="tv-fib-level-lbl">${item.label}</span>
+          <input type="checkbox" ${item.enabled !== false ? 'checked' : ''} id="fibCheck_${idx}" onchange="CustomChartEngine.onFibCheckChange(${idx}, this.checked)" title="تفعيل / تعطيل المستوى">
+          <input type="color" value="${item.color}" class="tv-fib-color-box" id="fibColor_${idx}" onchange="CustomChartEngine.onFibColorChange(${idx}, this.value)" title="تغيير لون الخط">
+          <input type="number" step="0.001" value="${item.lvl}" class="tv-fib-val-input" id="fibInput_${idx}" oninput="CustomChartEngine.onFibLevelValueChange(${idx}, this.value)" title="تعديل نسبة فيبوناتشي">
         </div>
-        <span class="tv-fib-pct-badge">${(item.lvl * 100).toFixed(1)}%</span>
+        <div style="display:flex;align-items:center;gap:5px;">
+          <span class="tv-fib-pct-badge" id="fibBadge_${idx}">${(item.lvl * 100).toFixed(1)}%</span>
+          <button type="button" class="tv-fib-del-btn" onclick="CustomChartEngine.removeFibLevel(${idx})" title="حذف هذا المستوى">✕</button>
+        </div>
       </div>
     `).join('');
+  },
+
+  onFibLevelValueChange(idx, val) {
+    if (!this.selectedDrawing || !this.selectedDrawing.fibLevels || !this.selectedDrawing.fibLevels[idx]) return;
+    const num = parseFloat(val);
+    if (isNaN(num)) return;
+    this.selectedDrawing.fibLevels[idx].lvl = num;
+    this.selectedDrawing.fibLevels[idx].label = String(num);
+
+    const badge = document.getElementById(`fibBadge_${idx}`);
+    if (badge) badge.innerText = `${(num * 100).toFixed(1)}%`;
+
+    this.redrawCanvas();
+  },
+
+  addFibLevel() {
+    if (!this.selectedDrawing) return;
+    if (!this.selectedDrawing.fibLevels) this.selectedDrawing.fibLevels = [];
+    const colors = ['#089981', '#2962ff', '#f23645', '#ff9800', '#9c27b0', '#00bcd4', '#eab308'];
+    const randomColor = colors[this.selectedDrawing.fibLevels.length % colors.length];
+
+    const existing = new Set(this.selectedDrawing.fibLevels.map(item => Number(item.lvl)));
+    const candidates = [0.705, 0.886, 1.13, 1.272, 1.414, 0.65, 0.75, 3.618];
+    const newLvl = candidates.find(c => !existing.has(c)) || (this.selectedDrawing.fibLevels.length ? Number((this.selectedDrawing.fibLevels[this.selectedDrawing.fibLevels.length - 1].lvl + 0.5).toFixed(3)) : 0.5);
+
+    this.selectedDrawing.fibLevels.push({
+      lvl: newLvl,
+      label: String(newLvl),
+      color: randomColor,
+      enabled: true
+    });
+    this.selectedDrawing.fibLevels.sort((a, b) => a.lvl - b.lvl);
+    this.populateFibSettings(this.selectedDrawing);
+    this.redrawCanvas();
+  },
+
+  removeFibLevel(idx) {
+    if (!this.selectedDrawing || !this.selectedDrawing.fibLevels || !this.selectedDrawing.fibLevels[idx]) return;
+    if (this.selectedDrawing.fibLevels.length <= 1) return;
+    this.selectedDrawing.fibLevels.splice(idx, 1);
+    this.populateFibSettings(this.selectedDrawing);
+    this.redrawCanvas();
   },
 
   onFibColorChange(idx, color) {
@@ -4272,6 +4317,25 @@ const CustomChartEngine = {
 
     const extLinesCheck = document.getElementById('tvFibExtendLines');
     if (extLinesCheck) d.fibExtendLines = extLinesCheck.checked;
+
+    // حفظ مستويات ونسب فيبوناتشي المعدلة
+    if (d.fibLevels && Array.isArray(d.fibLevels)) {
+      d.fibLevels.forEach((item, idx) => {
+        const inp = document.getElementById(`fibInput_${idx}`);
+        if (inp && inp.value) {
+          const val = parseFloat(inp.value);
+          if (!isNaN(val)) {
+            item.lvl = val;
+            item.label = String(val);
+          }
+        }
+        const chk = document.getElementById(`fibCheck_${idx}`);
+        if (chk) item.enabled = chk.checked;
+        const col = document.getElementById(`fibColor_${idx}`);
+        if (col && col.value) item.color = col.value;
+      });
+      d.fibLevels.sort((a, b) => a.lvl - b.lvl);
+    }
 
     const p1Input = document.getElementById('tvSetPrice1');
     const p2Input = document.getElementById('tvSetPrice2');

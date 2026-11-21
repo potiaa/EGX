@@ -426,6 +426,11 @@ async function loadSharedWatchlist(force = false) {
         const currentJson = JSON.stringify(active.symbols || []);
         const incomingJson = JSON.stringify(data);
         if (currentJson !== incomingJson) {
+          // حماية أمان إضافية: إذا كان السيرفر عائداً بقائمة فارغة بينما المتصفح يمتلك مفضلة حية مخزنة، نقوم برفع مفضلة المستخدم للسيرفر بدلاً من مسحها
+          if (data.length === 0 && Array.isArray(active.symbols) && active.symbols.length > 0) {
+            saveWatchlistsState();
+            return;
+          }
           // مزامنة لحظية تامة: السيرفر هو مصدر الحقيقة المشترك الوحيد بين الموبايل والكمبيوتر
           active.symbols = [...data];
           watchlist = [...data];

@@ -6745,6 +6745,38 @@ body {
 }
 
 /* 6. Drawing Tools Settings Modal Styles (Compact 2-Column Grid) */
+.tv-fib-header-bar {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  margin-bottom: 8px !important;
+  padding: 0 4px !important;
+}
+
+.tv-fib-header-title {
+  font-size: 11.5px !important;
+  font-weight: 700 !important;
+  color: #94a3b8 !important;
+}
+
+.tv-fib-add-btn {
+  background: rgba(41, 98, 255, 0.15) !important;
+  border: 1px solid rgba(41, 98, 255, 0.4) !important;
+  color: #38bdf8 !important;
+  padding: 2px 10px !important;
+  border-radius: 4px !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  cursor: pointer !important;
+  transition: all 0.15s ease !important;
+  font-family: inherit !important;
+}
+
+.tv-fib-add-btn:hover {
+  background: #2962ff !important;
+  color: #ffffff !important;
+}
+
 .tv-fib-levels-table {
   display: flex !important;
   flex-direction: column !important;
@@ -6802,6 +6834,27 @@ body {
   background: transparent !important;
 }
 
+.tv-fib-val-input {
+  width: 54px !important;
+  height: 22px !important;
+  background: rgba(15, 23, 42, 0.85) !important;
+  border: 1px solid rgba(255, 255, 255, 0.2) !important;
+  border-radius: 4px !important;
+  color: #f8fafc !important;
+  font-family: inherit !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  text-align: center !important;
+  padding: 0 2px !important;
+  direction: ltr !important;
+}
+
+.tv-fib-val-input:focus {
+  outline: none !important;
+  border-color: #2962ff !important;
+  box-shadow: 0 0 0 1px #2962ff !important;
+}
+
 .tv-fib-level-lbl {
   font-weight: 700 !important;
   color: #e2e8f0 !important;
@@ -6812,6 +6865,22 @@ body {
   font-family: monospace !important;
   color: #94a3b8 !important;
   font-size: 10.5px !important;
+}
+
+.tv-fib-del-btn {
+  background: transparent !important;
+  border: none !important;
+  color: #64748b !important;
+  cursor: pointer !important;
+  font-size: 11px !important;
+  padding: 0 4px !important;
+  line-height: 1 !important;
+  border-radius: 3px !important;
+}
+
+.tv-fib-del-btn:hover {
+  color: #ef4444 !important;
+  background: rgba(239, 68, 68, 0.15) !important;
 }
 
 .tv-fib-options-row {

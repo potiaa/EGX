@@ -2120,7 +2120,7 @@ const WatchlistAutoTracker = {
   totalCycles: 0,
   hasUserCustomized: false,
   version: Date.now(),
-  watchlistFile: path.join(__dirname, 'watchlist.json'),
+  watchlistFile: path.join(__dirname, 'data', 'watchlist.json'),
 
   extractCleanSymbols(rawList) {
     if (!Array.isArray(rawList)) return [];
@@ -2146,9 +2146,10 @@ const WatchlistAutoTracker = {
   },
 
   loadFromDisk() {
-    if (!fs.existsSync(this.watchlistFile)) return [];
+    const file = fs.existsSync(this.watchlistFile) ? this.watchlistFile : path.join(__dirname, 'watchlist.json');
+    if (!fs.existsSync(file)) return [];
     try {
-      const parsed = JSON.parse(fs.readFileSync(this.watchlistFile, 'utf8'));
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
       const syms = this.extractCleanSymbols(parsed);
       this.activeSymbols = new Set(syms);
       return syms;
@@ -2250,12 +2251,13 @@ const WatchlistAutoTracker = {
 
   start() {
     this.loadFromDisk();
-    if (GitHubSync.isConfigured() && this.activeSymbols.size === 0) {
+    if (GitHubSync.isConfigured()) {
       GitHubSync.readJson('data/watchlist.json')
         .then(gh => {
-          if (gh && gh.exists && Array.isArray(gh.data) && gh.data.length > 0 && this.activeSymbols.size === 0 && !this.hasUserCustomized) {
+          if (gh && gh.exists && Array.isArray(gh.data) && gh.data.length > 0) {
             try {
               fs.writeFileSync(this.watchlistFile, JSON.stringify(gh.data, null, 2), 'utf8');
+              fs.writeFileSync(path.join(__dirname, 'watchlist.json'), JSON.stringify(gh.data, null, 2), 'utf8');
             } catch (e) {}
             this.syncFromList(gh.data, false);
           }
@@ -3080,7 +3082,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   // API 4: قاعدة بيانات المفضلة المشتركة بين الموبايل والكمبيوتر (Watchlist Shared DB) والتزامن اللحظي الفائق
-  const WATCHLIST_FILE = path.join(__dirname, 'watchlist.json');
+  const WATCHLIST_FILE = path.join(__dirname, 'data', 'watchlist.json');
   if (pathname === '/api/watchlist/version') {
     res.writeHead(200, {
       'Content-Type': 'application/json; charset=utf-8',
@@ -3102,9 +3104,10 @@ const server = http.createServer(async (req, res) => {
         'X-Watchlist-Version': String(WatchlistAutoTracker.version || 0),
         'ETag': `"${WatchlistAutoTracker.version || 0}"`
       };
-      if (fs.existsSync(WATCHLIST_FILE)) {
+      const primaryFile = fs.existsSync(WATCHLIST_FILE) ? WATCHLIST_FILE : path.join(__dirname, 'watchlist.json');
+      if (fs.existsSync(primaryFile)) {
         try {
-          const content = fs.readFileSync(WATCHLIST_FILE, 'utf8');
+          const content = fs.readFileSync(primaryFile, 'utf8');
           res.writeHead(200, headers);
           res.end(content);
           return;
@@ -3122,7 +3125,10 @@ const server = http.createServer(async (req, res) => {
           const list = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.symbols) ? parsed.symbols : null);
           if (Array.isArray(list)) {
             const cleanList = WatchlistAutoTracker.extractCleanSymbols(list);
-            fs.writeFileSync(WATCHLIST_FILE, JSON.stringify(cleanList, null, 2), 'utf8');
+            try {
+              fs.writeFileSync(WATCHLIST_FILE, JSON.stringify(cleanList, null, 2), 'utf8');
+              fs.writeFileSync(path.join(__dirname, 'watchlist.json'), JSON.stringify(cleanList, null, 2), 'utf8');
+            } catch (e) {}
             const syncRes = WatchlistAutoTracker.syncFromList(cleanList, true);
             const currentVer = WatchlistAutoTracker.version || Date.now();
             res.writeHead(200, {
@@ -3928,7 +3934,9 @@ function normalizeDigits(str) {
         YounitEngine.scheduleLsAutoReconnect(1000);
       }
     }
-    const watchlistPath = path.join(__dirname, 'watchlist.json');
+    const watchlistPath = fs.existsSync(path.join(__dirname, 'data', 'watchlist.json'))
+      ? path.join(__dirname, 'data', 'watchlist.json')
+      : path.join(__dirname, 'watchlist.json');
     let wlSymbols = [];
     if (fs.existsSync(watchlistPath)) {
       try {
