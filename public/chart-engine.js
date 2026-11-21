@@ -631,13 +631,12 @@ const CustomChartEngine = {
           <span class="ohlc-sym-market">${market}</span>
         </div>
         <div class="ohlc-metrics-wrap">
-          <span class="ohlc-seg"><span class="lbl">O</span> <span class="val">${op.toFixed(2)}</span></span>
-          <span class="ohlc-seg"><span class="lbl">H</span> <span class="val val-hi">${hi.toFixed(2)}</span></span>
-          <span class="ohlc-seg"><span class="lbl">L</span> <span class="val val-lo">${lo.toFixed(2)}</span></span>
-          <span class="ohlc-seg"><span class="lbl">C</span> <span class="val ${colorClass}">${cl.toFixed(2)}</span></span>
-          <span class="ohlc-seg"><span class="val ${colorClass}">${sign}${chg.toFixed(2)} (${sign}${chgPct.toFixed(2)}%)</span></span>
-          ${volFormatted ? `<span class="ohlc-seg ohlc-vol-seg"><span class="lbl">V</span> <span class="val">${volFormatted}</span></span>` : ''}
-          ${timeStr ? `<span class="ohlc-seg ohlc-time-seg" title="توقيت القاهرة"><span class="lbl">🕒</span> <span class="val">${timeStr}</span></span>` : ''}
+          <span class="ohlc-seg ohlc-pill-o"><span class="lbl">O</span> <span class="val">${op.toFixed(2)}</span></span>
+          <span class="ohlc-seg ohlc-pill-h"><span class="lbl">H</span> <span class="val val-hi">${hi.toFixed(2)}</span></span>
+          <span class="ohlc-seg ohlc-pill-l"><span class="lbl">L</span> <span class="val val-lo">${lo.toFixed(2)}</span></span>
+          <span class="ohlc-seg ohlc-pill-c"><span class="lbl">C</span> <span class="val ${colorClass}">${cl.toFixed(2)}</span></span>
+          <span class="ohlc-seg ohlc-pill-chg ${colorClass}"><span class="val">${sign}${chg.toFixed(2)} (${sign}${chgPct.toFixed(2)}%)</span></span>
+          ${volFormatted ? `<span class="ohlc-seg ohlc-vol-seg ohlc-pill-v"><span class="lbl">V</span> <span class="val">${volFormatted}</span></span>` : ''}
         </div>
       </div>
     `;

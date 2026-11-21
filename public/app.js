@@ -304,6 +304,9 @@ function startApplication() {
   // 4. التحديث اللحظي الفوري لأسعار قائمة المراقبة المفضلة كل 3 ثوانٍ
   pollWatchlistQuotes();
   setInterval(() => { if (!document.hidden) pollWatchlistQuotes(); }, 3000);
+  setInterval(() => { if (!document.hidden) checkWatchlistRealtimeUpdates(); }, 2500);
+  window.addEventListener('focus', () => { loadSharedWatchlist(true); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadSharedWatchlist(true); } });
 
   // 5. التحديث اللحظي الفائق للمؤشرات والسيولة ثانية بثانية
   pollMarketSummary();
@@ -380,44 +383,87 @@ function getActiveWatchlist() {
   return list;
 }
 
+let clientWatchlistVersion = Number(localStorage.getItem('egx_wl_ver') || 0);
+let isSyncingWatchlist = false;
+
 function saveWatchlistsState() {
   try {
-    localStorage.setItem('egx_watchlists_v2', JSON.stringify(watchlistsData));
     const active = getActiveWatchlist();
     watchlist = Array.isArray(active.symbols) ? [...active.symbols] : [];
+    localStorage.setItem('egx_watchlists_v2', JSON.stringify(watchlistsData));
     localStorage.setItem('egx_watchlist', JSON.stringify(active.symbols));
+    
+    // إرسال فوري إلى السيرفر مع تحديث رقم الإصدار اللحظي
     fetch('/api/watchlist', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(active.symbols)
-    }).catch(() => null);
+    })
+    .then(r => r.json())
+    .then(res => {
+      if (res && res.version) {
+        clientWatchlistVersion = Number(res.version);
+        localStorage.setItem('egx_wl_ver', String(clientWatchlistVersion));
+      }
+    })
+    .catch(() => null);
   } catch(e) {
     console.warn('Error saving watchlists:', e);
   }
 }
 
-async function loadSharedWatchlist() {
+async function loadSharedWatchlist(force = false) {
+  if (isSyncingWatchlist) return;
+  isSyncingWatchlist = true;
   try {
-    const res = await fetch('/api/watchlist');
+    const res = await fetch('/api/watchlist', { cache: 'no-store' });
     if (res.ok) {
+      const verHeader = res.headers.get('X-Watchlist-Version');
+      const serverVer = verHeader ? Number(verHeader) : 0;
       const data = await res.json();
-      if (Array.isArray(data) && data.length) {
+      if (Array.isArray(data)) {
         const active = getActiveWatchlist();
-        if (!active.symbols || !active.symbols.length || JSON.stringify(active.symbols) !== JSON.stringify(data)) {
-          const merged = Array.from(new Set([...(active.symbols || []), ...data]));
-          if (merged.length !== (active.symbols || []).length) {
-            active.symbols = merged;
-            localStorage.setItem('egx_watchlists_v2', JSON.stringify(watchlistsData));
-            watchlist = [...merged];
-            localStorage.setItem('egx_watchlist', JSON.stringify(watchlist));
+        const currentJson = JSON.stringify(active.symbols || []);
+        const incomingJson = JSON.stringify(data);
+        if (currentJson !== incomingJson) {
+          // مزامنة لحظية تامة: السيرفر هو مصدر الحقيقة المشترك الوحيد بين الموبايل والكمبيوتر
+          active.symbols = [...data];
+          watchlist = [...data];
+          localStorage.setItem('egx_watchlists_v2', JSON.stringify(watchlistsData));
+          localStorage.setItem('egx_watchlist', JSON.stringify(watchlist));
+          if (serverVer) {
+            clientWatchlistVersion = serverVer;
+            localStorage.setItem('egx_wl_ver', String(serverVer));
           }
+          renderSideWatchlist();
+          renderQuickMarketSwitcher();
+          updateMarketStats();
+          applyTableFilters();
+        } else if (serverVer && serverVer !== clientWatchlistVersion) {
+          clientWatchlistVersion = serverVer;
+          localStorage.setItem('egx_wl_ver', String(serverVer));
         }
       }
     }
   } catch (e) {
-    console.warn('Using local watchlist:', e);
+    console.warn('Watchlist sync error:', e);
+  } finally {
+    isSyncingWatchlist = false;
   }
   renderSideWatchlist();
+}
+
+async function checkWatchlistRealtimeUpdates() {
+  if (document.hidden || isSyncingWatchlist) return;
+  try {
+    const res = await fetch('/api/watchlist/version', { cache: 'no-store' });
+    if (res.ok) {
+      const info = await res.json();
+      if (info && info.version && Number(info.version) > clientWatchlistVersion) {
+        await loadSharedWatchlist(true);
+      }
+    }
+  } catch (e) {}
 }
 
 let currentQuickStripMode = 'watchlist';

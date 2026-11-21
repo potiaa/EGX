@@ -2118,6 +2118,7 @@ const WatchlistAutoTracker = {
   lastCycleAt: 0,
   totalCycles: 0,
   hasUserCustomized: false,
+  version: Date.now(),
   watchlistFile: path.join(__dirname, 'watchlist.json'),
 
   extractCleanSymbols(rawList) {
@@ -2165,6 +2166,7 @@ const WatchlistAutoTracker = {
     const removed = Array.from(prevSet).filter(s => !nextSet.has(s));
 
     this.activeSymbols = nextSet;
+    this.version = Date.now();
     for (const remSym of removed) {
       this.symbolToIsinMap.delete(remSym);
     }
@@ -3076,19 +3078,38 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // API 4: قاعدة بيانات المفضلة المشتركة بين الموبايل والكمبيوتر (Watchlist Shared DB)
+  // API 4: قاعدة بيانات المفضلة المشتركة بين الموبايل والكمبيوتر (Watchlist Shared DB) والتزامن اللحظي الفائق
   const WATCHLIST_FILE = path.join(__dirname, 'watchlist.json');
+  if (pathname === '/api/watchlist/version') {
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-cache, no-store, must-revalidate',
+      'X-Watchlist-Version': String(WatchlistAutoTracker.version || 0)
+    });
+    res.end(JSON.stringify({
+      version: WatchlistAutoTracker.version || 0,
+      count: WatchlistAutoTracker.activeSymbols.size
+    }));
+    return;
+  }
+
   if (pathname === '/api/watchlist') {
     if (req.method === 'GET') {
+      const headers = {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        'X-Watchlist-Version': String(WatchlistAutoTracker.version || 0),
+        'ETag': `"${WatchlistAutoTracker.version || 0}"`
+      };
       if (fs.existsSync(WATCHLIST_FILE)) {
         try {
           const content = fs.readFileSync(WATCHLIST_FILE, 'utf8');
-          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.writeHead(200, headers);
           res.end(content);
           return;
         } catch (e) {}
       }
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.writeHead(200, headers);
       res.end('[]');
       return;
     } else if (req.method === 'POST') {
@@ -3096,14 +3117,23 @@ const server = http.createServer(async (req, res) => {
       req.on('data', chunk => body += chunk);
       req.on('end', () => {
         try {
-          const list = JSON.parse(body);
+          const parsed = JSON.parse(body);
+          const list = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.symbols) ? parsed.symbols : null);
           if (Array.isArray(list)) {
-            fs.writeFileSync(WATCHLIST_FILE, JSON.stringify(list, null, 2), 'utf8');
-            const syncRes = WatchlistAutoTracker.syncFromList(list, true);
-            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            const cleanList = WatchlistAutoTracker.extractCleanSymbols(list);
+            fs.writeFileSync(WATCHLIST_FILE, JSON.stringify(cleanList, null, 2), 'utf8');
+            const syncRes = WatchlistAutoTracker.syncFromList(cleanList, true);
+            const currentVer = WatchlistAutoTracker.version || Date.now();
+            res.writeHead(200, {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Cache-Control': 'no-cache, no-store, must-revalidate',
+              'X-Watchlist-Version': String(currentVer),
+              'ETag': `"${currentVer}"`
+            });
             res.end(JSON.stringify({
               success: true,
-              count: list.length,
+              count: cleanList.length,
+              version: currentVer,
               trackedSymbols: syncRes.activeSymbols,
               added: syncRes.added,
               removed: syncRes.removed
