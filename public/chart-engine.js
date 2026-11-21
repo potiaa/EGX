@@ -2358,7 +2358,7 @@ const CustomChartEngine = {
     this.resizeDrawingCanvas();
     this.setupDrawingEvents(canvas);
 
-    // تفعيل فتح القوائم الفرعية للأدوات بالـ Hover السلس والمباشر مطابقاً لقائمة الفريم
+    // تفعيل فتح القوائم الفرعية للأدوات بالـ Hover السلس والمباشر مطابقاً لقائمة الفريم + دعم النقر للموبايل
     document.querySelectorAll('.clt-group-wrap').forEach(wrap => {
       if (wrap._hasFlyoutHover) return;
       wrap._hasFlyoutHover = true;
@@ -2372,7 +2372,29 @@ const CustomChartEngine = {
           wrap.classList.remove('hover-active');
         }, 140);
       });
+
+      // دعم النقر المباشر على سهم الزاوية للموبايل وشاشات اللمس
+      const arrow = wrap.querySelector('.clt-arrow');
+      if (arrow) {
+        arrow.addEventListener('click', (e) => {
+          e.stopPropagation();
+          e.preventDefault();
+          const isOpened = wrap.classList.contains('hover-active');
+          document.querySelectorAll('.clt-group-wrap').forEach(w => w.classList.remove('hover-active'));
+          if (!isOpened) wrap.classList.add('hover-active');
+        });
+      }
     });
+
+    // إغلاق القوائم الفرعية عند النقر في أي مكان خارجها
+    if (!document._hasCltOutsideDismiss) {
+      document._hasCltOutsideDismiss = true;
+      document.addEventListener('click', (e) => {
+        if (!e.target.closest('.clt-group-wrap')) {
+          document.querySelectorAll('.clt-group-wrap').forEach(w => w.classList.remove('hover-active'));
+        }
+      });
+    }
 
     // تطبيق حالة الشريط الأولي المخزن
     const tb = document.getElementById('chartLeftToolbar');
@@ -2592,8 +2614,9 @@ const CustomChartEngine = {
 
     const getCanvasPos = (e) => {
       const rect = canvas.getBoundingClientRect();
-      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      const touch = (e.touches && e.touches.length > 0) ? e.touches[0] : (e.changedTouches && e.changedTouches.length > 0 ? e.changedTouches[0] : null);
+      const clientX = touch ? touch.clientX : e.clientX;
+      const clientY = touch ? touch.clientY : e.clientY;
       return {
         x: clientX - rect.left,
         y: clientY - rect.top
@@ -2881,11 +2904,16 @@ const CustomChartEngine = {
     // أحداث اللمس للموبايل Touch Events
     canvas.addEventListener('touchstart', (e) => {
       const pos = getCanvasPos(e);
+      if (!pos) return;
+
+      // 1. إذا كنا في وضع توجيه النقطة الثانية (Click 2)
       if (this.isDrawingAiming && this.tempDrawing) {
         if (e.cancelable) e.preventDefault();
         finalizeDrawing(pos);
         return;
       }
+
+      // 2. إذا كان هناك رسم محدد وتم لمس أحد المقابض أو جسم الخط
       if (this.selectedDrawing && !this.activeTool) {
         const handleHit = this.hitTestHandles(pos.x, pos.y, this.selectedDrawing);
         if (handleHit) {
@@ -2898,6 +2926,8 @@ const CustomChartEngine = {
           return;
         }
       }
+
+      // 3. إذا كانت هناك أداة رسم نشطة (Click 1)
       if (this.activeTool) {
         if (e.cancelable) e.preventDefault();
         const p1 = this.getSnappedPoint(pos.x, pos.y);
@@ -2905,12 +2935,34 @@ const CustomChartEngine = {
           tool: this.activeTool,
           p1: p1,
           p2: p1,
-          color: '#38bdf8',
+          color: '#2962ff',
           opacity: 100,
           lineWidth: 2,
-          lineStyle: 'solid'
+          lineStyle: 'solid',
+          fillColor: '#2962ff',
+          fillOpacity: 18,
+          fillBg: true
         };
         this.isDrawingAiming = true;
+        canvas.style.pointerEvents = 'auto';
+        this.redrawCanvas();
+        return;
+      }
+
+      // 4. فحص لمس أي رسم هندسي لتحديده وإظهار شريط الأدوات العائم
+      const hit = this.hitTestDrawing(pos.x, pos.y);
+      if (hit) {
+        if (e.cancelable) e.preventDefault();
+        this.selectedDrawing = hit.drawing;
+        canvas.style.pointerEvents = 'auto';
+        this.redrawCanvas();
+        this.showContextBar(pos.x, pos.y - 45);
+      } else if (this.selectedDrawing) {
+        this.selectedDrawing = null;
+        this.hideContextBar();
+        this.closeAlertBubble();
+        this.closeDeleteAlertBubble();
+        canvas.style.pointerEvents = 'none';
         this.redrawCanvas();
       }
     }, { passive: false });
@@ -2920,16 +2972,32 @@ const CustomChartEngine = {
         if (e.cancelable) e.preventDefault();
       }
       const pos = getCanvasPos(e);
+      if (!pos) return;
+
       if (this.isDrawingAiming && this.tempDrawing) {
         const cur = this.getSnappedPoint(pos.x, pos.y);
         this.tempDrawing.p2 = cur;
         this.redrawCanvas();
       } else if (this.isDraggingHandle && this.selectedDrawing) {
+        if (this.selectedDrawing.isLocked) return;
         const cur = this.getSnappedPoint(pos.x, pos.y);
         if (this.draggingHandle === 'p1') {
-          this.selectedDrawing.p1 = { time: cur.time, price: cur.price, x: cur.x, y: cur.y };
+          this.selectedDrawing.p1 = { time: cur.time, price: cur.price, logical: cur.logical, x: cur.x, y: cur.y };
         } else if (this.draggingHandle === 'p2') {
-          this.selectedDrawing.p2 = { time: cur.time, price: cur.price, x: cur.x, y: cur.y };
+          this.selectedDrawing.p2 = { time: cur.time, price: cur.price, logical: cur.logical, x: cur.x, y: cur.y };
+        } else if (this.draggingHandle === 'tr') {
+          this.selectedDrawing.p2 = { ...this.selectedDrawing.p2, time: cur.time, logical: cur.logical, x: cur.x };
+          this.selectedDrawing.p1 = { ...this.selectedDrawing.p1, price: cur.price, y: cur.y };
+        } else if (this.draggingHandle === 'bl') {
+          this.selectedDrawing.p1 = { ...this.selectedDrawing.p1, time: cur.time, logical: cur.logical, x: cur.x };
+          this.selectedDrawing.p2 = { ...this.selectedDrawing.p2, price: cur.price, y: cur.y };
+        } else if (this.draggingHandle === 'body') {
+          const dx = pos.x - this.dragStartPos.x;
+          const dy = pos.y - this.dragStartPos.y;
+          const snap1 = this.getSnappedPoint(this.dragStartP1.x + dx, this.dragStartP1.y + dy);
+          const snap2 = this.getSnappedPoint(this.dragStartP2.x + dx, this.dragStartP2.y + dy);
+          this.selectedDrawing.p1 = snap1;
+          this.selectedDrawing.p2 = snap2;
         }
         this.redrawCanvas();
       }
@@ -2942,6 +3010,10 @@ const CustomChartEngine = {
         this.draggingHandle = null;
         this.saveStateForUndo();
         this.saveDrawings();
+        const coords = this.getDrawingCoordinates(this.selectedDrawing);
+        if (coords) {
+          this.showContextBar(coords.x2, coords.y2 - 45);
+        }
       }
     }, { passive: false });
   },
@@ -3548,11 +3620,12 @@ const CustomChartEngine = {
         : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 9.9-1"></path></svg>';
     }
 
-    // تموضع الشريط العائم فوق الرسم دون الخروج من الحاوية
+    // تموضع الشريط العائم فوق الرسم دون الخروج من الحاوية على الكمبيوتر والموبايل
     const wrapper = document.getElementById('customChartWrapper');
     const wrapW = wrapper ? wrapper.clientWidth : window.innerWidth;
-    const clampX = Math.max(10, Math.min(x - 120, wrapW - 350));
-    const clampY = Math.max(40, y);
+    const barW = bar.offsetWidth || 260;
+    const clampX = Math.max(8, Math.min(x - (barW / 2), wrapW - barW - 8));
+    const clampY = Math.max(42, Math.min(y, (wrapper ? wrapper.clientHeight : 400) - 48));
 
     bar.style.left = `${clampX}px`;
     bar.style.top = `${clampY}px`;

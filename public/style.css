@@ -4520,12 +4520,25 @@ body {
   }
   .tv-context-bar {
     height: 34px;
-    padding: 0 2px;
+    padding: 0 4px;
+    max-width: calc(100vw - 12px);
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .tv-context-bar::-webkit-scrollbar {
+    display: none;
   }
   .tv-ctx-btn {
+    min-width: 26px;
     width: 26px;
     height: 26px;
     font-size: 11.5px;
+    padding: 0;
+  }
+  .clt-flyout-menu {
+    min-width: 190px;
+    max-width: calc(100vw - 52px);
   }
 }
 
