@@ -3481,6 +3481,12 @@ function normalizeDigits(str) {
         iep
       };
 
+      const cleanSym = HalanBrokerage.cleanSymbol(symbol);
+      const ramEntry = SessionRamStore.stocks.get(cleanSym);
+      if (ramEntry && ramEntry.orderFlow) {
+        payload.orderFlow = ramEntry.orderFlow;
+      }
+
       if (rawBids.length > 0 || rawAsks.length > 0) {
         if (isin) HalanBrokerage.depthCache[isin] = { data: payload, cachedAt: Date.now() };
         SessionRamStore.recordDepthSnapshot(HalanBrokerage.cleanSymbol(symbol), payload);
@@ -4039,6 +4045,27 @@ function normalizeDigits(str) {
               alertsTriggered.push(sym);
             }
           }
+
+          // Feature 3: تنبيهات استباقية ذكية للنوافذ الذهبية (Pre-Window Surge Alerts)
+          if (dna && Array.isArray(dna.topTimeWindows) && dna.topTimeWindows.length && TelegramBot.isConfigured()) {
+            const cairoNow = fastCairoParts(Date.now());
+            const nowMinutes = cairoNow.hh * 60 + cairoNow.mi;
+            for (const win of dna.topTimeWindows) {
+              const [wH, wM] = (win.window || '').split(':').map(Number);
+              if (!isNaN(wH) && !isNaN(wM)) {
+                const winMinutes = wH * 60 + wM;
+                const diffMin = winMinutes - nowMinutes;
+                // إذا كان المتبقي على النافذة بين 3 إلى 12 دقيقة مع تحفز حجمي أو شرائي
+                if (diffMin >= 3 && diffMin <= 12) {
+                  const buyPct = analysis.tape ? analysis.tape.buyPct : 50;
+                  if (analysis.rvol >= 1.1 || buyPct >= 52) {
+                    TelegramBot.sendPreWindowAlert(sym, win.window, analysis.rvol, buyPct).catch(() => {});
+                  }
+                }
+              }
+            }
+          }
+
           pulsed.push(sym);
         } catch (e) {}
       }
@@ -4117,13 +4144,51 @@ function normalizeDigits(str) {
         );
       } catch (e) {}
     }
+
+    // Feature 5: تقرير ختام الجلسة والميكروستركتشر المؤسسي الآلي عبر تليجرام
+    let digestResult = { skipped: true };
+    if (TelegramBot.isConfigured()) {
+      try {
+        const preCloseCandidates = [];
+        const spoofWarnings = [];
+        for (const [sym, data] of Object.entries(summary.stocks || {})) {
+          const dna = StockDnaStore.getProfile(sym);
+          if (dna && (dna.preCloseSurgeRatePct >= 35 || (data.orderFlow && data.orderFlow.matchedQty >= 30000))) {
+            preCloseCandidates.push({
+              symbol: sym,
+              surgeRate: dna.preCloseSurgeRatePct || 40,
+              cvd: data.orderFlow?.matchedQty || 0
+            });
+          }
+          if (data.orderFlow && data.orderFlow.spoofIndexPct >= 35) {
+            spoofWarnings.push({
+              symbol: sym,
+              spoofPct: data.orderFlow.spoofIndexPct
+            });
+          }
+        }
+        preCloseCandidates.sort((a, b) => b.surgeRate - a.surgeRate);
+        spoofWarnings.sort((a, b) => b.spoofPct - a.spoofPct);
+
+        digestResult = await TelegramBot.sendPostSessionDigest({
+          sessionDate: summary.sessionDate,
+          trackStats: TrackRecordStore.getStats(),
+          preCloseCandidates: preCloseCandidates.slice(0, 3),
+          spoofWarnings: spoofWarnings.slice(0, 3)
+        });
+      } catch (e) {
+        digestResult = { error: e.message };
+      }
+    }
+
     sendJsonResponse(req, res, 200, {
       success: true,
       action: 'post-session-archive',
       sessionDate: summary.sessionDate,
       trackedCount: summary.trackedCount,
       trackStats: TrackRecordStore.getStats(),
-      githubResult
+      githubResult,
+      digestResult
     });
     return;
   }

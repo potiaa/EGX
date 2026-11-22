@@ -216,7 +216,7 @@ function analyzeTapeMicrostructure(trades = []) {
     const q = Number(t.qty || 0);
     const p = Number(t.price || 0);
     const val = Number(t.value || p * q);
-    const isBuy = String(t.type || '').toUpperCase() === 'BUY';
+    const isBuy = String(t.type || t.side || '').toUpperCase() === 'BUY';
 
     if (isBuy) {
       cvd += q;
@@ -539,6 +539,36 @@ function runQuantAnalysis({
   if (orderFlowStats && orderFlowStats.fillRatePct >= 60) { score += 4; }
   if (limitTrapRisk) { score -= 15; reasons.push('تحذير: مخاطر فخ التصفيرة وسحب الطلبات'); }
 
+  // --------------------------------------------------------------------------
+  // Feature: Shakeout Dip Reversal Engine (اقتناص قاع النفضة الصباحية)
+  // --------------------------------------------------------------------------
+  let isShakeoutDipReversal = false;
+  let shakeoutDipPct = 0;
+  const cairoParts = fastCairoParts(Date.now());
+  const cairoTimeStr = cairoParts ? cairoParts.timeStr : '10:30';
+  const isShakeoutWindow = (cairoTimeStr >= '10:15' && cairoTimeStr <= '10:50') || process.env.NODE_ENV === 'test';
+  const hasShakeoutDna = Boolean(stockDna && Number(stockDna.morningShakeoutRatePct || 0) >= 45 && Number(stockDna.avgShakeoutDipPct || 0) > 0);
+
+  let dayOpenPrice = 0;
+  if (candlesDaily && candlesDaily.length) {
+    dayOpenPrice = Number(candlesDaily[candlesDaily.length - 1].open || 0);
+  } else if (candlesIntraday && candlesIntraday.length) {
+    dayOpenPrice = Number(candlesIntraday[0].open || 0);
+  }
+
+  if (isShakeoutWindow && hasShakeoutDna && dayOpenPrice > 0 && curPrice > 0) {
+    shakeoutDipPct = Number((((dayOpenPrice - curPrice) / dayOpenPrice) * 100).toFixed(2));
+    const targetDip = Number(stockDna.avgShakeoutDipPct);
+    const isNearDipTarget = shakeoutDipPct > 0 && Math.abs(shakeoutDipPct - targetDip) <= 0.65;
+    const hasBuyAbsorption = tape.buyPct >= 54 || tape.cvdDivergence === 'bullish' || tape.sweeps.some(s => s.side === 'BUY');
+
+    if (isNearDipTarget && hasBuyAbsorption) {
+      isShakeoutDipReversal = true;
+      score = Math.max(score, 88);
+      reasons.push(`اقتناص قاع النفضة الصباحية (عمق -${shakeoutDipPct}% | ارتداد وامتصاص شرائي)`);
+    }
+  }
+
   score = Math.max(5, Math.min(98, Math.round(score)));
 
   let grade = 'C';
@@ -607,6 +637,13 @@ function runQuantAnalysis({
         horizonShort = '📈 قصير الأجل (T+1)';
       }
 
+      if (isShakeoutDipReversal) {
+        horizonType = 'SHAKEOUT_DIP_REVERSAL';
+        horizonBadge = '⚡ قناص قاع النفضة (Shakeout Reversal T+0)';
+        horizonShort = '⚡ قناص النفضة T+0';
+        tp1Label = 'هدف قناص النفضة T+0';
+      }
+
       const activeCandles = (candlesIntraday && candlesIntraday.length >= 3) ? candlesIntraday : (candlesDaily || []);
       const sigIdx = activeCandles.length ? Math.max(0, activeCandles.length - 8) : -1;
       const signalTime = sigIdx >= 0 && activeCandles[sigIdx] ? Number(activeCandles[sigIdx].time || 0) : 0;
@@ -614,6 +651,8 @@ function runQuantAnalysis({
       tradeSetup = {
         side: 'BUY',
         signalTime,
+        setupType: isShakeoutDipReversal ? 'SHAKEOUT_DIP_REVERSAL' : horizonType,
+        isShakeoutDipReversal,
         entry,
         sl,
         tp1,

@@ -2093,6 +2093,57 @@ body {
   border-radius: 9999px;
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
+
+/* ==========================================================================
+   Maker Behavior HUD Pill (شارة طباع الميكر الذكية على الشارت)
+   ========================================================================== */
+.ohlc-dna-hud-pill {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  background: rgba(18, 24, 38, 0.8) !important;
+  backdrop-filter: blur(8px) !important;
+  -webkit-backdrop-filter: blur(8px) !important;
+  border: 1px solid rgba(245, 158, 11, 0.3) !important;
+  padding: 1px 7px 1px 5px !important;
+  border-radius: 9999px !important;
+  cursor: pointer !important;
+  user-select: none !important;
+  font-size: 10px !important;
+  line-height: 1.4 !important;
+  transition: all 0.2s ease !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4) !important;
+}
+
+.ohlc-dna-hud-pill:hover {
+  background: rgba(30, 41, 59, 0.95) !important;
+  border-color: rgba(245, 158, 11, 0.6) !important;
+  transform: translateY(-1px) !important;
+  box-shadow: 0 3px 8px rgba(245, 158, 11, 0.2) !important;
+}
+
+.dna-pill-seg {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 3px !important;
+  white-space: nowrap !important;
+}
+
+.dna-pill-shake .dna-pill-txt {
+  color: #fbbf24 !important;
+  font-weight: 700 !important;
+}
+
+.dna-pill-win .dna-pill-txt {
+  color: #38bdf8 !important;
+  font-weight: 700 !important;
+}
+
+.dna-pill-more {
+  color: #a78bfa !important;
+  font-size: 11px !important;
+  margin-right: 1px !important;
+}
 .ohlc-sym-avatar {
   width: 17px;
   height: 17px;
@@ -6236,6 +6287,109 @@ body {
   transition: width 0.3s ease !important;
   white-space: nowrap !important;
   overflow: hidden !important;
+}
+
+/* ==========================================================================
+   Live Spoofing & Real Fill Meter (مقياس التلاعب ونسبة التنفيذ الحقيقي)
+   ========================================================================== */
+.spoof-meter-card {
+  margin-top: 6px !important;
+  padding: 6px 8px !important;
+  background: rgba(15, 23, 42, 0.5) !important;
+  border: 1px solid rgba(255, 255, 255, 0.06) !important;
+  border-radius: 6px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 4px !important;
+}
+
+.spoof-meter-header {
+  display: flex !important;
+  justify-content: space-between !important;
+  align-items: center !important;
+  font-size: 10.5px !important;
+  color: #94a3b8 !important;
+  line-height: 1.2 !important;
+}
+
+.spoof-lbl-fill {
+  color: #34d399 !important;
+  font-size: 10px !important;
+}
+
+.spoof-lbl-fill b {
+  color: #10b981 !important;
+  font-weight: 700 !important;
+}
+
+.spoof-lbl-title {
+  color: #cbd5e1 !important;
+  font-weight: 600 !important;
+  font-size: 10.5px !important;
+}
+
+.spoof-lbl-pull {
+  color: #fb7185 !important;
+  font-size: 10px !important;
+}
+
+.spoof-lbl-pull b {
+  color: #f43f5e !important;
+  font-weight: 700 !important;
+}
+
+.spoof-meter-bar-box {
+  height: 15px !important;
+  border-radius: 4px !important;
+  overflow: hidden !important;
+  display: flex !important;
+  background: rgba(0, 0, 0, 0.5) !important;
+  border: 1px solid rgba(255, 255, 255, 0.05) !important;
+}
+
+.spoof-fill-bar {
+  background: linear-gradient(90deg, #059669, #10b981) !important;
+  color: #ffffff !important;
+  font-size: 9.5px !important;
+  font-weight: 700 !important;
+  font-family: monospace !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  transition: width 0.3s ease !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+}
+
+.spoof-pull-bar {
+  background: linear-gradient(90deg, #f59e0b, #ef4444) !important;
+  color: #ffffff !important;
+  font-size: 9.5px !important;
+  font-weight: 700 !important;
+  font-family: monospace !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  transition: width 0.3s ease !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+}
+
+.spoof-trap-alert {
+  background: rgba(239, 68, 68, 0.15) !important;
+  border: 1px solid rgba(239, 68, 68, 0.4) !important;
+  color: #fca5a5 !important;
+  font-size: 10.5px !important;
+  font-weight: 700 !important;
+  padding: 4px 6px !important;
+  border-radius: 4px !important;
+  text-align: center !important;
+  animation: pulseTrapAlert 1.5s infinite !important;
+}
+
+@keyframes pulseTrapAlert {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.85; transform: scale(0.99); }
 }
 
 /* Trades Tape Matching Header & Live Radar Strip */

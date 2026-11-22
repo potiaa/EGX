@@ -32,6 +32,22 @@ const CustomChartEngine = {
   showTradeSetupOverlay: true,
   tradePriceLines: [],
   quantWorker: (typeof Worker !== 'undefined') ? (() => { try { return new Worker('quant-worker.js'); } catch(e) { return null; } })() : null,
+  dnaCache: new Map(),
+  dnaFetching: new Set(),
+
+  async fetchDnaForSymbol(sym) {
+    if (!sym || this.dnaCache.has(sym)) return this.dnaCache.get(sym);
+    try {
+      const res = await fetch(`/api/ai/stock-dna?symbol=${encodeURIComponent(sym)}`).then(r => r.json());
+      if (res && res.profile) {
+        this.dnaCache.set(sym, res.profile);
+        this.renderLatestOhlc();
+        return res.profile;
+      }
+    } catch (e) {}
+    this.dnaCache.set(sym, null);
+    return null;
+  },
 
   savedBarSpacing: parseFloat(localStorage.getItem('egx_chart_bar_spacing')) || 10,
   savedRightOffset: parseFloat(localStorage.getItem('egx_chart_right_offset')) || (window.innerWidth <= 768 ? 10 : 6),
@@ -617,6 +633,26 @@ const CustomChartEngine = {
       } catch (e) {}
     }
 
+    const dna = this.dnaCache.get(clean);
+    if (dna === undefined && !this.dnaFetching.has(clean) && clean !== 'EGX' && clean !== 'EGX30' && clean !== 'EGX70' && clean !== 'EGX100' && clean !== 'GOLD' && clean !== 'USDEGP') {
+      this.dnaFetching.add(clean);
+      this.fetchDnaForSymbol(clean).finally(() => this.dnaFetching.delete(clean));
+    }
+
+    let dnaBadgeHtml = '';
+    if (dna && (dna.morningShakeoutRatePct > 0 || (dna.topTimeWindows && dna.topTimeWindows.length))) {
+      const shakeRate = Number(dna.morningShakeoutRatePct || 0);
+      const shakeDip = dna.avgShakeoutDipPct ? `(-${dna.avgShakeoutDipPct}%)` : '';
+      const topWin = (dna.topTimeWindows && dna.topTimeWindows[0]) ? dna.topTimeWindows[0].window : '';
+      dnaBadgeHtml = `
+        <div class="ohlc-dna-hud-pill" onclick="window.openStockDnaModal && window.openStockDnaModal('${clean}')" title="انقر لعرض بطاقة بصمة الميكر الكاملة لهذا السهم">
+          ${shakeRate >= 35 ? `<span class="dna-pill-seg dna-pill-shake"><span class="dna-pill-icon">⚠️</span> <span class="dna-pill-txt">نفضة ${shakeRate}% ${shakeDip}</span></span>` : ''}
+          ${topWin ? `<span class="dna-pill-seg dna-pill-win"><span class="dna-pill-icon">⏰</span> <span class="dna-pill-txt">ذروة ${topWin}</span></span>` : ''}
+          <span class="dna-pill-seg dna-pill-more">🧬</span>
+        </div>
+      `;
+    }
+
     bar.innerHTML = `
       <div class="ohlc-items-wrap">
         <div class="ohlc-sym-badge">
@@ -630,6 +666,7 @@ const CustomChartEngine = {
           <span class="ohlc-sym-dot">·</span>
           <span class="ohlc-sym-market">${market}</span>
         </div>
+        ${dnaBadgeHtml}
         <div class="ohlc-metrics-wrap">
           <span class="ohlc-seg ohlc-pill-o"><span class="lbl">O</span> <span class="val">${op.toFixed(2)}</span></span>
           <span class="ohlc-seg ohlc-pill-h"><span class="lbl">H</span> <span class="val val-hi">${hi.toFixed(2)}</span></span>

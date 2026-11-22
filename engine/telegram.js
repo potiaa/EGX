@@ -211,6 +211,69 @@ const TelegramBot = {
       `التفاصيل: <code>${String(errorMsg || 'Token expired').slice(0, 120)}</code>`
     ].join('\n');
     return this.sendMessage(msg);
+  },
+
+  formatPreWindowAlert(symbol, windowStr, rvol = 1, buyPct = 50) {
+    const lines = [
+      `⚡ <b>EGX PRO | تنبيه قنص مسبق (Pre-Window Surge) — ${symbol}</b>`,
+      `⏰ <b>النافذة الذهبية التاريخية:</b> <code>${windowStr}</code> (توقيت القاهرة)`,
+      `📊 <b>مؤشرات التحفز اللحظية:</b> RVOL: <b>${rvol}x</b> | نسبة الشراء: <b>${buyPct}%</b>`,
+      `🎯 <b>التوجيه المؤسسي:</b> السهم يقترب من توقيت اندفاع الميكر المعتاد تاريخياً مع بدء تسارع السيولة الشرائية. راقب الشارت لتأكيد الدخول.`
+    ];
+    return lines.join('\n');
+  },
+
+  async sendPreWindowAlert(symbol, windowStr, rvol = 1, buyPct = 50) {
+    const cleanSym = String(symbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').toUpperCase();
+    const idempKey = `PRE_WIN_${cleanSym}_${getCairoDateKey()}_${String(windowStr || '').replace(':', '')}`;
+    if (NotificationLedger.hasSent(idempKey)) {
+      return { skipped: true, reason: 'already_sent_today' };
+    }
+    NotificationLedger.markSent(idempKey);
+    const msg = this.formatPreWindowAlert(cleanSym, windowStr, rvol, buyPct);
+    return this.sendMessage(msg);
+  },
+
+  formatPostSessionDigest(data = {}) {
+    const sessionDate = data.sessionDate || getCairoDateKey();
+    const stats = data.trackStats || { totalSignals: 0, wins: 0, winRate: 0, totalPnlPct: 0 };
+    const preClose = data.preCloseCandidates || [];
+    const spoofWarnings = data.spoofWarnings || [];
+
+    const preCloseLines = preClose.length
+      ? preClose.map(s => `  • <b>${s.symbol}</b>: معدل اندفاع ختامي ${s.surgeRate}% | نشاط تجميعي`).join('\n')
+      : '  • لا توجد ترشيحات اندفاع مسائي مؤكدة اليوم.';
+
+    const spoofLines = spoofWarnings.length
+      ? spoofWarnings.map(s => `  ⚠️ <b>${s.symbol}</b>: نسبة سحب وهمي ${s.spoofPct}% (احذر فخاخ التصفيرة)`).join('\n')
+      : '  • لا توجد مخاطر تلاعب غير معتادة مسجلة اليوم.';
+
+    return [
+      `🏛️ <b>EGX PRO | تقرير ختام الجلسة والميكروستركتشر (${sessionDate})</b>`,
+      `━━━━━━━━━━━━━━━━━━━━`,
+      `📈 <b>حصاد صفقات الذكاء الاصطناعي اليوم:</b>`,
+      `  • إجمالي الصفقات: <b>${stats.totalSignals}</b> | الرابحة: <b>${stats.wins}</b> (نسبة النجاح: <b>${stats.winRate}%</b>)`,
+      `  • صافي العائد التراكمي: <b>${stats.totalPnlPct >= 0 ? '+' : ''}${stats.totalPnlPct}%</b>`,
+      `━━━━━━━━━━━━━━━━━━━━`,
+      `🚀 <b>أقوى أسهم التجميع المسائي (مرشحة لانطلاق الغد):</b>`,
+      preCloseLines,
+      `━━━━━━━━━━━━━━━━━━━━`,
+      `🛡️ <b>رادار التلاعب وسحب الأوامر:</b>`,
+      spoofLines,
+      `━━━━━━━━━━━━━━━━━━━━`,
+      `🔒 <i>تم حفظ وتحديث بصمة الأسهم وسجل الأداء بنجاح على GitHub.</i>`
+    ].join('\n');
+  },
+
+  async sendPostSessionDigest(digestData) {
+    const sessionDate = digestData?.sessionDate || getCairoDateKey();
+    const idempKey = `POST_DIGEST_${sessionDate}`;
+    if (NotificationLedger.hasSent(idempKey)) {
+      return { skipped: true, reason: 'already_sent_today' };
+    }
+    NotificationLedger.markSent(idempKey);
+    const msg = this.formatPostSessionDigest(digestData);
+    return this.sendMessage(msg);
   }
 };
 

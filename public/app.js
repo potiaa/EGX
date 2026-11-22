@@ -2615,6 +2615,17 @@ function clearIndexDepthAndTrades() {
   if (totalBidsEl) totalBidsEl.innerText = '--';
   if (totalAsksEl) totalAsksEl.innerText = '--';
 
+  const fillValEl = document.getElementById('spoofFillVal');
+  const pullValEl = document.getElementById('spoofPullVal');
+  const fillBarEl = document.getElementById('spoofFillBar');
+  const pullBarEl = document.getElementById('spoofPullBar');
+  const trapAlertEl = document.getElementById('spoofTrapAlert');
+  if (fillValEl) fillValEl.innerText = '--';
+  if (pullValEl) pullValEl.innerText = '--';
+  if (fillBarEl) { fillBarEl.style.width = '50%'; fillBarEl.innerText = ''; }
+  if (pullBarEl) { pullBarEl.style.width = '50%'; pullBarEl.innerText = ''; }
+  if (trapAlertEl) trapAlertEl.classList.add('hidden');
+
   const priceEls = [document.getElementById('iepMainPrice'), document.getElementById('dock_iepMainPrice')].filter(Boolean);
   priceEls.forEach(el => { el.innerText = '--'; });
   const diffEls = [document.getElementById('iepDiff'), document.getElementById('dock_iepDiff')].filter(Boolean);
@@ -2804,6 +2815,43 @@ function renderDepthBook(data) {
   }
   if (totalBidsEl) totalBidsEl.innerText = totBid.toLocaleString();
   if (totalAsksEl) totalAsksEl.innerText = totAsk.toLocaleString();
+
+  // Feature 4: تحديث مقياس التلاعب ونسبة التنفيذ الحقيقي (Live Spoofing & Real Fill Meter)
+  const fillValEl = document.getElementById('spoofFillVal');
+  const pullValEl = document.getElementById('spoofPullVal');
+  const fillBarEl = document.getElementById('spoofFillBar');
+  const pullBarEl = document.getElementById('spoofPullBar');
+  const trapAlertEl = document.getElementById('spoofTrapAlert');
+
+  if (fillValEl && pullValEl && fillBarEl && pullBarEl) {
+    const of = data.orderFlow;
+    let fillPct = 100;
+    let spoofPct = 0;
+    if (of && typeof of.fillRatePct === 'number') {
+      fillPct = Math.max(0, Math.min(100, Math.round(of.fillRatePct)));
+      spoofPct = Math.max(0, Math.min(100, Math.round(of.spoofIndexPct || (100 - fillPct))));
+    } else if (of && (of.matchedQty > 0 || of.withdrawnQty > 0)) {
+      const totOf = of.matchedQty + of.withdrawnQty;
+      fillPct = Math.round((of.matchedQty / totOf) * 100);
+      spoofPct = 100 - fillPct;
+    }
+    fillValEl.innerText = `${fillPct}%`;
+    pullValEl.innerText = `${spoofPct}%`;
+    fillBarEl.style.width = `${fillPct}%`;
+    fillBarEl.innerText = fillPct >= 20 ? `تنفيذ ${fillPct}%` : '';
+    pullBarEl.style.width = `${spoofPct}%`;
+    pullBarEl.innerText = spoofPct >= 20 ? `سحب ${spoofPct}%` : '';
+
+    if (trapAlertEl) {
+      const curChg = typeof currentStockChangePct === 'number' ? currentStockChangePct : 0;
+      const isNearLimit = curChg >= 8.8 || curChg <= -8.8;
+      if (spoofPct >= 40 || (isNearLimit && spoofPct >= 30)) {
+        trapAlertEl.classList.remove('hidden');
+      } else {
+        trapAlertEl.classList.add('hidden');
+      }
+    }
+  }
 
   let bids = data.aggBids || data.bids || [];
   let asks = data.aggAsks || data.asks || [];
@@ -3491,11 +3539,11 @@ function toggleChartTradeSetup() {
   if (btn) btn.style.opacity = visible ? '1' : '0.5';
 }
 
-async function openStockDnaModal() {
+async function openStockDnaModal(targetSym = null) {
   const modal = document.getElementById('stockDnaModal');
   const body = document.getElementById('stockDnaBody');
   const title = document.getElementById('dnaModalTitle');
-  const sym = (currentChartSymbol || 'COMI').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
+  const sym = (targetSym || currentChartSymbol || 'COMI').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
   if (!modal || !body) return;
   if (title) title.innerText = `🧬 بطاقة بصمة السهم — ${sym}`;
   modal.classList.remove('hidden');
