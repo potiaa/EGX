@@ -4,10 +4,11 @@
 
 const fs = require('fs');
 const path = require('path');
-const { getCairoNow } = require('./infra');
+const { getCairoNow, isEgxContinuousTradingNow, getDataDir, cleanEgxSymbol } = require('./infra');
 
-const DATA_DIR = path.join(__dirname, '..', 'data');
-const TRACK_RECORD_FILE = path.join(DATA_DIR, 'track_record.json');
+function getTrackRecordFile() {
+  return path.join(getDataDir(), 'track_record.json');
+}
 const ENV_PATHS = [
   path.join(__dirname, '..', '.env'),
   '/etc/secrets/.env'
@@ -41,7 +42,6 @@ let runtimeGeminiKeyOverride = null;
 let runtimeCoarenaKeyOverride = null;
 
 const COARENA_BASE_URL = (process.env.COARENA_BASE_URL || 'https://coarena.ai/api/v1').replace(/\/+$/, '');
-const COARENA_DEFAULT_API_KEY = 'coa_2d9c1a2bb3585b36bcea8fdab24b66e0';
 const COARENA_FLASH_MODEL = (process.env.COARENA_FLASH_MODEL || 'gemini-3-8-flash').trim();
 const COARENA_PRO_MODEL = (process.env.COARENA_PRO_MODEL || 'gpt-6-luna').trim();
 const COARENA_FALLBACK_MODEL = (process.env.COARENA_FALLBACK_MODEL || 'deepseek-v4-1-flash-1017').trim();
@@ -50,7 +50,6 @@ function resolveCoarenaApiKey() {
   loadLocalEnvFiles();
   const raw = runtimeCoarenaKeyOverride
     || process.env.COARENA_API_KEY
-    || COARENA_DEFAULT_API_KEY
     || '';
   return String(raw).replace(/^["']|["']$/g, '').trim();
 }
@@ -298,7 +297,16 @@ function buildQuantContextPrompt(quant, dna, egx30Quote) {
       wallEvent: quant.book.wallEvent
     } : null,
     orderFlow: quant?.orderFlow,
-    tradeSetup: quant?.tradeSetup,
+    trendRegime: quant?.trendRegime,
+    gate1: quant?.gate1 ? {
+      decision: quant.gate1.decision,
+      gate1Passed: quant.gate1.gate1Passed,
+      requiredScore: quant.gate1.requiredScore,
+      blockers: quant.gate1.blockers,
+      sizing: quant.gate1.sizing,
+      exposure: quant.gate1.exposure
+    } : null,
+    tradeSetup: (quant?.gate1 && !quant.gate1.gate1Passed) ? null : quant?.tradeSetup,
     stockDna: dna || null,
     egx30: egx30Quote || null
   });
@@ -396,22 +404,33 @@ function buildDeepAnalyticalReport(question, quant, dna, egx30Quote, diagInfo = 
   if (quant?.reasons && quant.reasons.length) {
     lines.push(`• **إشارات التوافق المرصودة:** ${quant.reasons.join(' • ')}.`);
   }
+  if (quant?.trendRegime) {
+    lines.push(`• **الاتجاه العام (EMA20/EMA50):** ${quant.trendRegime === 'UPTREND' ? 'صاعد (UPTREND)' : (quant.trendRegime === 'DOWNTREND' ? 'هابط (DOWNTREND)' : 'عرضي (SIDEWAYS)')}.`);
+  }
 
-  if (setup) {
+  const gate1 = quant?.gate1;
+  if (gate1 && !gate1.gate1Passed) {
+    const blockersStr = (gate1.blockers || []).slice(0, 4).join(' • ') || 'لم تستوفِ معايير الانضباط المؤسسي';
+    lines.push(
+      ``,
+      `⛔ **قرار بوابة الانضباط المؤسسي (Gate 1): ${gate1.decision} — مرفوض للشراء حالياً**`,
+      `• **أسباب الحجب:** ${blockersStr}.`
+    );
+  } else if (setup) {
     lines.push(
       ``,
       `🎯 **التوصية المعتمدة (${setup.horizonBadge || setup.settlement}):**`,
       `• **سعر الدخول:** \`${setup.entry}\` ج.م`,
       `• **${setup.tp1Label || 'الهدف الأول (TP1)'}:** \`${setup.tp1}\` ج.م (صافي ربح **+${setup.netTp1Pct}%** بعد العمولات)`,
       `• **${setup.tp2Label || 'الهدف الثاني (TP2)'}:** \`${setup.tp2}\` ج.م (صافي ربح **+${setup.netTp2Pct || setup.netTp1Pct}%**)`,
-      `• **وقف الخسارة (SL):** \`${setup.sl}\` ج.م (مخاطرة **-${setup.riskPct}%** | عائد للمخاطرة **R:R 1:${setup.rrRatio}**)`
+      `• **وقف الخسارة (SL):** \`${setup.sl}\` ج.م (مخاطرة **-${setup.riskPct}%** | صافي العائد للمخاطرة **R:R 1:${setup.rrRatio}**)`
     );
   } else {
     const watchSupport = maxBid.price > 0 ? maxBid.price.toFixed(2) : (vwap > 0 ? (vwap * 0.99).toFixed(2) : '--');
     const watchRes = maxAsk.price > 0 ? maxAsk.price.toFixed(2) : (vwap > 0 ? (vwap * 1.015).toFixed(2) : '--');
     lines.push(
       ``,
-      `🛡️ **قرار إدارة المخاطر:** درجة التوافق الحالية (**${score}/100**) أقل من حد الأمان لإصدار توصية شراء مؤكدة (المطلوب **75/100** فأعلى). يُنصح بمراقبة ارتكاز السعر فوق الدعم **${watchSupport} ج.م** أو اختراق المقاومة **${watchRes} ج.م** بحجم تداول يفوق **1.25x**.`
+      `🛡️ **قرار إدارة المخاطر:** درجة التوافق الحالية (**${score}/100**) أو شروط البوابة لا تسمح بإصدار توصية شراء مؤكدة حالياً. يُنصح بمراقبة ارتكاز السعر فوق الدعم **${watchSupport} ج.م** أو اختراق المقاومة **${watchRes} ج.م** بحجم تداول يفوق **1.25x**.`
     );
   }
 
@@ -474,8 +493,9 @@ async function answerCopilotQuestion(question, quant, dna, egx30Quote, usePro = 
 // ----------------------------------------------------------------------------
 function ensureDataDir() {
   try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
+    const d = getDataDir();
+    if (!fs.existsSync(d)) {
+      fs.mkdirSync(d, { recursive: true });
     }
   } catch (e) {}
 }
@@ -505,15 +525,19 @@ function isTestSignal(sigOrSym) {
 const TrackRecordStore = {
   signals: [], // max 300 signals (active + historical archive)
   loadedFromDisk: false,
+  _loadedPath: null,
   onLifecycleChange: null, // optional callback(sig, eventType, price)
 
   ensureLoaded() {
-    if (this.loadedFromDisk) return;
+    const targetFile = getTrackRecordFile();
+    if (this.loadedFromDisk && this._loadedPath === targetFile) return;
     this.loadedFromDisk = true;
+    this._loadedPath = targetFile;
+    this.signals = [];
     ensureDataDir();
-    if (fs.existsSync(TRACK_RECORD_FILE)) {
+    if (fs.existsSync(targetFile)) {
       try {
-        const raw = JSON.parse(fs.readFileSync(TRACK_RECORD_FILE, 'utf8'));
+        const raw = JSON.parse(fs.readFileSync(targetFile, 'utf8'));
         if (raw && Array.isArray(raw.signals)) {
           this.signals = raw.signals
             .filter(s => s && s.symbol && !isTestSignal(s))
@@ -534,13 +558,13 @@ const TrackRecordStore = {
         updatedAt: new Date().toISOString(),
         signals: cleanSignals.slice(0, 300)
       };
-      fs.writeFileSync(TRACK_RECORD_FILE, JSON.stringify(payload, null, 2), 'utf8');
+      fs.writeFileSync(getTrackRecordFile(), JSON.stringify(payload, null, 2), 'utf8');
     } catch (e) {}
   },
 
   getActiveSignalForSymbol(symbol) {
     this.ensureLoaded();
-    const clean = String(symbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+    const clean = cleanEgxSymbol(symbol);
     return this.signals.find(s => s.symbol === clean && isSignalActiveState(s.lifecycleStatus || s.status)) || null;
   },
 
@@ -549,39 +573,40 @@ const TrackRecordStore = {
     return this.signals.filter(s => s && s.symbol && !isTestSignal(s) && isSignalActiveState(s.lifecycleStatus || s.status));
   },
 
-  recordSignal(quant, sessionDate) {
+  recordSignal(quant, sessionDate = null, options = {}) {
     this.ensureLoaded();
     if (!quant || !quant.tradeSetup || quant.score < 75 || (quant.signalAction && quant.signalAction !== 'BUY')) return null;
+    if (quant.gate1 && !quant.gate1.gate1Passed) return null;
 
-    // 1. فلتر الجلسة الصارم: منع إطلاق أو تسجيل أي توصيات جديدة خارج أوقات التداول الرسمية في مصر (10:00 ص إلى 02:30 م الأحد-الخميس)
-    const cairo = getCairoNow();
-    const isTestCall = String(sessionDate || '').includes('TEST') || String(quant.symbol || '').includes('TEST') || process.env.NODE_ENV === 'test';
-    const isTradingSession = (cairo.day >= 0 && cairo.day <= 4 && cairo.minutesOfDay >= 600 && cairo.minutesOfDay <= 870);
-    if (!isTradingSession && !isTestCall) {
+    // 1. فلتر الجلسة الصارم: التداول المستمر فقط (10:00 ص إلى 02:15 م القاهرة، الأحد-الخميس) — حقن الوقت فقط بدون استثناء اختباري
+    const nowMs = Number(options.nowMs || Date.now());
+    const cairo = getCairoNow(nowMs);
+    if (!isEgxContinuousTradingNow(nowMs)) {
       return null;
     }
 
-    const cleanSym = String(quant.symbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+    const cleanSym = cleanEgxSymbol(quant.symbol);
+    if (!cleanSym || isTestSignal(cleanSym)) return null;
     const dateKey = sessionDate || cairo.dateStr;
 
     // 2. منع التكرار: إذا كانت هناك توصية نشطة أو أُصدرت بالفعل لنفس السهم في نفس الجلسة
     const existingActive = this.getActiveSignalForSymbol(cleanSym);
     if (existingActive) {
-      existingActive.lastConfirmedAt = Date.now();
+      existingActive.lastConfirmedAt = nowMs;
       existingActive._isNew = false;
       return existingActive;
     }
 
     const existingToday = this.signals.find(s => s.symbol === cleanSym && s.sessionDate === dateKey);
     if (existingToday) {
-      existingToday.lastConfirmedAt = Date.now();
+      existingToday.lastConfirmedAt = nowMs;
       existingToday._isNew = false;
       return existingToday;
     }
 
     // Also prevent re-issuing identical entry within 30 minutes if recently closed
     const recentSame = this.signals.find(
-      s => s.symbol === cleanSym && Math.abs(Number(s.entry) - Number(quant.tradeSetup.entry)) < 0.01 && (Date.now() - s.createdAt < 30 * 60 * 1000)
+      s => s.symbol === cleanSym && Math.abs(Number(s.entry) - Number(quant.tradeSetup.entry)) < 0.01 && (nowMs - s.createdAt < 30 * 60 * 1000)
     );
     if (recentSame) {
       recentSame._isNew = false;
@@ -599,6 +624,9 @@ const TrackRecordStore = {
       score: quant.score,
       verdict: quant.verdict || 'توصية شراء كمية مؤكدة',
       reasons: Array.isArray(quant.reasons) ? quant.reasons.slice(0, 6) : [],
+      matchedFactors: Array.isArray(quant.matchedFactors) ? quant.matchedFactors.slice(0, 15) : [],
+      trendRegime: quant.trendRegime || 'SIDEWAYS',
+      egx30ChangePct: Number(quant.egx30ChangePct || 0),
       metricsSnapshot: {
         rvol: quant.rvol || 1,
         rsi14: quant.rsi14 || 50,
@@ -607,7 +635,7 @@ const TrackRecordStore = {
         buyPct: quant.tape?.buyPct || 50,
         nearBidRatio: quant.book?.nearBidRatio || 50
       },
-      signalTime: ts.signalTime || Math.floor(Date.now() / 1000),
+      signalTime: ts.signalTime || Math.floor(nowMs / 1000),
       entry: Number(ts.entry),
       tp1: Number(ts.tp1),
       tp2: Number(ts.tp2 || Number((ts.tp1 * 1.018).toFixed(2))),
@@ -618,9 +646,9 @@ const TrackRecordStore = {
       grossTp2Pct: Number(ts.grossTp2Pct || ts.grossTp1Pct || 0),
       netTp2Pct: Number(ts.netTp2Pct || Number((Number(ts.netTp1Pct || 1) * 1.65).toFixed(2))),
       riskPct: Number(ts.riskPct || 1),
-      rrRatio: Number(ts.rrRatio || 2),
+      rrRatio: Number(ts.rrRatio || 1.5),
       breakevenPct: Number(ts.breakevenPct || 0.55),
-      settlement: ts.settlement || 'T0',
+      settlement: ts.settlement || quant.settlement || 'T0',
       isT0: Boolean(ts.isT0),
       horizonType: ts.horizonType || 'T0_AND_SWING',
       horizonShort: ts.horizonShort || '⚡ T+0 لحظي',
@@ -628,14 +656,14 @@ const TrackRecordStore = {
       tp1Label: ts.tp1Label || 'هدف أول (TP1)',
       tp2Label: ts.tp2Label || 'هدف ثانٍ (TP2)',
       t0Note: ts.t0Note || '',
-      status: 'OPEN',               // kept for backward test compatibility ('OPEN' | 'TP1_HIT' | 'TP2_HIT' | 'SL_HIT' | 'BREAKEVEN_EXIT')
-      lifecycleStatus: 'Active',    // 'Active' | 'TP1' | 'TP2' | 'SL' | 'Closed'
+      status: 'OPEN',
+      lifecycleStatus: 'Active',
       tp1Reached: false,
       tp2Reached: false,
       earlyExitWarning: false,
       pnlPct: 0,
       lastPrice: Number(quant.price || ts.entry),
-      createdAt: Date.now(),
+      createdAt: nowMs,
       tp1HitAt: null,
       tp2HitAt: null,
       closedAt: null,
@@ -646,18 +674,18 @@ const TrackRecordStore = {
     sig._isNew = true;
     this.signals.unshift(sig);
     if (this.signals.length > 300) this.signals.pop();
-    if (!isTestSignal(sig)) {
-      this.saveToDisk();
-    }
+    this.saveToDisk();
     return sig;
   },
 
-  // Dynamic Trade Manager: manages transitions Active -> TP1 -> TP2 / SL / Closed
-  manageActiveTrades(symbol, currentPrice, quant = null) {
+  // Dynamic Trade Manager: Active -> TP1 -> TP2 / SL / Closed (NO premature 50% BE, enforces T+1/T+2 same-day lock)
+  manageActiveTrades(symbol, currentPrice, quant = null, options = {}) {
     this.ensureLoaded();
     const numPrice = Number(currentPrice || 0);
     if (!numPrice || numPrice <= 0) return [];
-    const cleanSym = String(symbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+    const nowMs = Number(options.nowMs || Date.now());
+    const todayStr = getCairoNow(nowMs).dateStr;
+    const cleanSym = cleanEgxSymbol(symbol);
     const updates = [];
     let changed = false;
 
@@ -665,24 +693,36 @@ const TrackRecordStore = {
       if (sig.symbol !== cleanSym || !isSignalActiveState(sig.lifecycleStatus || sig.status)) continue;
 
       sig.lastPrice = numPrice;
-      const halfWayToTp1 = sig.entry + (sig.tp1 - sig.entry) * 0.5;
       const curState = normalizeStatus(sig.lifecycleStatus || sig.status);
+      const beFeePct = Number(sig.breakevenPct || 0.55);
+      const feeAwareBePrice = Number((sig.entry * (1 + beFeePct / 100)).toFixed(2));
+      const settlementType = String(sig.settlement || (sig.isT0 ? 'T0' : 'T2')).toUpperCase();
+      const sameDayLocked = (settlementType === 'T1' || settlementType === 'T2') && sig.sessionDate === todayStr;
+
+      // In EGX, T+1/T+2 bought today cannot be sold today unless held beforehand
+      if (sameDayLocked) {
+        if (numPrice <= sig.sl && !sig.settlementLockedWarning) {
+          sig.settlementLockedWarning = true;
+          changed = true;
+        }
+        continue;
+      }
 
       // 1. Check if TP2 is reached (Full completion)
       if (sig.tp2 > 0 && numPrice >= sig.tp2) {
         sig.tp1Reached = true;
         sig.tp2Reached = true;
-        sig.status = 'TP1_HIT'; // keep win compatibility
+        sig.status = 'TP2_HIT';
         sig.lifecycleStatus = 'TP2';
         sig.pnlPct = sig.netTp2Pct || sig.netTp1Pct;
-        if (!sig.tp1HitAt) sig.tp1HitAt = Date.now();
-        sig.tp2HitAt = Date.now();
-        sig.closedAt = Date.now();
+        if (!sig.tp1HitAt) sig.tp1HitAt = nowMs;
+        sig.tp2HitAt = nowMs;
+        sig.closedAt = nowMs;
         sig.closeReason = 'تحقق الهدف الثاني الكامل (TP2)';
         sig.lastTransition = 'TP2';
         updates.push(sig);
         changed = true;
-        if (!isTestSignal(sig) && typeof this.onLifecycleChange === 'function') {
+        if (typeof this.onLifecycleChange === 'function') {
           try { this.onLifecycleChange(sig, 'TP2', numPrice); } catch (e) {}
         }
         continue;
@@ -693,59 +733,50 @@ const TrackRecordStore = {
         sig.tp1Reached = true;
         sig.status = 'TP1_HIT';
         sig.lifecycleStatus = 'TP1';
-        sig.trailingSl = sig.entry; // Move stop-loss to breakeven automatically
+        sig.trailingSl = feeAwareBePrice; // Commission-inclusive breakeven after TP1
         sig.pnlPct = sig.netTp1Pct;
-        sig.tp1HitAt = Date.now();
+        sig.tp1HitAt = nowMs;
         sig.lastTransition = 'TP1';
         updates.push(sig);
         changed = true;
-        if (!isTestSignal(sig) && typeof this.onLifecycleChange === 'function') {
+        if (typeof this.onLifecycleChange === 'function') {
           try { this.onLifecycleChange(sig, 'TP1', numPrice); } catch (e) {}
         }
         continue;
       }
 
-      // 3. If already in TP1 state and price pulls back to breakeven (trailingSl >= entry)
+      // 3. If already in TP1 state and price pulls back to commission-inclusive breakeven
       if (curState === 'TP1' && numPrice <= sig.trailingSl) {
-        sig.status = 'TP1_HIT'; // Still counts as a winning TP1 trade in track record
+        sig.status = 'TP1_HIT';
         sig.lifecycleStatus = 'Closed';
-        sig.pnlPct = sig.netTp1Pct;
-        sig.closedAt = Date.now();
-        sig.closeReason = 'تحقق الهدف الأول ثم تأمين الربح عند نقطة الدخول';
+        sig.pnlPct = Math.max(0, Number(((((sig.trailingSl - sig.entry) / sig.entry) * 100) - beFeePct).toFixed(2)), Number(sig.netTp1Pct || 0) * 0.5);
+        sig.closedAt = nowMs;
+        sig.closeReason = 'تحقق الهدف الأول ثم تأمين الربح عند نقطة التعادل الشاملة للعمولة';
         sig.lastTransition = 'CLOSED';
         updates.push(sig);
         changed = true;
-        if (!isTestSignal(sig) && typeof this.onLifecycleChange === 'function') {
+        if (typeof this.onLifecycleChange === 'function') {
           try { this.onLifecycleChange(sig, 'CLOSED', numPrice); } catch (e) {}
         }
         continue;
       }
 
-      // 4. Check Stop-Loss / Trailing Breakeven before TP1
+      // 4. Check Stop-Loss before TP1 (NO premature 50% BE move)
       if (curState === 'Active' && numPrice <= sig.trailingSl) {
         const rawPct = ((sig.trailingSl - sig.entry) / sig.entry) * 100;
-        const isBe = sig.trailingSl >= sig.entry;
+        const isBe = sig.trailingSl >= feeAwareBePrice;
         sig.status = isBe ? 'BREAKEVEN_EXIT' : 'SL_HIT';
         sig.lifecycleStatus = isBe ? 'Closed' : 'SL';
-        sig.pnlPct = Number((rawPct - 0.55).toFixed(2));
-        sig.closedAt = Date.now();
+        sig.pnlPct = Number((rawPct - beFeePct).toFixed(2));
+        sig.closedAt = nowMs;
         sig.closeReason = isBe ? 'خروج عند نقطة التعادل (Breakeven)' : 'تحقق وقف الخسارة (SL)';
         sig.lastTransition = isBe ? 'CLOSED' : 'SL';
         updates.push(sig);
         changed = true;
-        if (!isTestSignal(sig) && typeof this.onLifecycleChange === 'function') {
+        if (typeof this.onLifecycleChange === 'function') {
           try { this.onLifecycleChange(sig, isBe ? 'CLOSED' : 'SL', numPrice); } catch (e) {}
         }
         continue;
-      }
-
-      // 5. Auto-trail SL to breakeven at 50% progress toward TP1
-      if (curState === 'Active' && numPrice >= halfWayToTp1 && sig.trailingSl < sig.entry) {
-        sig.trailingSl = sig.entry;
-        sig.status = 'TRAILING_BE';
-        sig.lifecycleStatus = 'Active';
-        updates.push(sig);
-        changed = true;
       }
 
       if (quant && quant.tape?.cvdDivergence === 'bearish' && isSignalActiveState(sig.lifecycleStatus)) {
@@ -794,69 +825,108 @@ const TrackRecordStore = {
   },
 
   // Post-Session Self-Scoring against day's candles
-  evaluateEndOfDay(candlesBySymbol = {}) {
+  evaluateEndOfDay(candlesBySymbol = {}, options = {}) {
     this.ensureLoaded();
+    const nowMs = Number(options.nowMs || Date.now());
+    const todayStr = getCairoNow(nowMs).dateStr;
     let changed = false;
     for (const sig of this.signals) {
       if (!isSignalActiveState(sig.lifecycleStatus || sig.status)) continue;
+      const settlementType = String(sig.settlement || (sig.isT0 ? 'T0' : 'T2')).toUpperCase();
+      if ((settlementType === 'T1' || settlementType === 'T2') && sig.sessionDate === todayStr) {
+        continue; // Cannot settle-exit on same day for T+1 / T+2
+      }
       const candles = candlesBySymbol[sig.symbol] || [];
       const after = candles.filter(c => (c.time * 1000) >= sig.createdAt);
+      const beFeePct = Number(sig.breakevenPct || 0.55);
+      const feeAwareBe = Number((sig.entry * (1 + beFeePct / 100)).toFixed(2));
       for (const c of after) {
         if (c.low <= sig.trailingSl) {
-          const isBe = sig.trailingSl >= sig.entry;
-          sig.status = isBe ? 'BREAKEVEN_EXIT' : 'SL_HIT';
-          sig.lifecycleStatus = isBe ? 'Closed' : 'SL';
-          sig.pnlPct = sig.tp1Reached ? sig.netTp1Pct : Number((((sig.trailingSl - sig.entry) / sig.entry) * 100 - 0.55).toFixed(2));
-          sig.closedAt = Date.now();
+          const isBe = sig.trailingSl >= feeAwareBe;
+          sig.status = sig.tp1Reached ? 'TP1_HIT' : (isBe ? 'BREAKEVEN_EXIT' : 'SL_HIT');
+          sig.lifecycleStatus = sig.tp1Reached || isBe ? 'Closed' : 'SL';
+          sig.pnlPct = sig.tp1Reached ? sig.netTp1Pct : Number((((sig.trailingSl - sig.entry) / sig.entry) * 100 - beFeePct).toFixed(2));
+          sig.closedAt = nowMs;
           changed = true;
           break;
         }
         if (sig.tp2 > 0 && c.high >= sig.tp2) {
           sig.tp1Reached = true;
           sig.tp2Reached = true;
-          sig.status = 'TP1_HIT';
+          sig.status = 'TP2_HIT';
           sig.lifecycleStatus = 'TP2';
           sig.pnlPct = sig.netTp2Pct || sig.netTp1Pct;
-          sig.closedAt = Date.now();
+          sig.closedAt = nowMs;
           changed = true;
           break;
         }
-        if (c.high >= sig.tp1) {
+        if (c.high >= sig.tp1 && !sig.tp1Reached) {
           sig.tp1Reached = true;
           sig.status = 'TP1_HIT';
           sig.lifecycleStatus = 'TP1';
-          sig.trailingSl = sig.entry;
+          sig.trailingSl = feeAwareBe;
           sig.pnlPct = sig.netTp1Pct;
           changed = true;
         }
       }
     }
     if (changed) this.saveToDisk();
-    return this.getStats();
+    return this.getStats(todayStr, nowMs);
   },
 
-  getStats() {
+  getStats(sessionDate = null, nowMs = Date.now()) {
     this.ensureLoaded();
+    const targetDay = sessionDate || getCairoNow(nowMs).dateStr;
     const cleanSignals = this.signals.filter(s => s && s.symbol && !isTestSignal(s));
     const evaluated = cleanSignals.filter(s => {
       const lc = normalizeStatus(s.lifecycleStatus || s.status);
-      return lc === 'TP1' || lc === 'TP2' || lc === 'SL' || lc === 'Closed' || s.status === 'TP1_HIT' || s.status === 'SL_HIT' || s.status === 'BREAKEVEN_EXIT';
+      return lc === 'TP1' || lc === 'TP2' || lc === 'SL' || lc === 'Closed' || s.status === 'TP1_HIT' || s.status === 'TP2_HIT' || s.status === 'SL_HIT' || s.status === 'BREAKEVEN_EXIT';
     });
-    const wins = evaluated.filter(s => s.pnlPct > 0 || s.status === 'TP1_HIT' || normalizeStatus(s.lifecycleStatus) === 'TP1' || normalizeStatus(s.lifecycleStatus) === 'TP2');
-    const losses = evaluated.filter(s => s.pnlPct < 0 && s.status !== 'TP1_HIT');
+    const wins = evaluated.filter(s => Number(s.pnlPct || 0) > 0 || s.status === 'TP1_HIT' || s.status === 'TP2_HIT' || normalizeStatus(s.lifecycleStatus) === 'TP1' || normalizeStatus(s.lifecycleStatus) === 'TP2');
+    const losses = evaluated.filter(s => Number(s.pnlPct || 0) < 0 && s.status !== 'TP1_HIT' && s.status !== 'TP2_HIT');
     const grossWin = wins.reduce((s, x) => s + Math.max(0, Number(x.pnlPct || x.netTp1Pct || 0)), 0);
     const grossLoss = Math.abs(losses.reduce((s, x) => s + Number(x.pnlPct || 0), 0));
+    const totalPnlPct = Number(evaluated.reduce((s, x) => s + Number(x.pnlPct || 0), 0).toFixed(2));
     const winRatePct = evaluated.length ? Number(((wins.length / evaluated.length) * 100).toFixed(1)) : 0;
     const profitFactor = grossLoss > 0 ? Number((grossWin / grossLoss).toFixed(2)) : (grossWin > 0 ? 9.99 : 0);
     const activeSignals = this.getAllActiveSignals();
+
+    // Today's isolated performance summary for Digest & Track Record UI
+    const issuedToday = cleanSignals.filter(s => s.sessionDate === targetDay).length;
+    const closedTodayList = cleanSignals.filter(s => {
+      const lc = normalizeStatus(s.lifecycleStatus || s.status);
+      const isClosed = lc === 'TP2' || lc === 'SL' || lc === 'Closed';
+      if (!isClosed) return false;
+      const exitDay = s.closedAt ? getCairoNow(Number(s.closedAt)).dateStr : s.sessionDate;
+      return exitDay === targetDay;
+    });
+    const winsToday = closedTodayList.filter(s => Number(s.pnlPct || 0) > 0).length;
+    const lossesToday = closedTodayList.filter(s => Number(s.pnlPct || 0) < 0).length;
+    const todayPnlPct = Number(closedTodayList.reduce((s, x) => s + Number(x.pnlPct || 0), 0).toFixed(2));
+    const winRateTodayPct = closedTodayList.length ? Number(((winsToday / closedTodayList.length) * 100).toFixed(1)) : 0;
+    const activeSymbolsToday = activeSignals.map(s => s.symbol).slice(0, 10);
+
     return {
       totalSignals: cleanSignals.length,
       activeCount: activeSignals.length,
       closedCount: evaluated.length,
       winsCount: wins.length,
+      wins: wins.length,
       lossesCount: losses.length,
       winRatePct,
+      winRate: winRatePct,
+      totalPnlPct,
       profitFactor,
+      todayStats: {
+        date: targetDay,
+        issuedToday,
+        closedToday: closedTodayList.length,
+        winsToday,
+        lossesToday,
+        winRateTodayPct,
+        todayPnlPct,
+        activeSymbolsToday
+      },
       activeSignals: activeSignals.slice(0, 30),
       signals: cleanSignals.slice(0, 80)
     };

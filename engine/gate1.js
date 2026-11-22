@@ -9,13 +9,7 @@
 // 5. pre-trade-discipline-gate: Strict hierarchy (NO_GO > REVIEW_REQUIRED > GO) + symbol revenge guard
 // ============================================================================
 
-function getTodayCairoKey() {
-  try {
-    return new Date().toLocaleDateString('sv-SE', { timeZone: 'Africa/Cairo' });
-  } catch (e) {
-    return new Date().toISOString().slice(0, 10);
-  }
-}
+const { getCairoNow, getEgxMarketPhase } = require('./infra');
 
 /**
  * Skill 1: Drawdown Circuit Breaker (Verified Rules: 2% daily, 2 losses 24h cooldown, 5% weekly, 8% monthly)
@@ -32,10 +26,11 @@ function evaluateDrawdownCircuitBreaker(signals = [], options = {}) {
     return { status: 'TRADING_ALLOWED', consecutiveLosses: 0, dailyPnlPct: 0, weeklyPnlPct: 0, monthlyPnlPct: 0, reason: 'سجل التداول فارغ — مسموح بالتداول' };
   }
 
+  // Strictly count closed trades only (exclude still-open Active or TP1 state)
   const closed = signals
     .filter(s => {
       const lc = String(s.lifecycleStatus || s.status || '').toUpperCase();
-      return lc === 'TP1' || lc === 'TP2' || lc === 'SL' || lc === 'CLOSED' || lc === 'TP1_HIT' || lc === 'SL_HIT' || lc === 'BREAKEVEN_EXIT';
+      return lc === 'TP2' || lc === 'SL' || lc === 'CLOSED' || lc === 'TP2_HIT' || lc === 'SL_HIT' || lc === 'BREAKEVEN_EXIT';
     })
     .sort((a, b) => Number(b.closedAt || b.createdAt || 0) - Number(a.closedAt || a.createdAt || 0));
 
@@ -47,12 +42,12 @@ function evaluateDrawdownCircuitBreaker(signals = [], options = {}) {
     if (pnl < 0 || lc === 'SL' || lc === 'SL_HIT') {
       if (consecutiveLosses === 0) lastLossExitAt = Number(s.closedAt || s.createdAt || 0);
       consecutiveLosses++;
-    } else if (pnl > 0 || lc === 'TP1' || lc === 'TP2' || lc === 'TP1_HIT') {
+    } else if (pnl > 0 || lc === 'TP2' || lc === 'TP2_HIT' || lc === 'CLOSED' || lc === 'BREAKEVEN_EXIT') {
       break;
     }
   }
 
-  const todayKey = getTodayCairoKey();
+  const todayKey = getCairoNow(nowMs).dateStr;
   const weekAgoMs = nowMs - 7 * 24 * 60 * 60 * 1000;
   const monthAgoMs = nowMs - 30 * 24 * 60 * 60 * 1000;
 
@@ -60,14 +55,15 @@ function evaluateDrawdownCircuitBreaker(signals = [], options = {}) {
   let weeklyPnlPct = 0;
   let monthlyPnlPct = 0;
   for (const s of closed) {
-    const pnl = Number(s.pnlPct || 0);
-    const ts = Number(s.closedAt || s.createdAt || 0);
+    const pnl = Number(s.pnlPct);
+    const exitTs = Number(s.closedAt || s.createdAt || 0);
     if (!Number.isFinite(pnl)) {
       return { status: 'HALTED', consecutiveLosses, dailyPnlPct, weeklyPnlPct, monthlyPnlPct, reason: 'بيانات ربح/خسارة غير صالحة (fail-closed)' };
     }
-    if (s.sessionDate === todayKey) dailyPnlPct += pnl;
-    if (ts >= weekAgoMs) weeklyPnlPct += pnl;
-    if (ts >= monthAgoMs) monthlyPnlPct += pnl;
+    const exitDateKey = exitTs > 0 ? getCairoNow(exitTs).dateStr : s.sessionDate;
+    if (exitDateKey === todayKey) dailyPnlPct += pnl;
+    if (exitTs >= weekAgoMs) weeklyPnlPct += pnl;
+    if (exitTs >= monthAgoMs) monthlyPnlPct += pnl;
   }
 
   dailyPnlPct = Number(dailyPnlPct.toFixed(2));
@@ -98,11 +94,12 @@ function evaluateDrawdownCircuitBreaker(signals = [], options = {}) {
 }
 
 /**
- * Skill 2: Market Exposure Coach (Adapted for EGX30 & Local Breadth)
+ * Skill 2: Market Exposure Coach (Adapted for EGX30, EGX70 & Local Breadth)
  * Produces: NEW_ENTRY_ALLOWED | REDUCE_ONLY | CASH_PRIORITY + exposure_ceiling_pct
  */
-function evaluateMarketExposure(egx30ChangePct = 0, marketBreadthPct = null) {
+function evaluateMarketExposure(egx30ChangePct = 0, marketBreadthPct = null, egx70ChangePct = null) {
   const chg = Number(egx30ChangePct || 0);
+  const chg70 = egx70ChangePct != null ? Number(egx70ChangePct) : null;
   const breadth = marketBreadthPct != null ? Number(marketBreadthPct) : null;
 
   let recommendation = 'NEW_ENTRY_ALLOWED';
@@ -111,13 +108,21 @@ function evaluateMarketExposure(egx30ChangePct = 0, marketBreadthPct = null) {
   let scoreThresholdAdjust = 0;
   let reason = 'بيئة السوق داعمة للمضاربة المنضبطة';
 
-  if (chg <= -1.8 || (breadth !== null && breadth < 25 && chg < -0.5)) {
+  if (
+    chg <= -1.8 ||
+    (chg70 !== null && chg70 <= -2.2 && chg <= -0.8) ||
+    (breadth !== null && breadth < 25 && chg < -0.5)
+  ) {
     recommendation = 'CASH_PRIORITY';
     posture = 'CASH_PRIORITY';
     exposureCeilingPct = 20;
     scoreThresholdAdjust = 8;
-    reason = `وضع دفاعي (CASH_PRIORITY): ضغط بيعي على EGX30 (${chg.toFixed(2)}%)`;
-  } else if (chg <= -0.9 || (breadth !== null && breadth < 38)) {
+    reason = `وضع دفاعي (CASH_PRIORITY): ضغط بيعي على المؤشر العام (EGX30: ${chg.toFixed(2)}%${chg70 !== null ? `, EGX70: ${chg70.toFixed(2)}%` : ''})`;
+  } else if (
+    chg <= -0.9 ||
+    (chg70 !== null && chg70 <= -1.5) ||
+    (breadth !== null && breadth < 38)
+  ) {
     recommendation = 'REDUCE_ONLY';
     posture = 'CAUTION';
     exposureCeilingPct = 40;
@@ -137,18 +142,23 @@ function evaluateMarketExposure(egx30ChangePct = 0, marketBreadthPct = null) {
     exposureCeilingPct,
     scoreThresholdAdjust,
     egx30ChangePct: chg,
+    egx70ChangePct: chg70,
     marketBreadthPct: breadth,
     reason
   };
 }
 
 /**
- * Skill 3: Technical Analyst Negative Exclusion Filter
- * Avoids double-counting with quant.js (EMA20/EMA50, SMC, VWAP); only rejects extreme wick/breakdown traps.
+ * Skill 3: Technical Analyst Negative Exclusion Filter (Fail-Closed when < 20 candles)
  */
 function evaluateTechnicalStructure(candles = [], curPrice = 0) {
   if (!Array.isArray(candles) || candles.length < 20 || !curPrice) {
-    return { passed: true, upperWickRejection: false, reason: 'بيانات شموع محدودة — تمرير محايد' };
+    return {
+      passed: false,
+      insufficientData: true,
+      upperWickRejection: false,
+      reason: 'بيانات الشموع غير كافية (< 20 شمعة) — رفض احترازي'
+    };
   }
   const recent10 = candles.slice(-10);
   const prev10 = candles.slice(-20, -10);
@@ -254,6 +264,8 @@ function evaluatePreTradeDiscipline({
   signalsHistory = [],
   hasActiveSignal = false,
   postmortemRiskFlag = false,
+  stockDna = null,
+  skipSessionTimeCheck = false,
   nowMs = Date.now()
 }) {
   const noGoReasons = [];
@@ -286,7 +298,7 @@ function evaluatePreTradeDiscipline({
     noGoReasons.push('حظر التداول الانتقامي: السهم أغلق على خسارة خلال آخر 24 ساعة');
   }
 
-  // 4. Structure & Postmortem Checks
+  // 4. Structure & Postmortem & Spoofing Memory Checks
   if (structure && !structure.passed) {
     noGoReasons.push(structure.reason);
   }
@@ -294,39 +306,88 @@ function evaluatePreTradeDiscipline({
     noGoReasons.push('تحذير سجل الخسائر: السهم يكرر نمط فشل سابق بدون تحسن سيولة');
   }
 
-  // 5. Quant Score & T0 Institutional Confirmation
-  const requiredScore = 78 + (exposure ? exposure.scoreThresholdAdjust : 0);
+  let spoofPenalty = 0;
+  let avgHistSpoof = 0;
+  if (stockDna && Array.isArray(stockDna.orderFlowHistory) && stockDna.orderFlowHistory.length >= 2) {
+    const recentOf = stockDna.orderFlowHistory.slice(-5).filter(x => x && x.spoofIndexPct != null);
+    if (recentOf.length >= 2) {
+      avgHistSpoof = recentOf.reduce((s, x) => s + Number(x.spoofIndexPct || 0), 0) / recentOf.length;
+      if (avgHistSpoof >= 50) spoofPenalty = 8;
+      else if (avgHistSpoof >= 35) spoofPenalty = 5;
+      const curSpoof = Number(quant?.orderFlow?.spoofIndexPct || 0);
+      if (avgHistSpoof >= 55 && curSpoof >= 40) {
+        noGoReasons.push(`ذاكرة التلاعب التاريخية مرتفعة (${avgHistSpoof.toFixed(0)}%) مع سحب وهمي لحظي (${curSpoof}%)`);
+      }
+    }
+  }
+
+  // 5. Canonical EGX Session Timing & T+0 Window Gate
+  if (!skipSessionTimeCheck) {
+    const phase = getEgxMarketPhase(nowMs);
+    if (!phase.isContinuous) {
+      noGoReasons.push(`خارج ساعات التداول المستمر الرسمية (10:00 ص - 02:15 م القاهرة) — المرحلة الحالية: ${phase.phase}`);
+    } else if (quant && quant.tradeSetup && quant.tradeSetup.isT0 && !phase.isT0EntryAllowed) {
+      noGoReasons.push('نافذة دخول صفقات T+0 اليومية مغلقة (مسموح بين 10:05 ص و 01:45 م فقط)');
+    }
+  }
+
+  // 6. Quant Score, Trend Regime & Institutional Flow Confirmation
+  const requiredScore = 78 + (exposure ? exposure.scoreThresholdAdjust : 0) + spoofPenalty;
   const hasTape = quant && quant.tape && (Number(quant.tape.buyVol || 0) + Number(quant.tape.sellVol || 0)) > 0;
-  if (!quant || quant.score < requiredScore) {
+  const hasInstFlow = quant && (Number(quant.rvol || 1) >= 1.15 || (quant.tape && (quant.tape.sweeps?.length > 0 || quant.tape.cvdDivergence === 'bullish')));
+  const isExtremeOversoldReversal = quant && quant.rsi14 !== null && quant.rsi14 < 28 && quant.tape?.cvdDivergence === 'bullish' && quant.score >= 85;
+
+  if (quant && quant.trendRegime === 'DOWNTREND' && !isExtremeOversoldReversal) {
+    noGoReasons.push('حظر التداول عكس الاتجاه العام الهابط (trendRegime=DOWNTREND)');
+  } else if (!quant || quant.score < requiredScore) {
     noGoReasons.push(`درجة التوافق (${quant ? quant.score : 0}) أقل من حد البوابة المطلوب (${requiredScore})`);
   } else if (hasTape && (Number(quant.tape.cvd || 0) <= 0 || Number(quant.tape.buyPct || 0) < 55)) {
     noGoReasons.push(`تأكيد شريط الصفقات غير كافٍ (CVD=${quant.tape.cvd}, Buy%=${quant.tape.buyPct}%)`);
   } else if (quant.tradeSetup && quant.tradeSetup.isT0) {
-    const hasInstFlow = Number(quant.rvol || 1) >= 1.15 || (quant.tape && (quant.tape.sweeps?.length > 0 || quant.tape.cvdDivergence === 'bullish'));
     const hasStrongBook = Number(quant.book?.nearBidRatio || 50) >= 65;
-    if (quant.trendRegime === 'DOWNTREND' && !(quant.rsi14 !== null && quant.rsi14 < 30 && hasInstFlow)) {
-      noGoReasons.push('حظر صفقة T+0 عكس الاتجاه الهابط (EMA20 < EMA50)');
-    } else if (quant.score < 82 && !hasInstFlow && !hasStrongBook) {
+    if (quant.score < 82 && !hasInstFlow && !hasStrongBook) {
       noGoReasons.push('صفقة T+0 تفتقر لتأكيد سيولة مؤسسية أو زخم دفتر كافٍ');
     }
-  } else if (quant && quant.score >= requiredScore && quant.score <= 78) {
+  } else if (quant && quant.score >= requiredScore && quant.score <= 80) {
     const hasVwapSupport = quant.vwap && quant.vwap.vwap > 0 && quant.price >= quant.vwap.vwap;
-    const hasInstFlow = Number(quant.rvol || 1) >= 1.15 || (quant.tape && (quant.tape.sweeps?.length > 0 || quant.tape.cvdDivergence === 'bullish'));
     if (!hasVwapSupport && !hasInstFlow && quant.trendRegime !== 'UPTREND') {
       noGoReasons.push('إشارة حدية تفتقر لتأكيد VWAP أو سيولة RVOL');
     }
   }
 
-  // 6. Written Plan / Stop / Risk Budget Verification
+  // 7. EGX Liquidity, Spread & Limit-Up Headroom Gates
+  if (quant) {
+    const avgVal = Number(quant.avgDailyValueEgp || 0);
+    const minVal = (quant.settlement === 'T0' || quant.tradeSetup?.isT0) ? 5000000 : 3000000;
+    if (avgVal > 0 && avgVal < minVal) {
+      noGoReasons.push(`متوسط السيولة اليومية (${(avgVal / 1e6).toFixed(2)}م) أقل من الحد الآمن (${(minVal / 1e6).toFixed(0)}م ج.م)`);
+    }
+    const spPct = Number(quant.spreadPct || 0);
+    if (spPct > 0.60) {
+      noGoReasons.push(`اتساع الفجوة بين الطلب والعرض (Spread ${spPct}%) يتجاوز 0.60%`);
+    }
+    if (quant.limitUpHeadroomPct != null && quant.tradeSetup) {
+      const minHeadroom = Math.min(2.0, Number(quant.tradeSetup.grossTp1Pct || 2.0));
+      if (quant.limitUpHeadroomPct < minHeadroom) {
+        noGoReasons.push(`المسافة للحد السعري الأعلى (${quant.limitUpHeadroomPct}%) أقل من الهدف المطلوب (${minHeadroom.toFixed(1)}%)`);
+      }
+    }
+  }
+
+  // 8. Written Plan / Stop / Net Risk-Reward / Non-Zero Shares Verification
   if (quant && quant.tradeSetup) {
     if (!quant.tradeSetup.sl || quant.tradeSetup.sl >= quant.tradeSetup.entry) {
       noGoReasons.push('وقف الخسارة غير محدد بشكل سليم');
     }
-    if (Number(quant.tradeSetup.rrRatio || 0) < 1.55) {
-      noGoReasons.push(`نسبة العائد للمخاطرة (${quant.tradeSetup.rrRatio}) أقل من الحد الأدنى (1.6:1)`);
+    if (Number(quant.tradeSetup.rrRatio || 0) < 1.4) {
+      noGoReasons.push(`نسبة العائد الصافي للمخاطرة بعد العمولة (${quant.tradeSetup.rrRatio}) أقل من الحد الأدنى (1.4:1)`);
     }
-    if (sizing && sizing.actualRiskPct > sizing.plannedRiskPct + 0.05) {
-      noGoReasons.push(`المخاطرة الفعلية (${sizing.actualRiskPct}%) تتجاوز المخاطرة المخططة (${sizing.plannedRiskPct}%)`);
+    if (sizing) {
+      if (sizing.shares <= 0) {
+        noGoReasons.push(`حجم المركز المحسوب 0 سهم (${sizing.bindingConstraint || 'تجاوز سقف المخاطرة أو القطاع'})`);
+      } else if (sizing.actualRiskPct > sizing.plannedRiskPct + 0.05) {
+        noGoReasons.push(`المخاطرة الفعلية (${sizing.actualRiskPct}%) تتجاوز المخاطرة المخططة (${sizing.plannedRiskPct}%)`);
+      }
     }
   } else if (quant && quant.signalAction === 'BUY') {
     reviewReasons.push('إعداد الصفقة لم يجتز حارس التعادل والعمولات');
@@ -356,17 +417,21 @@ function runGate1Evaluation({
   candlesDaily = [],
   curPrice = 0,
   egx30ChangePct = 0,
+  egx70ChangePct = null,
   marketBreadthPct = null,
   signalsHistory = [],
   hasActiveSignal = false,
   postmortemRiskFlag = false,
+  stockDna = null,
   quant = null,
   accountCapital = 100000,
   kellyStats = null,
-  sectorOptions = {}
+  sectorOptions = {},
+  skipSessionTimeCheck = false,
+  nowMs = Date.now()
 }) {
-  const circuitBreaker = evaluateDrawdownCircuitBreaker(signalsHistory);
-  const exposure = evaluateMarketExposure(egx30ChangePct, marketBreadthPct);
+  const circuitBreaker = evaluateDrawdownCircuitBreaker(signalsHistory, { nowMs });
+  const exposure = evaluateMarketExposure(egx30ChangePct, marketBreadthPct, egx70ChangePct);
   const activeCandles = (candlesDaily && candlesDaily.length >= 20) ? candlesDaily : candlesIntraday;
   const structure = evaluateTechnicalStructure(activeCandles, curPrice);
 
@@ -393,7 +458,10 @@ function runGate1Evaluation({
     sizing,
     signalsHistory,
     hasActiveSignal,
-    postmortemRiskFlag
+    postmortemRiskFlag,
+    stockDna,
+    skipSessionTimeCheck,
+    nowMs
   });
 
   return {

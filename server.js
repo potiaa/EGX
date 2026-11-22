@@ -2304,6 +2304,10 @@ const WatchlistAutoTracker = {
     }
     if (!isin || !this.activeSymbols.has(sym)) return;
     await HalanBrokerage.getTrades(isin, sym).catch(() => []);
+    const livePrice = Number(HalanBrokerage.lastKnownPrice[isin] || 0);
+    if (livePrice > 0 && TrackRecordStore.getActiveSignalForSymbol(sym)) {
+      TrackRecordStore.manageActiveTrades(sym, livePrice);
+    }
   },
 
   async runCycle() {
@@ -3860,6 +3864,171 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+// ============================================================================
+// Unified Market Context, Bounded Concurrency & Single Source of Truth Evaluator
+// ============================================================================
+function getLiveMarketContext() {
+  const tv30 = TVLiveStream.getQuote('EGX:EGX30');
+  const tv70 = TVLiveStream.getQuote('EGX:EGX70EWI');
+  const yIdx30 = (typeof YounitEngine !== 'undefined' && YounitEngine.indicesStats?.egx30?.value > 0) ? YounitEngine.indicesStats.egx30 : null;
+  const yIdx70 = (typeof YounitEngine !== 'undefined' && YounitEngine.indicesStats?.egx70?.value > 0) ? YounitEngine.indicesStats.egx70 : null;
+
+  const egx30ChangePct = yIdx30 ? Number(yIdx30.changePct || 0) : Number(tv30?.changePct || 0);
+  const egx70ChangePct = yIdx70 ? Number(yIdx70.changePct || 0) : (tv70 && tv70.changePct != null ? Number(tv70.changePct) : null);
+
+  let marketBreadthPct = null;
+  if (typeof YounitEngine !== 'undefined' && YounitEngine.marketStats) {
+    const adv = Number(YounitEngine.marketStats.advancers || 0);
+    const dec = Number(YounitEngine.marketStats.decliners || 0);
+    if (adv + dec > 0) {
+      marketBreadthPct = Number(((adv / (adv + dec)) * 100).toFixed(1));
+    }
+  }
+
+  return {
+    egx30Q: tv30 ? { ...tv30, changePct: egx30ChangePct } : { symbol: 'EGX:EGX30', changePct: egx30ChangePct },
+    egx30ChangePct,
+    egx70ChangePct,
+    marketBreadthPct
+  };
+}
+
+async function runBoundedConcurrency(items, concurrency = 4, worker) {
+  const arr = Array.isArray(items) ? items : [];
+  const limit = Math.max(1, Number(concurrency) || 4);
+  const results = [];
+  for (let i = 0; i < arr.length; i += limit) {
+    const chunk = arr.slice(i, i + limit);
+    const chunkRes = await Promise.all(chunk.map(item => Promise.resolve().then(() => worker(item)).catch(() => null)));
+    results.push(...chunkRes);
+  }
+  return results;
+}
+
+function getSymbolSettlementMeta(cleanSym, isin = null) {
+  const cats = HalanBrokerage.categoriesCache || {};
+  const isCatA = (isin && cats.catA && cats.catA.has(isin)) || EGX30_SYMBOLS.has('EGX:' + cleanSym) || EGX30_SYMBOLS.has(cleanSym);
+  const isCatB = (isin && cats.catB && cats.catB.has(isin)) || EGX70_SYMBOLS.has('EGX:' + cleanSym) || EGX70_SYMBOLS.has(cleanSym);
+  let settlement = isCatA ? 'T0' : (isCatB ? 'T1' : 'T2');
+  let maxPrice = 0;
+  if (typeof YounitEngine !== 'undefined' && YounitEngine.symbolToMeta) {
+    const meta = YounitEngine.symbolToMeta.get(cleanSym);
+    if (meta) {
+      if (meta.allowIntraDay) settlement = 'T0';
+      else if (meta.allowTPlus1 && settlement !== 'T0') settlement = 'T1';
+      if (meta.maxPrice > 0) maxPrice = Number(meta.maxPrice);
+    }
+  }
+  return { settlement, maxPrice };
+}
+
+async function evaluateStockUnified(symbol, options = {}) {
+  const clean = cleanEgxSymbol(symbol);
+  const nowMs = Number(options.nowMs || Date.now());
+  const isin = options.isin !== undefined ? options.isin : await HalanBrokerage.resolveIsin(clean).catch(() => null);
+  const ramEntry = SessionRamStore.stocks.get(clean);
+  const depthData = options.depthData !== undefined ? options.depthData : ((isin && HalanBrokerage.depthCache[isin]?.data) || null);
+  const trades = options.trades !== undefined ? options.trades : ((isin && HalanBrokerage.tradesCache[isin]?.trades) || []);
+  const wq = isin ? HalanBrokerage.watchlistQuotesCache[isin]?.data : null;
+
+  let candlesIntraday = [];
+  let candlesDaily = [];
+  if (options.fetchCandles !== false) {
+    try {
+      const [rawIntra, rawDaily] = await Promise.all([
+        fetchTradingViewCandles(clean, '15', 600).catch(() => []),
+        fetchTradingViewCandles(clean, 'D', 300).catch(() => [])
+      ]);
+      if (options.skipEnrich) {
+        candlesIntraday = rawIntra;
+        candlesDaily = rawDaily;
+      } else {
+        [candlesIntraday, candlesDaily] = await Promise.all([
+          enrichCandlesWithHalanRealtime(clean, '15', rawIntra).catch(() => rawIntra),
+          enrichCandlesWithHalanRealtime(clean, 'D', rawDaily).catch(() => rawDaily)
+        ]);
+      }
+    } catch (e) {}
+  }
+
+  let dna = StockDnaStore.getProfile(clean);
+  if (!dna && (candlesIntraday.length > 10 || candlesDaily.length > 10)) {
+    dna = StockDnaStore.buildFromCandles(clean, candlesIntraday, candlesDaily, null);
+  }
+
+  const { settlement, maxPrice } = getSymbolSettlementMeta(clean, isin);
+  const mktCtx = options.marketContext || getLiveMarketContext();
+  const lastD = candlesDaily.length ? candlesDaily[candlesDaily.length - 1] : null;
+  const prevD = candlesDaily.length >= 2 ? candlesDaily[candlesDaily.length - 2] : null;
+  const fallbackChg = (lastD && prevD && prevD.close > 0) ? Number((((lastD.close - prevD.close) / prevD.close) * 100).toFixed(2)) : 0;
+
+  const analysis = runQuantAnalysis({
+    symbol: clean,
+    stockMeta: {
+      price: (isin && HalanBrokerage.lastKnownPrice[isin]) || (trades[0]?.price) || (wq?.price) || (lastD ? lastD.close : 0),
+      volume: (wq && wq.volume) || (lastD ? lastD.volume : 0),
+      change: (wq && wq.changePct != null) ? wq.changePct : fallbackChg,
+      settlement,
+      maxPrice
+    },
+    candlesIntraday,
+    candlesDaily,
+    depthData,
+    depthSnapshots: ramEntry ? ramEntry.depthSnapshots.getAll() : [],
+    trades,
+    orderFlowStats: ramEntry ? ramEntry.orderFlow : null,
+    stockDna: dna,
+    egx30ChangePct: mktCtx.egx30ChangePct,
+    nowMs
+  });
+
+  const pinnedActiveSignal = TrackRecordStore.getActiveSignalForSymbol(clean);
+  let gate1Eval = null;
+  try {
+    gate1Eval = runGate1Evaluation({
+      symbol: clean,
+      curPrice: analysis.price || (candlesIntraday[candlesIntraday.length - 1]?.close) || 0,
+      candlesDaily,
+      candlesIntraday,
+      egx30ChangePct: mktCtx.egx30ChangePct,
+      egx70ChangePct: mktCtx.egx70ChangePct,
+      marketBreadthPct: mktCtx.marketBreadthPct,
+      stockDna: dna,
+      quant: analysis,
+      signalsHistory: TrackRecordStore.signals,
+      hasActiveSignal: !!pinnedActiveSignal,
+      nowMs
+    });
+    analysis.gate1 = gate1Eval;
+  } catch (e) {
+    analysis.gate1 = null;
+  }
+
+  // Never leak unapproved tradeSetup when Gate 1 rejects (unless an already pinned active signal is displayed)
+  if (gate1Eval && !gate1Eval.gate1Passed && !pinnedActiveSignal && analysis.tradeSetup) {
+    analysis.rejectedTradeSetup = analysis.tradeSetup;
+    analysis.tradeSetup = null;
+    if (analysis.signalAction === 'BUY') {
+      analysis.signalAction = 'WATCH';
+      analysis.verdict = 'مرفوض من بوابة المخاطر — مراقبة فقط';
+    }
+  }
+
+  return {
+    symbol: clean,
+    isin,
+    analysis,
+    gate1: gate1Eval,
+    dna,
+    candlesIntraday,
+    candlesDaily,
+    trades,
+    depthData,
+    marketContext: mktCtx,
+    pinnedActiveSignal
+  };
+}
+
   // API 8.3: تهيئة ما قبل الجلسة (09:15 ص)
   if (pathname === '/api/ai/pre-session-init') {
     const expectedSecret = (process.env.CRON_SECRET || '').trim();
@@ -4002,105 +4171,101 @@ const server = http.createServer(async (req, res) => {
     const prioritySymbols = Array.from(prioritySet).slice(0, 25);
     const pulsed = [];
     const alertsTriggered = [];
-    const egx30Q = TVLiveStream.getQuote('EGX:EGX30');
-    const egx30Chg = egx30Q ? (egx30Q.changePct || 0) : 0;
+    const mktCtx = getLiveMarketContext();
 
     if (HalanBrokerage.getToken() && isEgxContinuousTradingNow()) {
-      for (const sym of prioritySymbols) {
-        try {
-          const isin = await HalanBrokerage.resolveIsin(sym);
-          if (!isin) continue;
-          const [trades, orderBook] = await Promise.all([
-            HalanBrokerage.getTrades(isin, sym).catch(() => []),
-            HalanBrokerage.callTool('get_active_orders', { isin }, 4000).catch(() => null)
-          ]);
+      await runBoundedConcurrency(prioritySymbols, 4, async (sym) => {
+        const isin = await HalanBrokerage.resolveIsin(sym);
+        if (!isin) return;
+        const [trades, orderBook] = await Promise.all([
+          HalanBrokerage.getTrades(isin, sym).catch(() => []),
+          HalanBrokerage.callTool('get_active_orders', { isin }, 4000).catch(() => null)
+        ]);
 
-          let depthPayload = HalanBrokerage.depthCache[isin]?.data || null;
-          if (orderBook && (orderBook.bids || orderBook.asks)) {
-            const rawBids = (orderBook.bids || []).sort((a, b) => b.price - a.price);
-            const rawAsks = (orderBook.asks || []).sort((a, b) => a.price - b.price);
-            if (rawBids.length > 0 || rawAsks.length > 0) {
-              const aggBids = HalanBrokerage.aggregateOrders(rawBids, true);
-              const aggAsks = HalanBrokerage.aggregateOrders(rawAsks, false);
-              const bestBid = aggBids[0]?.price || 0;
-              const bestAsk = aggAsks[0]?.price || 0;
-              const spread = (bestBid && bestAsk) ? Number((bestAsk - bestBid).toFixed(2)) : 0;
-              const spreadPct = (bestBid && spread) ? Number(((spread / bestBid) * 100).toFixed(2)) : 0;
-              const iep = HalanBrokerage.calculateIEP(rawBids, rawAsks, bestBid || bestAsk);
-              depthPayload = {
-                success: true,
-                symbol: sym,
-                isin,
-                bestBid,
-                bestAsk,
-                spread,
-                spreadPct,
-                totalBidQty: rawBids.reduce((s, b) => s + Number(b.qty), 0),
-                totalAskQty: rawAsks.reduce((s, a) => s + Number(a.qty), 0),
-                aggBids,
-                aggAsks,
-                rawBids: rawBids.slice(0, 150),
-                rawAsks: rawAsks.slice(0, 150),
-                iep
-              };
-              HalanBrokerage.depthCache[isin] = { data: depthPayload, cachedAt: Date.now() };
-              SessionRamStore.recordDepthSnapshot(sym, depthPayload);
-            }
+        let depthPayload = HalanBrokerage.depthCache[isin]?.data || null;
+        if (orderBook && (orderBook.bids || orderBook.asks)) {
+          const rawBids = (orderBook.bids || []).sort((a, b) => b.price - a.price);
+          const rawAsks = (orderBook.asks || []).sort((a, b) => a.price - b.price);
+          if (rawBids.length > 0 || rawAsks.length > 0) {
+            const aggBids = HalanBrokerage.aggregateOrders(rawBids, true);
+            const aggAsks = HalanBrokerage.aggregateOrders(rawAsks, false);
+            const bestBid = aggBids[0]?.price || 0;
+            const bestAsk = aggAsks[0]?.price || 0;
+            const spread = (bestBid && bestAsk) ? Number((bestAsk - bestBid).toFixed(2)) : 0;
+            const spreadPct = (bestBid && spread) ? Number(((spread / bestBid) * 100).toFixed(2)) : 0;
+            const iep = HalanBrokerage.calculateIEP(rawBids, rawAsks, bestBid || bestAsk);
+            depthPayload = {
+              success: true,
+              symbol: sym,
+              isin,
+              bestBid,
+              bestAsk,
+              spread,
+              spreadPct,
+              totalBidQty: rawBids.reduce((s, b) => s + Number(b.qty), 0),
+              totalAskQty: rawAsks.reduce((s, a) => s + Number(a.qty), 0),
+              aggBids,
+              aggAsks,
+              rawBids: rawBids.slice(0, 100),
+              rawAsks: rawAsks.slice(0, 100),
+              iep
+            };
+            HalanBrokerage.depthCache[isin] = { data: depthPayload, cachedAt: Date.now() };
+            SessionRamStore.recordDepthSnapshot(sym, depthPayload);
           }
+        }
 
-          const ramEntry = SessionRamStore.stocks.get(sym);
-          const dna = StockDnaStore.getProfile(sym);
-          const wq = HalanBrokerage.watchlistQuotesCache[isin]?.data;
-          const analysis = runQuantAnalysis({
-            symbol: sym,
-            stockMeta: {
-              price: HalanBrokerage.lastKnownPrice[isin] || (trades[0]?.price || 0),
-              volume: wq?.volume || 0,
-              change: wq?.changePct || 0
-            },
-            depthData: depthPayload,
-            depthSnapshots: ramEntry ? ramEntry.depthSnapshots.getAll() : [],
-            trades,
-            orderFlowStats: ramEntry ? ramEntry.orderFlow : null,
-            stockDna: dna,
-            egx30ChangePct: egx30Chg
-          });
+        const evalRes = await evaluateStockUnified(sym, {
+          isin,
+          depthData: depthPayload,
+          trades,
+          marketContext: mktCtx,
+          skipEnrich: true
+        });
+        const analysis = evalRes.analysis;
+        const dna = evalRes.dna;
 
-          if (analysis.price > 0) {
-            TrackRecordStore.manageActiveTrades(sym, analysis.price, analysis);
+        if (analysis.price > 0) {
+          TrackRecordStore.manageActiveTrades(sym, analysis.price, analysis);
+        }
+        const isGateAllowed = Boolean(evalRes.gate1 && evalRes.gate1.gate1Passed);
+        if (isGateAllowed && analysis.tradeSetup && analysis.score >= 75 && analysis.signalAction === 'BUY') {
+          const recSig = TrackRecordStore.recordSignal(analysis, SessionRamStore.sessionDate);
+          if (recSig && recSig._isNew && TelegramBot.isConfigured()) {
+            const aiSum = await Promise.race([
+              generateAutoSignalSummary(analysis, dna, mktCtx.egx30Q).catch(() => null),
+              new Promise(r => setTimeout(() => r(null), 3000))
+            ]);
+            await TelegramBot.sendSignalAlert(analysis, aiSum ? aiSum.text : '', recSig).catch(() => {});
+            alertsTriggered.push(sym);
           }
-          if (analysis.tradeSetup && analysis.score >= 75) {
-            const recSig = TrackRecordStore.recordSignal(analysis, SessionRamStore.sessionDate);
-            if (recSig && recSig._isNew && TelegramBot.isConfigured()) {
-              const aiSum = await generateAutoSignalSummary(analysis, dna, egx30Q).catch(() => null);
-              await TelegramBot.sendSignalAlert(analysis, aiSum ? aiSum.text : '', recSig).catch(() => {});
-              alertsTriggered.push(sym);
-            }
-          }
+        }
 
-          // Feature 3: تنبيهات استباقية ذكية للنوافذ الذهبية (Pre-Window Surge Alerts)
-          if (dna && Array.isArray(dna.topTimeWindows) && dna.topTimeWindows.length && TelegramBot.isConfigured()) {
-            const cairoNow = fastCairoParts(Date.now());
-            const nowMinutes = cairoNow.hh * 60 + cairoNow.mi;
-            for (const win of dna.topTimeWindows) {
-              const [wH, wM] = (win.window || '').split(':').map(Number);
-              if (!isNaN(wH) && !isNaN(wM)) {
-                const winMinutes = wH * 60 + wM;
-                const diffMin = winMinutes - nowMinutes;
-                // إذا كان المتبقي على النافذة بين 3 إلى 12 دقيقة مع تحفز حجمي أو شرائي
-                if (diffMin >= 3 && diffMin <= 12) {
-                  const buyPct = analysis.tape ? analysis.tape.buyPct : 50;
-                  if (analysis.rvol >= 1.1 || buyPct >= 52) {
-                    TelegramBot.sendPreWindowAlert(sym, win.window, analysis.rvol, buyPct).catch(() => {});
-                  }
+        // Feature 3: تنبيهات استباقية ذكية للنوافذ الذهبية (Pre-Window Surge Alerts) — نافذة 1 إلى 16 دقيقة لتفادي فوات دورة الـ 14د
+        if (dna && Array.isArray(dna.topTimeWindows) && dna.topTimeWindows.length && TelegramBot.isConfigured()) {
+          const cairoNow = fastCairoParts(Date.now());
+          const nowMinutes = cairoNow.hh * 60 + cairoNow.mi;
+          for (const win of dna.topTimeWindows) {
+            const [wH, wM] = (win.window || '').split(':').map(Number);
+            if (!isNaN(wH) && !isNaN(wM)) {
+              const winMinutes = wH * 60 + wM;
+              const diffMin = winMinutes - nowMinutes;
+              if (diffMin >= 1 && diffMin <= 16) {
+                const buyPct = analysis.tape ? analysis.tape.buyPct : 50;
+                if (analysis.rvol >= 1.1 || buyPct >= 52) {
+                  TelegramBot.sendPreWindowAlert(sym, win.window, analysis.rvol, buyPct, {
+                    price: analysis.price,
+                    bullishPct: win.bullishPct,
+                    avgMovePct: win.avgMovePct
+                  }).catch(() => {});
                 }
               }
             }
           }
+        }
 
-          pulsed.push(sym);
-        } catch (e) {}
-      }
+        pulsed.push(sym);
+      });
     }
 
     let checkpointSaved = false;
@@ -4227,77 +4392,11 @@ const server = http.createServer(async (req, res) => {
 
   // API 8.6: التحليل الكمي اللحظي الكامل ومؤشرات VIP وتثبيت دورة حياة التوصيات (Stateful Signal Lifecycle)
   if (pathname === '/api/ai/quant-analysis') {
-    const symbol = HalanBrokerage.cleanSymbol(reqUrl.searchParams.get('symbol') || 'COMI');
+    const symbol = cleanEgxSymbol(reqUrl.searchParams.get('symbol') || 'COMI');
     try {
-      const isin = await HalanBrokerage.resolveIsin(symbol).catch(() => null);
-      const ramEntry = SessionRamStore.stocks.get(symbol);
-      const depthData = (isin && HalanBrokerage.depthCache[isin]?.data) || null;
-      const trades = (isin && HalanBrokerage.tradesCache[isin]?.trades) || [];
-
-      let candlesIntraday = [];
-      let candlesDaily = [];
-      try {
-        const [rawIntra, rawDaily] = await Promise.all([
-          fetchTradingViewCandles(symbol, '15', 600).catch(() => []),
-          fetchTradingViewCandles(symbol, 'D', 300).catch(() => [])
-        ]);
-        [candlesIntraday, candlesDaily] = await Promise.all([
-          enrichCandlesWithHalanRealtime(symbol, '15', rawIntra).catch(() => rawIntra),
-          enrichCandlesWithHalanRealtime(symbol, 'D', rawDaily).catch(() => rawDaily)
-        ]);
-      } catch (e) {}
-
-      let dna = StockDnaStore.getProfile(symbol);
-      if (!dna && (candlesIntraday.length > 10 || candlesDaily.length > 10)) {
-        dna = StockDnaStore.buildFromCandles(symbol, candlesIntraday, candlesDaily, null);
-      }
-
-      const cats = HalanBrokerage.categoriesCache;
-      const isCatA = (isin && cats.catA && cats.catA.has(isin)) || EGX30_SYMBOLS.has('EGX:' + symbol) || EGX30_SYMBOLS.has(symbol);
-      const isCatB = (isin && cats.catB && cats.catB.has(isin)) || EGX70_SYMBOLS.has('EGX:' + symbol) || EGX70_SYMBOLS.has(symbol);
-      const settlement = isCatA ? 'T0' : (isCatB ? 'T1' : 'T2');
-      const egx30Q = TVLiveStream.getQuote('EGX:EGX30');
-
-      const wq = isin ? HalanBrokerage.watchlistQuotesCache[isin]?.data : null;
-      const lastD = candlesDaily.length ? candlesDaily[candlesDaily.length - 1] : null;
-      const prevD = candlesDaily.length >= 2 ? candlesDaily[candlesDaily.length - 2] : null;
-      const fallbackChg = (lastD && prevD && prevD.close > 0) ? Number((((lastD.close - prevD.close) / prevD.close) * 100).toFixed(2)) : 0;
-
-      const analysis = runQuantAnalysis({
-        symbol,
-        stockMeta: {
-          price: (isin && HalanBrokerage.lastKnownPrice[isin]) || (lastD ? lastD.close : 0),
-          volume: (wq && wq.volume) || (lastD ? lastD.volume : 0),
-          change: (wq && wq.changePct != null) ? wq.changePct : fallbackChg,
-          settlement
-        },
-        candlesIntraday,
-        candlesDaily,
-        depthData,
-        depthSnapshots: ramEntry ? ramEntry.depthSnapshots.getAll() : [],
-        trades,
-        orderFlowStats: ramEntry ? ramEntry.orderFlow : null,
-        stockDna: dna,
-        egx30ChangePct: egx30Q ? (egx30Q.changePct || 0) : 0
-      });
-
-      // تقييم بوابات الانضباط المؤسسي وإدارة المخاطر (Institutional Gate 1 & Gate 2)
-      let gate1Eval = null;
-      try {
-        gate1Eval = runGate1Evaluation({
-          symbol,
-          curPrice: analysis.price || (candlesIntraday[candlesIntraday.length - 1]?.close) || 0,
-          candlesDaily,
-          candlesIntraday,
-          quant: analysis,
-          signalsHistory: TrackRecordStore.signals,
-          hasActiveSignal: !!TrackRecordStore.getActiveSignalForSymbol(symbol),
-          todayRealizedPnlPct: TrackRecordStore.getStats()?.winRate || 0
-        });
-        analysis.gate1 = gate1Eval;
-      } catch (e) {
-        analysis.gate1 = null;
-      }
+      const mktCtx = getLiveMarketContext();
+      const evalRes = await evaluateStockUnified(symbol, { marketContext: mktCtx });
+      const { analysis, gate1: gate1Eval, dna, candlesIntraday, trades, isin } = evalRes;
 
       // 1. إدارة التوصيات النشطة أولاً لتحديث حالتها (Active -> TP1 -> TP2 / SL / Closed)
       if (analysis.price > 0) {
@@ -4306,10 +4405,10 @@ const server = http.createServer(async (req, res) => {
 
       // 2. إصدار وتثبيت توصية جديدة فقط عند استيفاء الشروط بالكامل وبوابات المخاطر
       let newlyIssued = false;
-      const isGateAllowed = !gate1Eval || gate1Eval.gate1Passed !== false;
+      const isGateAllowed = Boolean(gate1Eval && gate1Eval.gate1Passed);
       if (analysis.tradeSetup && analysis.score >= 75 && analysis.signalAction === 'BUY' && isGateAllowed) {
         const recSig = TrackRecordStore.recordSignal(analysis, getCairoNow().dateStr);
-        if (recSig && recSig._isNew && !recSig.symbol.includes('TEST')) {
+        if (recSig && recSig._isNew) {
           newlyIssued = true;
           if (GitHubSync.isConfigured()) {
             GitHubSync.writeJson('data/track_record.json', TrackRecordStore.exportAll(), `chore: issue signal ${symbol}`).catch(() => {});
@@ -4318,7 +4417,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       // 3. تثبيت التوصية النشطة على الشارت والرادار حتى لو تراجعت النتيجة اللحظية في التحديثات التالية
-      const pinnedActiveSignal = TrackRecordStore.getActiveSignalForSymbol(symbol);
+      let pinnedActiveSignal = TrackRecordStore.getActiveSignalForSymbol(symbol);
       if (pinnedActiveSignal) {
         analysis.tradeSetup = TrackRecordStore.toTradeSetupPayload(pinnedActiveSignal);
         analysis.activeSignal = pinnedActiveSignal;
@@ -4329,14 +4428,16 @@ const server = http.createServer(async (req, res) => {
       let aiSummary = (cachedSum && (Date.now() - cachedSum.at < 120000)) ? cachedSum.summary : null;
 
       if ((analysis.score >= 80 || newlyIssued) && (!cachedSum || (Date.now() - cachedSum.at >= 60000) || newlyIssued)) {
-        generateAutoSignalSummary(analysis, dna, egx30Q)
-          .then(sum => {
-            if (sum) global._aiSummaryCache.set(symbol, { summary: sum, at: Date.now() });
-            if (newlyIssued && pinnedActiveSignal && TelegramBot.isConfigured() && isEgxContinuousTradingNow()) {
-              TelegramBot.sendSignalAlert(analysis, sum ? sum.text : '', pinnedActiveSignal).catch(() => {});
-            }
-          })
-          .catch(() => {});
+        const summaryPromise = generateAutoSignalSummary(analysis, dna, mktCtx.egx30Q).then(sum => {
+          if (sum) global._aiSummaryCache.set(symbol, { summary: sum, at: Date.now() });
+          return sum;
+        }).catch(() => null);
+
+        if (newlyIssued && pinnedActiveSignal && TelegramBot.isConfigured() && isEgxContinuousTradingNow()) {
+          Promise.race([summaryPromise, new Promise(r => setTimeout(() => r(null), 3000))])
+            .then(sum => TelegramBot.sendSignalAlert(analysis, sum ? sum.text : '', pinnedActiveSignal).catch(() => {}))
+            .catch(() => {});
+        }
       }
 
       const lastTradeTs = trades.length ? Number(trades[0].time || 0) : 0;
@@ -4400,57 +4501,38 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // API 8.8: ماسح الفرص الحية الشامل (Live AI Alpha Scanner)
+  // API 8.8: ماسح الفرص الحية الشامل (Live AI Alpha Scanner) — موحد المصدر مع البوابتين
   if (pathname === '/api/ai/alpha-scanner') {
-    const results = [];
-    const egx30Q = TVLiveStream.getQuote('EGX:EGX30');
-    const egx30Chg = egx30Q ? (egx30Q.changePct || 0) : 0;
-
-    for (const [sym, entry] of SessionRamStore.stocks.entries()) {
-      const isin = HalanBrokerage.symbolToIsin[sym];
-      const depthData = (isin && HalanBrokerage.depthCache[isin]?.data) || null;
-      const trades = (isin && HalanBrokerage.tradesCache[isin]?.trades) || [];
-      const wq = isin ? HalanBrokerage.watchlistQuotesCache[isin]?.data : null;
-      const dna = StockDnaStore.getProfile(sym);
-      const q = runQuantAnalysis({
-        symbol: sym,
-        stockMeta: {
-          price: (isin && HalanBrokerage.lastKnownPrice[isin]) || (wq?.price || 0),
-          volume: wq?.volume || 0,
-          change: wq?.changePct || 0
-        },
-        depthData,
-        depthSnapshots: entry.depthSnapshots.getAll(),
-        trades,
-        orderFlowStats: entry.orderFlow,
-        stockDna: dna,
-        egx30ChangePct: egx30Chg
-      });
-      const pinned = TrackRecordStore.getActiveSignalForSymbol(sym);
-      let gate1Eval = null;
-      try {
-        gate1Eval = runGate1Evaluation({
-          symbol: sym,
-          curPrice: q.price,
-          quant: q,
-          signalsHistory: TrackRecordStore.signals,
-          hasActiveSignal: !!pinned
-        });
-      } catch (e) {}
-      results.push({
+    const mktCtx = getLiveMarketContext();
+    const symSet = new Set([
+      ...SessionRamStore.stocks.keys(),
+      ...(WatchlistAutoTracker && WatchlistAutoTracker.activeSymbols ? WatchlistAutoTracker.activeSymbols : [])
+    ]);
+    const symbols = Array.from(symSet).slice(0, 25);
+    const scanned = await runBoundedConcurrency(symbols, 4, async (sym) => {
+      const evalRes = await evaluateStockUnified(sym, { marketContext: mktCtx, skipEnrich: true });
+      const { analysis: q, gate1: gate1Eval, pinnedActiveSignal: pinned } = evalRes;
+      return {
         symbol: sym,
         price: q.price,
         score: q.score,
         grade: q.grade,
         signalAction: q.signalAction,
         verdict: q.verdict,
-        tradeSetup: pinned ? TrackRecordStore.toTradeSetupPayload(pinned) : q.tradeSetup,
+        trendRegime: q.trendRegime,
+        settlement: q.settlement,
+        tradeSetup: pinned ? TrackRecordStore.toTradeSetupPayload(pinned) : (gate1Eval && gate1Eval.gate1Passed ? q.tradeSetup : null),
         activeSignal: pinned || null,
         gate1: gate1Eval ? { decision: gate1Eval.decision, passed: gate1Eval.gate1Passed, blockers: gate1Eval.blockers } : null,
-        reasons: q.reasons.slice(0, 3)
-      });
-    }
-    results.sort((a, b) => b.score - a.score);
+        reasons: (q.reasons || []).slice(0, 3)
+      };
+    });
+    const results = scanned.filter(Boolean).sort((a, b) => {
+      const aPass = (a.gate1 && a.gate1.passed) || a.activeSignal ? 1 : 0;
+      const bPass = (b.gate1 && b.gate1.passed) || b.activeSignal ? 1 : 0;
+      if (aPass !== bPass) return bPass - aPass;
+      return b.score - a.score;
+    });
     sendJsonResponse(req, res, 200, { success: true, count: results.length, opportunities: results });
     return;
   }
@@ -4468,72 +4550,27 @@ const server = http.createServer(async (req, res) => {
         if (geminiApiKey && String(geminiApiKey).trim().length > 15) {
           setRuntimeGeminiKey(geminiApiKey);
         }
-        const clean = HalanBrokerage.cleanSymbol(symbol);
-        const isin = await HalanBrokerage.resolveIsin(clean).catch(() => null);
-        const ramEntry = SessionRamStore.stocks.get(clean);
+        const mktCtx = getLiveMarketContext();
+        const evalRes = await evaluateStockUnified(symbol, { marketContext: mktCtx });
+        const quant = { ...evalRes.analysis };
+        const dna = evalRes.dna;
 
-        // جلب متكامل للشموع اللحظية واليومية وعمق السوق والصفقات لضمان تحليل حقيقي 100% غير روتيني
-        const [rawIntra, rawDaily] = await Promise.all([
-          fetchTradingViewCandles(clean, '15', 600).catch(() => []),
-          fetchTradingViewCandles(clean, 'D', 260).catch(() => [])
-        ]);
-        const [candlesIntraday, candlesDaily] = await Promise.all([
-          enrichCandlesWithHalanRealtime(clean, '15', rawIntra).catch(() => rawIntra),
-          enrichCandlesWithHalanRealtime(clean, 'D', rawDaily).catch(() => rawDaily)
-        ]);
-
-        let depthData = (isin && HalanBrokerage.depthCache[isin]?.data) || null;
-        let trades = (isin && HalanBrokerage.tradesCache[isin]?.trades) || [];
-
-        let dna = StockDnaStore.getProfile(clean);
-        if (!dna && (candlesIntraday.length > 10 || candlesDaily.length > 10)) {
-          dna = StockDnaStore.buildFromCandles(clean, candlesIntraday, candlesDaily, null);
-        }
-
-        const cats = HalanBrokerage.categoriesCache;
-        const isCatA = (isin && cats.catA && cats.catA.has(isin)) || EGX30_SYMBOLS.has('EGX:' + clean) || EGX30_SYMBOLS.has(clean);
-        const isCatB = (isin && cats.catB && cats.catB.has(isin)) || EGX70_SYMBOLS.has('EGX:' + clean) || EGX70_SYMBOLS.has(clean);
-        const settlement = isCatA ? 'T0' : (isCatB ? 'T1' : 'T2');
-        const egx30Q = TVLiveStream.getQuote('EGX:EGX30');
-        const wq = isin ? HalanBrokerage.watchlistQuotesCache[isin]?.data : null;
-        const lastD = candlesDaily.length ? candlesDaily[candlesDaily.length - 1] : null;
-        const prevD = candlesDaily.length >= 2 ? candlesDaily[candlesDaily.length - 2] : null;
-        const fallbackChg = (lastD && prevD && prevD.close > 0) ? Number((((lastD.close - prevD.close) / prevD.close) * 100).toFixed(2)) : 0;
-
-        const quant = runQuantAnalysis({
-          symbol: clean,
-          stockMeta: {
-            price: (isin && HalanBrokerage.lastKnownPrice[isin]) || (lastD ? lastD.close : 0),
-            volume: (wq && wq.volume) || (lastD ? lastD.volume : 0),
-            change: (wq && wq.changePct != null) ? wq.changePct : fallbackChg,
-            settlement
-          },
-          candlesIntraday,
-          candlesDaily,
-          depthData,
-          depthSnapshots: ramEntry ? ramEntry.depthSnapshots.getAll() : [],
-          trades,
-          orderFlowStats: ramEntry ? ramEntry.orderFlow : null,
-          stockDna: dna,
-          egx30ChangePct: egx30Q ? (egx30Q.changePct || 0) : 0
-        });
-
-        const pinned = TrackRecordStore.getActiveSignalForSymbol(clean);
-        if (pinned) {
-          quant.tradeSetup = TrackRecordStore.toTradeSetupPayload(pinned);
-          quant.activeSignal = pinned;
+        if (evalRes.pinnedActiveSignal) {
+          quant.tradeSetup = TrackRecordStore.toTradeSetupPayload(evalRes.pinnedActiveSignal);
+          quant.activeSignal = evalRes.pinnedActiveSignal;
         }
 
         const reply = await answerCopilotQuestion(
           String(message || 'اعطني ملخص سكالبينج وقصير الأجل للسهم الآن'),
           quant,
           dna,
-          egx30Q,
+          mktCtx.egx30Q,
           mode !== 'flash'
         );
         sendJsonResponse(req, res, 200, {
           success: true,
-          symbol: clean,
+          symbol: evalRes.symbol,
+          gate1: evalRes.gate1,
           geminiKeyConfigured: Boolean(resolveGeminiApiKey()),
           ...reply
         });
