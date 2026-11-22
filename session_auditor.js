@@ -629,16 +629,15 @@ async function startAuditor() {
     }
   }, 5 * 60 * 1000);
 
-  // حساب موعد الإغلاق التلقائي (الساعة 02:35 عصراً بتوقيت القاهرة = 12:35 UTC)
-  const now = new Date();
-  const cairoHour = (now.getUTCHours() + 2) % 24;
-  const cairoMin = now.getUTCMinutes();
-  console.log(`⏱️ التوقيت الحالي بتوقيت القاهرة: ${String(cairoHour).padStart(2, '0')}:${String(cairoMin).padStart(2, '0')}`);
+  // حساب موعد الإغلاق التلقائي بتوقيت القاهرة الديناميكي (مراعٍ للتوقيت الصيفي والشتوي — 14:35 م)
+  const { getCairoNow } = require('./engine/infra');
+  const cairoNow = getCairoNow();
+  console.log(`⏱️ التوقيت الحالي بتوقيت القاهرة: ${cairoNow.timeStr}`);
 
-  // حساب الملي ثواني المتبقية حتى 14:35 بتوقيت القاهرة
-  const targetClose = new Date(now);
-  targetClose.setUTCHours(12, 35, 0, 0); // 12:35 UTC = 14:35 Cairo
-  let msUntilClose = targetClose.getTime() - now.getTime();
+  // حساب الملي ثواني المتبقية حتى 14:35 بتوقيت القاهرة (875 دقيقة)
+  const targetMinutes = 14 * 60 + 35;
+  const remainingMins = targetMinutes - cairoNow.minutesOfDay;
+  const msUntilClose = remainingMins > 0 ? (remainingMins * 60 * 1000) : 0;
 
   if (msUntilClose > 0) {
     const hours = Math.floor(msUntilClose / (1000 * 60 * 60));

@@ -12,7 +12,7 @@
 ### أ. ربط وتفعيل بوابة Coarena Model API:
 - تم ربط المنصة رسمياً ببوابة النماذج الذكية المجانية من `Coarena`:
   - **Base URL:** `https://coarena.ai/api/v1`
-  - **API Key:** `coa_2d9c1a2bb3585b36bcea8fdab24b66e0`
+  - **API Key:** يُضبط بأمان عبر متغير البيئة `COARENA_API_KEY` (تمت إزالة المفتاح الثابت من الكود والمستودع)
   - **Feedback Endpoint:** `https://coarena.ai/api/v1/feedback`
 - **توزيع النماذج حسب التخصص:**
   - `gpt-6-luna`: محرك الاستدلال والتحليل المؤسسي المعمق ومساعد التداول الذكي (`Copilot`).

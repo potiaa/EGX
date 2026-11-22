@@ -13,7 +13,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { GitHubSync, getCairoNow, fastCairoParts } = require('./infra');
+const { GitHubSync, getCairoNow, fastCairoParts, getDataDir, getEgxMarketPhase } = require('./infra');
 const { TelegramBot, NotificationLedger } = require('./telegram');
 
 let LightstreamerPkg = null;
@@ -23,10 +23,17 @@ try {
   LightstreamerPkg = null;
 }
 
-const DATA_DIR = path.join(__dirname, '..', 'data');
-const YOUNIT_CONFIG_FILE = path.join(DATA_DIR, 'younit_config.json');
-const YOUNIT_TOKEN_CACHE_FILE = path.join(DATA_DIR, 'younit_token_cache.json');
-const YOUNIT_MARKET_STOCKS_FILE = path.join(DATA_DIR, 'younit_market_stocks.json');
+const STATIC_DATA_DIR = path.join(__dirname, '..', 'data');
+function getRuntimeDataDir() {
+  return getDataDir();
+}
+function getYounitConfigFile() {
+  return path.join(getRuntimeDataDir(), 'younit_config.json');
+}
+function getYounitTokenCacheFile() {
+  return path.join(getRuntimeDataDir(), 'younit_token_cache.json');
+}
+const YOUNIT_MARKET_STOCKS_FILE = path.join(STATIC_DATA_DIR, 'younit_market_stocks.json');
 
 const YOUNIT_BASE_URL = 'https://tradingapis.efghermesone.com';
 const YOUNIT_LS_URL = 'https://iengine138.hermesonline.com/';
@@ -44,7 +51,8 @@ const DEFAULT_HEADERS = {
 
 function ensureDataDir() {
   try {
-    if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+    const dir = getRuntimeDataDir();
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   } catch (e) {}
 }
 
@@ -121,10 +129,8 @@ const YounitEngine = {
     if (!this.lsConnected || !this.isTokenValid()) return false;
     const now = Date.now();
     try {
-      const cairo = getCairoNow();
-      // أثناء جلسة التداول الرسمية في مصر (من 10:00 إلى 14:35 بتوقيت القاهرة الأحد-الخميس)
-      const isTradingSession = (cairo.day >= 0 && cairo.day <= 4 && cairo.minutesOfDay >= 600 && cairo.minutesOfDay <= 875);
-      if (isTradingSession && (now - this.lastDataReceivedAt > 60000)) {
+      // أثناء جلسة السوق الرسمية النشطة (09:00 إلى 14:30 القاهرة الأحد-الخميس)
+      if (getEgxMarketPhase(now).isMarketActive && (now - this.lastDataReceivedAt > 60000)) {
         return false;
       }
     } catch (_) {}
@@ -133,11 +139,13 @@ const YounitEngine = {
 
   loadConfigFromDisk() {
     ensureDataDir();
+    const tokenCacheFile = getYounitTokenCacheFile();
+    const configFile = getYounitConfigFile();
 
     // 1. قراءة التوكن المحفوظ مسبقاً لمنع استدعاءات المصادقة المكررة
-    if (fs.existsSync(YOUNIT_TOKEN_CACHE_FILE)) {
+    if (fs.existsSync(tokenCacheFile)) {
       try {
-        const c = JSON.parse(fs.readFileSync(YOUNIT_TOKEN_CACHE_FILE, 'utf8'));
+        const c = JSON.parse(fs.readFileSync(tokenCacheFile, 'utf8'));
         if (c && c.token) {
           const exp = parseJwtExpMs(c.token);
           if (exp > Date.now() + 60000) {
@@ -150,9 +158,9 @@ const YounitEngine = {
     }
 
     // 2. قراءة الإعدادات والمفاتيح
-    if (fs.existsSync(YOUNIT_CONFIG_FILE)) {
+    if (fs.existsSync(configFile)) {
       try {
-        const raw = JSON.parse(fs.readFileSync(YOUNIT_CONFIG_FILE, 'utf8'));
+        const raw = JSON.parse(fs.readFileSync(configFile, 'utf8'));
         if (raw.tradingId) this.credentials.tradingId = String(raw.tradingId).trim();
         if (raw.apiKey) this.credentials.apiKey = String(raw.apiKey).trim();
         if (raw.manualAccessToken && !this.accessToken) {
@@ -208,11 +216,11 @@ const YounitEngine = {
     ensureDataDir();
     try {
       const exp = parseJwtExpMs(tok) || (Date.now() + 8 * 3600 * 1000);
-      fs.writeFileSync(YOUNIT_TOKEN_CACHE_FILE, JSON.stringify({ token: tok, expiresAtMs: exp, savedAt: Date.now() }, null, 2), 'utf8');
+      fs.writeFileSync(getYounitTokenCacheFile(), JSON.stringify({ token: tok, expiresAtMs: exp, savedAt: Date.now() }, null, 2), { encoding: 'utf8', mode: 0o600 });
     } catch (e) {}
   },
 
-  async saveCredentials({ tradingId, apiKey, accessToken }, syncToGitHub = true) {
+  async saveCredentials({ tradingId, apiKey, accessToken }, _syncToGitHub = false) {
     ensureDataDir();
     if (tradingId !== undefined) this.credentials.tradingId = String(tradingId || '').trim();
     if (apiKey !== undefined) this.credentials.apiKey = String(apiKey || '').trim();
@@ -232,12 +240,9 @@ const YounitEngine = {
       updatedAt: new Date().toISOString()
     };
     try {
-      fs.writeFileSync(YOUNIT_CONFIG_FILE, JSON.stringify(payload, null, 2), 'utf8');
+      // حفظ محلي آمن فقط — يُمنع رفع مفاتيح التداول على GitHub نهائياً
+      fs.writeFileSync(getYounitConfigFile(), JSON.stringify(payload, null, 2), { encoding: 'utf8', mode: 0o600 });
     } catch (e) {}
-
-    if (syncToGitHub && GitHubSync.isConfigured()) {
-      GitHubSync.writeJson('data/younit_config.json', payload, 'chore: update Younit API credentials').catch(() => {});
-    }
 
     this.lastAuthError = null;
     this.lsLastError = null;
@@ -996,36 +1001,47 @@ const YounitEngine = {
     return { level, message, remainingMs };
   },
 
+  _incidentNotified: new Set(),
+
   async triggerProactiveAlert(kind, msg) {
-    // 1. فلتر توقيت جلسة التداول: منع إرسال أي تنبيهات ليلية أو في العطلات الرسمية (الجمعة والسبت) نهائياً
-    const cairo = getCairoNow();
-    const isTradingDay = cairo.day >= 0 && cairo.day <= 4;
-    const isTradingHours = isTradingDay && cairo.minutesOfDay >= 570 && cairo.minutesOfDay <= 900; // 09:30 ص إلى 03:00 م
-    if (!isTradingHours) {
-      return; // منع الإزعاج التام خارج أوقات الجلسة الفعلية
+    // 1. فلتر التوقيت الرسمي للسوق المصري (09:00 ص إلى 02:30 م بتوقيت القاهرة، الأحد-الخميس)
+    const phase = getEgxMarketPhase();
+    if (!phase.isMarketActive) {
+      return; // منع الإزعاج التام خارج أوقات السوق الرسمية
     }
 
     // 2. إذا كانت مفاتيح التجديد التلقائي (Trading ID & API Key) متوفرة، نمنع إرسال تحذيرات انتهاء الصلاحية الروتينية (WARNING)
-    // لأن المحرك يجدد التوكن ذاتياً في الخلفية بدون أي انقطاع. نرسل فقط إذا حدث فشل حقيقي (ERROR أو EXPIRED)
     if (kind === 'WARNING' && this.credentials.tradingId && this.credentials.apiKey) {
       return;
     }
 
-    const todayStr = cairo.dateStr;
-    const timeSlot = Math.floor(Date.now() / (30 * 60 * 1000)); // منع التكرار لمدة 30 دقيقة لنفس النوع
-    const idempKey = `younit_${kind}_${todayStr}_${timeSlot}`;
-    if (NotificationLedger.hasSent(idempKey)) return;
+    const todayStr = phase.cairo.dateStr;
+    const incidentKey = `${todayStr}:${kind}`;
+    // منع تكرار تنبيه نفس الحادثة أثناء نفس العطل في اليوم (يُمسح فقط إذا تعافى الاتصال فعلياً)
+    if (this._incidentNotified.has(incidentKey)) return;
+
+    const idempKey = `younit_${kind}_${todayStr}`;
+    if (NotificationLedger.hasSent(idempKey)) {
+      this._incidentNotified.add(incidentKey);
+      return;
+    }
+    this._incidentNotified.add(incidentKey);
     NotificationLedger.markSent(idempKey);
 
     if (TelegramBot.isConfigured()) {
-      const text = [
-        `⚠️ <b>EGX PRO | تنبيه صلاحية Younit API</b>`,
-        `📌 الحالة: <b>${kind}</b>`,
-        `📝 التفاصيل: ${msg}`,
-        `🔄 تم تفعيل التحويل التلقائي إلى محرك <b>Halan V39</b> لضمان عدم توقف التداول.`,
-        `🔑 يمكنك تجديد المفاتيح فوراً من داخل المنصة دون إعادة تشغيل.`
-      ].join('\n');
-      TelegramBot.sendMessage(text).catch(() => {});
+      if (typeof TelegramBot.sendYounitHealthAlert === 'function') {
+        TelegramBot.sendYounitHealthAlert(kind, msg).catch(() => {});
+      } else {
+        const safeMsg = String(msg || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const text = [
+          `⚠️ <b>تنبيه تقني — تعطل بث يونيت اللحظي (Younit)</b>`,
+          `📌 الحالة: <b>${kind}</b>`,
+          `📝 التفاصيل: ${safeMsg}`,
+          `🔄 تم التحويل التلقائي إلى محرك Halan الاحتياطي لضمان عدم توقف المنصة.`,
+          `🕒 توقيت القاهرة: ${phase.cairo.timeStr}`
+        ].join('\n');
+        TelegramBot.sendMessage(text).catch(() => {});
+      }
     }
   },
 
@@ -1034,22 +1050,18 @@ const YounitEngine = {
     this.watchdogTimer = setInterval(() => {
       try {
         if (!this.lsConnected || !this.isTokenValid()) return;
-        const cairo = getCairoNow();
-        const isTradingSession = (cairo.day >= 0 && cairo.day <= 4 && cairo.minutesOfDay >= 600 && cairo.minutesOfDay <= 875);
-        if (isTradingSession) {
+        const phase = getEgxMarketPhase();
+        if (phase.isMarketActive) {
           const silenceMs = Date.now() - this.lastDataReceivedAt;
           if (silenceMs > 60000) {
-            // رصد مقبس مجمد صامتاً (Zombie Socket) وإعادة الاتصال النظيف فوراً
             this.reconnectLightstreamer(true);
+          } else if (this._incidentNotified.size > 0) {
+            this._incidentNotified.clear();
           }
         }
       } catch (e) {}
     }, 15000);
     if (this.watchdogTimer && this.watchdogTimer.unref) this.watchdogTimer.unref();
-  },
-
-  init() {
-    return this.start();
   },
 
   start() {

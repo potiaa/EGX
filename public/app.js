@@ -175,9 +175,38 @@ function normalizeDigits(str) {
     .trim();
 }
 
+let sessionAuthToken = '';
+try { sessionAuthToken = sessionStorage.getItem('egx_session_token') || ''; } catch (e) {}
+
+function getAuthToken() {
+  try {
+    return sessionAuthToken || sessionStorage.getItem('egx_session_token') || localStorage.getItem('egx_auth_token') || '';
+  } catch (e) {
+    return sessionAuthToken || '';
+  }
+}
+
+function setAuthToken(token, remember = false) {
+  sessionAuthToken = token || '';
+  try {
+    if (token) {
+      sessionStorage.setItem('egx_session_token', token);
+      if (remember) localStorage.setItem('egx_auth_token', token);
+    } else {
+      sessionStorage.removeItem('egx_session_token');
+      localStorage.removeItem('egx_auth_token');
+    }
+  } catch (e) {}
+}
+
+function getAuthHeaders(extra = {}) {
+  const token = getAuthToken();
+  return token ? { ...extra, 'Authorization': `Bearer ${token}` } : { ...extra };
+}
+
 async function initSecurityGate() {
   const gateEl = document.getElementById('mandatoryPinGate');
-  const token = localStorage.getItem('egx_auth_token');
+  const token = getAuthToken();
 
   if (token) {
     try {
@@ -186,6 +215,7 @@ async function initSecurityGate() {
       });
       const data = await res.json();
       if (data && data.valid) {
+        sessionAuthToken = token;
         if (gateEl) gateEl.style.display = 'none';
         startApplication();
         return;
@@ -233,8 +263,8 @@ async function submitGatePin() {
     const data = await res.json();
 
     if (data && data.success) {
-      if (remember && data.token) {
-        localStorage.setItem('egx_auth_token', data.token);
+      if (data.token) {
+        setAuthToken(data.token, remember);
       }
       const gateEl = document.getElementById('mandatoryPinGate');
       if (gateEl) gateEl.style.display = 'none';
@@ -256,7 +286,7 @@ async function submitGatePin() {
 }
 
 function lockPlatformNow() {
-  localStorage.removeItem('egx_auth_token');
+  setAuthToken('', false);
   const gateEl = document.getElementById('mandatoryPinGate');
   if (gateEl) {
     gateEl.style.display = 'flex';
@@ -396,10 +426,10 @@ function saveWatchlistsState() {
     // إرسال فوري إلى السيرفر مع تحديث رقم الإصدار اللحظي
     fetch('/api/watchlist', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(active.symbols)
     })
-    .then(r => r.json())
+    .then(r => r.ok ? r.json() : null)
     .then(res => {
       if (res && res.version) {
         clientWatchlistVersion = Number(res.version);
@@ -1913,13 +1943,15 @@ async function submitChangePin() {
   try {
     const res = await fetch('/api/change-pin', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ oldPin, newPin })
     });
     const data = await res.json();
     if (data.success) {
       if (data.token) {
-        localStorage.setItem('egx_auth_token', data.token);
+        let hadPersistent = false;
+        try { hadPersistent = Boolean(localStorage.getItem('egx_auth_token')); } catch (e) {}
+        setAuthToken(data.token, hadPersistent);
       }
       alert('✓ تم تغيير الرقم السري بنجاح وتحديث الحماية على جهازك! احتفظ برقمك الجديد.');
       closePinModal();
@@ -3700,7 +3732,7 @@ async function sendCopilotMessage() {
     const savedGemKey = localStorage.getItem('egx_gemini_api_key') || '';
     const res = await fetch('/api/ai/chat', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ symbol: sym, message: msg, mode: 'pro', geminiApiKey: savedGemKey })
     }).then(r => r.json());
     if (res && res.success) {
@@ -3838,7 +3870,6 @@ async function submitHalanTokenUpdate() {
   const inp = document.getElementById('halanTokenInput');
   const msg = document.getElementById('halanTokenMsg');
   const tok = (inp?.value || '').trim();
-  const auth = localStorage.getItem('egx_auth_token') || '';
   if (!tok) {
     if (msg) msg.innerHTML = '<span style="color:var(--red);">يرجى لصق التوكن أولاً</span>';
     return;
@@ -3846,7 +3877,7 @@ async function submitHalanTokenUpdate() {
   try {
     const res = await fetch('/api/ai/update-halan-token', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${auth}` },
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ accessToken: tok })
     }).then(r => r.json());
     if (res.success) {
@@ -4046,7 +4077,6 @@ async function submitYounitCredentials() {
   const apiKey = (document.getElementById('younitApiKeyInput')?.value || '').trim();
   const accessToken = (document.getElementById('younitAccessTokenInput')?.value || '').trim();
   const msgEl = document.getElementById('younitSaveMsg');
-  const auth = localStorage.getItem('egx_auth_token') || '';
 
   if (!tradingId && !apiKey && !accessToken) {
     if (msgEl) msgEl.innerHTML = '<span style="color:var(--red);">يرجى إدخال Trading ID و API Key أو Access Token</span>';
@@ -4056,7 +4086,7 @@ async function submitYounitCredentials() {
   try {
     const res = await fetchWithTimeout('/api/younit/update-credentials', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${auth}` },
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ tradingId, apiKey, accessToken })
     }, 10000).then(r => r.json());
     if (res && res.success) {

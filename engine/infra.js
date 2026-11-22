@@ -7,7 +7,43 @@
 // 4. SelfPingManager (Keeps Render Free Tier awake during EGX session hours)
 // ============================================================================
 
+const fs = require('fs');
+const path = require('path');
 const zlib = require('zlib');
+
+function getDataDir() {
+  return process.env.EGX_DATA_DIR
+    ? path.resolve(process.env.EGX_DATA_DIR)
+    : path.join(__dirname, '..', 'data');
+}
+
+function isDryRunMode() {
+  const v = String(process.env.EGX_DRY_RUN || '').toLowerCase();
+  return v === '1' || v === 'true';
+}
+
+function cleanEgxSymbol(sym) {
+  if (!sym) return 'COMI';
+  const s = String(sym).trim();
+  const up = s.toUpperCase();
+  if (up === 'GOLD' || up === 'TVC:GOLD' || up === 'USDEGP' || up === 'FX_IDC:USDEGP') {
+    return up;
+  }
+  return up.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim() || 'COMI';
+}
+
+// ============================================================================
+// Canonical EGX Official Session Schedule (Cairo Time Africa/Cairo, Sun-Thu)
+// Pre-Open Auction: 09:00-10:00 | Continuous Trading: 10:00-14:15 | Closing IEP: 14:15-14:30
+// ============================================================================
+const EGX_SCHEDULE = {
+  PRE_OPEN_START: 9 * 60,        // 09:00 (540)
+  CONTINUOUS_START: 10 * 60,     // 10:00 (600)
+  CONTINUOUS_END: 14 * 60 + 15,  // 14:15 (855)
+  AUCTION_END: 14 * 60 + 30,     // 14:30 (870)
+  T0_ENTRY_START: 10 * 60 + 5,   // 10:05 (605)
+  T0_ENTRY_END: 13 * 60 + 45     // 13:45 (825)
+};
 
 // Ultra-fast pre-instantiated Cairo Formatter + epoch cache (avoids 3,600x ICU overhead in loops)
 const CAIRO_DTF = new Intl.DateTimeFormat("sv-SE", {
@@ -39,7 +75,8 @@ function getCairoOffsetSec(refSec) {
   return off;
 }
 function fastCairoParts(unixSec) {
-  const sec = Number(unixSec) > 1e11 ? Math.floor(Number(unixSec) / 1000) : Number(unixSec);
+  const raw = Number(unixSec);
+  const sec = raw > 1e11 ? Math.floor(raw / 1000) : raw;
   const off = getCairoOffsetSec(sec);
   const localMs = (sec + off) * 1000;
   const d = new Date(localMs);
@@ -56,29 +93,66 @@ function fastCairoParts(unixSec) {
     fullStr: `${yyyy}-${mm}-${dd} ${hh}:${mi}:${ss}`,
     hh: d.getUTCHours(),
     mi: d.getUTCMinutes(),
-    ss: d.getUTCSeconds()
+    ss: d.getUTCSeconds(),
+    day: d.getUTCDay()
   };
 }
 
-
-function getCairoNow() {
-  const now = new Date();
-  const cairoStr = now.toLocaleString('en-US', { timeZone: 'Africa/Cairo' });
-  const cairoDate = new Date(cairoStr);
-  const dateStr = now.toLocaleDateString('sv-SE', { timeZone: 'Africa/Cairo' });
+function getCairoNow(nowMs = Date.now()) {
+  const safeMs = Number(nowMs) || Date.now();
+  const fp = fastCairoParts(safeMs);
   return {
-    now,
-    cairoDate,
-    dateStr,
-    day: cairoDate.getDay(), // 0=Sun .. 4=Thu, 5=Fri, 6=Sat
-    minutesOfDay: cairoDate.getHours() * 60 + cairoDate.getMinutes()
+    now: new Date(safeMs),
+    dateStr: fp.dateStr,
+    timeStr: fp.timeStr,
+    day: fp.day, // 0=Sun .. 4=Thu, 5=Fri, 6=Sat
+    hh: fp.hh,
+    mi: fp.mi,
+    minutesOfDay: fp.hh * 60 + fp.mi
   };
 }
 
-function isEgxAwakeWindow() {
-  const { minutesOfDay } = getCairoNow();
-  // إبقاء السيرفر نشطاً طوال ساعات اليوم والمساء (08:00 ص إلى 23:59 م بتوقيت القاهرة) لمنع نوم خادم Render وظهور خطأ 502
-  return minutesOfDay >= 480 && minutesOfDay <= 1435;
+function getEgxMarketPhase(nowMs = Date.now()) {
+  const cairo = getCairoNow(nowMs);
+  const isTradingDay = cairo.day >= 0 && cairo.day <= 4;
+  const m = cairo.minutesOfDay;
+  const isPreOpen = isTradingDay && m >= EGX_SCHEDULE.PRE_OPEN_START && m < EGX_SCHEDULE.CONTINUOUS_START;
+  const isContinuous = isTradingDay && m >= EGX_SCHEDULE.CONTINUOUS_START && m < EGX_SCHEDULE.CONTINUOUS_END;
+  const isClosingAuction = isTradingDay && m >= EGX_SCHEDULE.CONTINUOUS_END && m <= EGX_SCHEDULE.AUCTION_END;
+  const isMarketActive = isPreOpen || isContinuous || isClosingAuction;
+  const isSignalWindow = isContinuous;
+  const isT0EntryAllowed = isTradingDay && m >= EGX_SCHEDULE.T0_ENTRY_START && m <= EGX_SCHEDULE.T0_ENTRY_END;
+
+  let phase = 'CLOSED';
+  if (isPreOpen) phase = 'PRE_OPEN';
+  else if (isContinuous) phase = 'CONTINUOUS';
+  else if (isClosingAuction) phase = 'CLOSING_AUCTION';
+
+  return {
+    phase,
+    isTradingDay,
+    isPreOpen,
+    isContinuous,
+    isClosingAuction,
+    isMarketActive,
+    isSignalWindow,
+    isT0EntryAllowed,
+    cairo
+  };
+}
+
+function isEgxContinuousTradingNow(nowMs = Date.now()) {
+  return getEgxMarketPhase(nowMs).isContinuous;
+}
+
+function isEgxMarketActiveNow(nowMs = Date.now()) {
+  return getEgxMarketPhase(nowMs).isMarketActive;
+}
+
+function isEgxAwakeWindow(nowMs = Date.now()) {
+  const { minutesOfDay } = getCairoNow(nowMs);
+  // إبقاء السيرفر نشطاً خلال ساعات النهار والمساء (08:30 ص إلى 23:55 بتوقيت القاهرة) مع توفير الدقائق ليلاً
+  return minutesOfDay >= 510 && minutesOfDay <= 1435;
 }
 
 // ----------------------------------------------------------------------------
@@ -127,7 +201,7 @@ const SessionRamStore = {
 
   getOrCreate(symbol) {
     this.ensureSessionDate();
-    const sym = String(symbol || '').toUpperCase();
+    const sym = cleanEgxSymbol(symbol);
     if (!this.stocks.has(sym)) {
       if (this.stocks.size >= this.maxTrackedStocks) {
         this.pruneOldest();
@@ -191,9 +265,25 @@ const SessionRamStore = {
       stocks: {}
     };
     for (const [sym, entry] of this.stocks.entries()) {
+      const snaps = entry.depthSnapshots.getAll();
+      const recentSnaps = snaps.slice(-15).map(sn => ({
+        t: sn.t,
+        bestBid: sn.bestBid,
+        bestAsk: sn.bestAsk,
+        totalBidQty: sn.totalBidQty,
+        totalAskQty: sn.totalAskQty,
+        topBid: (sn.topBids && sn.topBids[0]) ? sn.topBids[0] : null,
+        topAsk: (sn.topAsks && sn.topAsks[0]) ? sn.topAsks[0] : null
+      }));
       summary.stocks[sym] = {
         lastUpdated: entry.lastUpdated,
         snapshotCount: entry.depthSnapshots.length,
+        depthSummary: recentSnaps.length ? {
+          count: entry.depthSnapshots.length,
+          lastBid: recentSnaps[recentSnaps.length - 1].bestBid,
+          lastAsk: recentSnaps[recentSnaps.length - 1].bestAsk,
+          recentSnapshots: recentSnaps
+        } : null,
         orderFlow: entry.orderFlow
       };
     }
@@ -206,6 +296,19 @@ const SessionRamStore = {
       const entry = this.getOrCreate(sym);
       if (data.orderFlow) entry.orderFlow = data.orderFlow;
       if (data.lastUpdated) entry.lastUpdated = data.lastUpdated;
+      if (data.depthSummary && Array.isArray(data.depthSummary.recentSnapshots) && entry.depthSnapshots.length === 0) {
+        for (const sn of data.depthSummary.recentSnapshots) {
+          entry.depthSnapshots.push({
+            t: sn.t || Date.now(),
+            bestBid: sn.bestBid || 0,
+            bestAsk: sn.bestAsk || 0,
+            totalBidQty: sn.totalBidQty || 0,
+            totalAskQty: sn.totalAskQty || 0,
+            topBids: sn.topBid ? [sn.topBid] : [],
+            topAsks: sn.topAsk ? [sn.topAsk] : []
+          });
+        }
+      }
     }
     return true;
   }
@@ -326,7 +429,9 @@ const OrderFlowAnalyzer = {
 // 4. GitHub REST API Sync (Zero external DB cost, persists across restarts)
 // ----------------------------------------------------------------------------
 const GitHubSync = {
+  dryRunLog: [],
   isConfigured() {
+    if (isDryRunMode()) return false;
     return Boolean(process.env.GITHUB_TOKEN && process.env.GITHUB_REPO);
   },
 
@@ -339,7 +444,7 @@ const GitHubSync = {
   },
 
   async readJson(filePath) {
-    if (!this.isConfigured()) return { exists: false, data: null, sha: null };
+    if (isDryRunMode() || !this.isConfigured()) return { exists: false, data: null, sha: null, dryRun: isDryRunMode() };
     const { token, repo, branch } = this.getConfig();
     const cleanPath = filePath.replace(/^\/+/, '');
     const url = `https://api.github.com/repos/${repo}/contents/${cleanPath}?ref=${encodeURIComponent(branch)}`;
@@ -366,9 +471,13 @@ const GitHubSync = {
   },
 
   async writeJson(filePath, dataObj, commitMessage = 'chore: update EGX session data') {
+    const cleanPath = filePath.replace(/^\/+/, '');
+    if (isDryRunMode()) {
+      this.dryRunLog.push({ path: cleanPath, commitMessage, at: Date.now() });
+      return { skipped: true, dryRun: true, path: cleanPath };
+    }
     if (!this.isConfigured()) return { skipped: true, reason: 'GITHUB_TOKEN or GITHUB_REPO not set' };
     const { token, repo, branch } = this.getConfig();
-    const cleanPath = filePath.replace(/^\/+/, '');
     const url = `https://api.github.com/repos/${repo}/contents/${cleanPath}`;
 
     let existingSha = null;
@@ -438,11 +547,12 @@ function sendJsonResponse(req, res, statusCode, data) {
 const SelfPingManager = {
   timer: null,
   start() {
-    if (this.timer) return;
+    if (this.timer || isDryRunMode()) return;
     const targetUrl = (process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_APP_URL || 'https://egx-vuyy.onrender.com').trim().replace(/\/+$/, '');
 
     // إرسال نبضة أولى بعد 10 ثوانٍ لتسجيل الاستيقاظ
     setTimeout(async () => {
+      if (!isEgxAwakeWindow()) return;
       try {
         await Promise.allSettled([
           fetch(`${targetUrl}/api/health?_t=${Date.now()}`, {
@@ -457,8 +567,9 @@ const SelfPingManager = {
       } catch (e) {}
     }, 10000);
 
-    // تكرار النبضة الخارجية كل 4.5 دقيقة على مدار الـ 24 ساعة لضمان يقظة السيرفر الدائمة ومنع نوم 15 دقيقة
+    // تكرار النبضة الخارجية كل 4.5 دقيقة خلال ساعات النشاط اليومي لضمان يقظة السيرفر أثناء الجلسة والمساء
     this.timer = setInterval(async () => {
+      if (!isEgxAwakeWindow()) return;
       try {
         await Promise.allSettled([
           fetch(`${targetUrl}/api/health?_t=${Date.now()}`, {
@@ -477,8 +588,15 @@ const SelfPingManager = {
 };
 
 module.exports = {
+  getDataDir,
+  isDryRunMode,
+  cleanEgxSymbol,
+  EGX_SCHEDULE,
   getCairoNow,
   fastCairoParts,
+  getEgxMarketPhase,
+  isEgxContinuousTradingNow,
+  isEgxMarketActiveNow,
   isEgxAwakeWindow,
   MemoryRingBuffer,
   SessionRamStore,

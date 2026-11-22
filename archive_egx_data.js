@@ -9,8 +9,23 @@
 const fs = require('fs');
 const path = require('path');
 
-const TRADING_ID = 'a1c76a8e-640f-4326-b744-ada5fcc68139';
-const API_KEY = 'MwhDNUCVW0yeLSZeKinPf3On9BymK94s';
+// Load .env locally without hardcoding secrets
+try {
+  const envFile = path.join(__dirname, '.env');
+  if (fs.existsSync(envFile)) {
+    fs.readFileSync(envFile, 'utf8').split(/\r?\n/).forEach(line => {
+      const m = line.trim().match(/^([A-Z0-9_]+)\s*=\s*(.*)$/);
+      if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '').trim();
+    });
+  }
+} catch (e) {}
+
+const TRADING_ID = (process.env.YOUNIT_TRADING_ID || process.env.TRADING_ID || '').trim();
+const API_KEY = (process.env.YOUNIT_API_KEY || process.env.API_KEY || '').trim();
+if (!TRADING_ID || !API_KEY) {
+  console.error('❌ يرجى ضبط متغيري البيئة YOUNIT_TRADING_ID و YOUNIT_API_KEY قبل التشغيل.');
+  process.exit(1);
+}
 
 const BASE_URL = 'https://tradingapis.efghermesone.com';
 const DATA_DIR = path.join(__dirname, 'data');

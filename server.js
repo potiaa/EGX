@@ -9,21 +9,16 @@ const { generateAutoSignalSummary, answerCopilotQuestion, TrackRecordStore, reso
 const { TelegramBot, NotificationLedger } = require('./engine/telegram');
 const { YounitEngine } = require('./engine/younit');
 const { runGate1Evaluation } = require('./engine/gate1');
-
-// ربط إشعارات دورة حياة التوصية (TP1 / TP2 / SL / Closed) تلقائياً مع تيليجرام بنظام منع التكرار Idempotency
-TrackRecordStore.onLifecycleChange = (sig, eventType, price) => {
-  if (!sig || !sig.symbol || sig.symbol.includes('_TEST_') || sig.symbol.startsWith('TEST_') || sig.symbol.includes('TEST')) return;
-  const { isTradingSession } = require('./engine/younit');
-  if (TelegramBot.isConfigured() && (isTradingSession() || process.env.NODE_ENV === 'test')) {
-    TelegramBot.sendLifecycleAlert(sig, eventType, price).catch(() => {});
-  }
-  if (GitHubSync.isConfigured()) {
-    GitHubSync.writeJson('data/track_record.json', TrackRecordStore.exportAll(), `chore: signal ${sig.symbol} -> ${eventType}`).catch(() => {});
-  }
-};
 const { StockDnaStore } = require('./engine/stockDna');
 const {
+  getDataDir,
+  isDryRunMode,
+  cleanEgxSymbol,
   getCairoNow,
+  fastCairoParts,
+  getEgxMarketPhase,
+  isEgxContinuousTradingNow,
+  isEgxMarketActiveNow,
   isEgxAwakeWindow,
   SessionRamStore,
   OrderFlowAnalyzer,
@@ -31,6 +26,17 @@ const {
   sendJsonResponse,
   SelfPingManager
 } = require('./engine/infra');
+
+// ربط إشعارات دورة حياة التوصية (TP1 / TP2 / SL / Closed) تلقائياً مع تيليجرام بنظام منع التكرار Idempotency
+TrackRecordStore.onLifecycleChange = (sig, eventType, price) => {
+  if (!sig || !sig.symbol || sig.symbol.includes('_TEST_') || sig.symbol.startsWith('TEST_') || sig.symbol.includes('TEST')) return;
+  if (GitHubSync.isConfigured()) {
+    GitHubSync.writeJson('data/track_record.json', TrackRecordStore.exportAll(), `chore: signal ${sig.symbol} -> ${eventType}`).catch(() => {});
+  }
+  if (TelegramBot.isConfigured() && isEgxContinuousTradingNow()) {
+    TelegramBot.sendLifecycleAlert(sig, eventType, price).catch(() => {});
+  }
+};
 
 const PORT = process.env.PORT || 3000;
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -88,6 +94,93 @@ function recordPinFailure(ip) {
 }
 function clearPinFailures(ip) {
   PIN_ATTEMPTS_MAP.delete(ip);
+}
+
+const API_RATE_LIMIT_MAP = new Map();
+function checkApiRateLimit(ip, bucket = 'default', maxRequests = 30, windowMs = 5 * 60 * 1000) {
+  const now = Date.now();
+  const key = `${bucket}:${ip}`;
+  let rec = API_RATE_LIMIT_MAP.get(key);
+  if (!rec || now > rec.resetAt) {
+    rec = { count: 0, resetAt: now + windowMs };
+  }
+  rec.count += 1;
+  API_RATE_LIMIT_MAP.set(key, rec);
+  if (API_RATE_LIMIT_MAP.size > 1000) {
+    for (const [k, v] of API_RATE_LIMIT_MAP.entries()) {
+      if (now > v.resetAt) API_RATE_LIMIT_MAP.delete(k);
+    }
+  }
+  return {
+    blocked: rec.count > maxRequests,
+    remainingSec: Math.max(1, Math.ceil((rec.resetAt - now) / 1000))
+  };
+}
+
+function normalizeDigits(str) {
+  if (str == null) return '';
+  return String(str)
+    .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+    .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
+    .replace(/[\s\u200B-\u200D\uFEFF]/g, '')
+    .trim();
+}
+
+function getConfigFilePath() {
+  return process.env.EGX_DATA_DIR
+    ? path.join(getDataDir(), 'server_config.json')
+    : path.join(__dirname, 'server_config.json');
+}
+
+function getAppPin() {
+  if (process.env.APP_PIN) return normalizeDigits(process.env.APP_PIN);
+  const cfgPath = getConfigFilePath();
+  if (fs.existsSync(cfgPath)) {
+    try {
+      const conf = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+      if (conf.pin) return normalizeDigits(conf.pin);
+    } catch (e) {}
+  }
+  return '2210';
+}
+
+function getClientIp(req) {
+  return String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'local').split(',')[0].trim();
+}
+
+function requirePinAuth(req, res) {
+  const authHeader = req.headers['authorization'] || '';
+  const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+  const expectedToken = 'auth_' + Buffer.from(getAppPin()).toString('base64');
+  if (!token || token !== expectedToken) {
+    sendJsonResponse(req, res, 401, { success: false, error: 'غير مصرح — يرجى تسجيل الدخول بالرقم السري' });
+    return false;
+  }
+  return true;
+}
+
+function readJsonBody(req, maxBytes = 65536) {
+  return new Promise((resolve, reject) => {
+    let body = '';
+    let aborted = false;
+    req.on('data', chunk => {
+      if (aborted) return;
+      body += chunk;
+      if (Buffer.byteLength(body, 'utf8') > maxBytes) {
+        aborted = true;
+        reject(new Error('Payload too large'));
+      }
+    });
+    req.on('end', () => {
+      if (aborted) return;
+      try {
+        resolve(body ? JSON.parse(body) : {});
+      } catch (e) {
+        reject(new Error('Invalid JSON payload'));
+      }
+    });
+    req.on('error', err => reject(err));
+  });
 }
 
 // ==========================================
@@ -608,15 +701,9 @@ const MarketLiquidityTracker = {
 };
 MarketLiquidityTracker.init();
 
-// التحقق مما إذا كانت جلسة تداول البورصة المصرية جارية الآن (الأحد إلى الخميس من 10:00 ص حتى 02:35 م بتوقيت القاهرة)
-function isEgxTradingSessionNow() {
-  const cairoDate = new Date(new Date().toLocaleString('en-US', { timeZone: 'Africa/Cairo' }));
-  const day = cairoDate.getDay(); // 0 = Sun, 1 = Mon, ..., 4 = Thu, 5 = Fri, 6 = Sat
-  if (day === 5 || day === 6) return false; // الجمعة والسبت عطلة أسبوعية رسمية
-  const hour = cairoDate.getHours();
-  const min = cairoDate.getMinutes();
-  const timeInMinutes = hour * 60 + min;
-  return timeInMinutes >= (10 * 60) && timeInMinutes <= (14 * 60 + 35); // 10:00 ص حتى 02:35 م
+// التحقق مما إذا كانت جلسة التداول المستمر الرسمية جارية الآن (الأحد إلى الخميس 10:00 ص حتى 02:15 م بتوقيت القاهرة)
+function isEgxTradingSessionNow(nowMs = Date.now()) {
+  return isEgxContinuousTradingNow(nowMs);
 }
 
 // ذاكرة الكاش الذكية للشموع التاريخية + منع تكرار فتح WebSocket لنفس السهم والفريم بالتوازي
@@ -824,7 +911,11 @@ function generateCandlesCSV(symbol, interval, durationLabel, candles) {
 // ==========================================
 // 3.5. خدمة الربط المباشر مع خادم حالا للبورصة (Halan Borsa AI MCP)
 // ==========================================
-const HALAN_TOKEN_FILE = path.join(__dirname, 'halan_token.json');
+function getHalanTokenFilePath() {
+  return process.env.EGX_DATA_DIR
+    ? path.join(getDataDir(), 'halan_token.json')
+    : path.join(__dirname, 'halan_token.json');
+}
 
 const HalanBrokerage = {
   // كاش داخلي للرموز والبيانات الأساسية لتسريع الاستجابة
@@ -960,11 +1051,12 @@ const HalanBrokerage = {
     if (process.env.HALAN_ACCESS_TOKEN) {
       return process.env.HALAN_ACCESS_TOKEN.trim();
     }
-    // 2. القراءة من الملف المحلي على جهاز الكمبيوتر
-    if (fs.existsSync(HALAN_TOKEN_FILE)) {
+    // 2. القراءة من الملف المحلي على جهاز الكمبيوتر (يدعم token و access_token)
+    const tokenFile = getHalanTokenFilePath();
+    if (fs.existsSync(tokenFile)) {
       try {
-        const data = JSON.parse(fs.readFileSync(HALAN_TOKEN_FILE, 'utf8'));
-        return data.access_token || null;
+        const data = JSON.parse(fs.readFileSync(tokenFile, 'utf8'));
+        return data.access_token || data.token || null;
       } catch (e) {}
     }
     return null;
@@ -1017,10 +1109,7 @@ const HalanBrokerage = {
   },
 
   cleanSymbol(sym) {
-    if (!sym) return 'COMI';
-    const s = String(sym).trim();
-    if (isGlobalOrForexSymbol(s)) return s;
-    return s.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+    return cleanEgxSymbol(sym);
   },
 
   async resolveIsin(sym) {
@@ -2120,7 +2209,9 @@ const WatchlistAutoTracker = {
   totalCycles: 0,
   hasUserCustomized: false,
   version: Date.now(),
-  watchlistFile: path.join(__dirname, 'data', 'watchlist.json'),
+  get watchlistFile() {
+    return path.join(getDataDir(), 'watchlist.json');
+  },
 
   extractCleanSymbols(rawList) {
     if (!Array.isArray(rawList)) return [];
@@ -2128,7 +2219,7 @@ const WatchlistAutoTracker = {
     for (const item of rawList) {
       const raw = typeof item === 'string' ? item : (item && (item.symbol || item.ticker || item.code || item.name) ? String(item.symbol || item.ticker || item.code || item.name) : '');
       if (!raw) continue;
-      const clean = HalanBrokerage.cleanSymbol(raw);
+      const clean = cleanEgxSymbol(raw);
       if (!clean) continue;
       if (typeof isIndexSymbol === 'function' && isIndexSymbol(clean)) continue;
       if (typeof isGlobalOrForexSymbol === 'function' && isGlobalOrForexSymbol(clean)) continue;
@@ -2137,19 +2228,14 @@ const WatchlistAutoTracker = {
     return out;
   },
 
-  isTrackingWindowNow() {
-    const cairoDate = new Date(new Date().toLocaleString('en-US', { timeZone: 'Africa/Cairo' }));
-    const day = cairoDate.getDay();
-    if (day === 5 || day === 6) return false; // الجمعة والسبت عطلة رسمية
-    const timeInMinutes = cairoDate.getHours() * 60 + cairoDate.getMinutes();
-    return timeInMinutes >= (9 * 60 + 59) && timeInMinutes <= (14 * 60 + 35); // 09:59 ص حتى 02:35 م
+  isTrackingWindowNow(nowMs = Date.now()) {
+    return isEgxMarketActiveNow(nowMs); // 09:00 ص (المزاد الافتتاحي) حتى 02:30 م (نهاية مزاد الإغلاق)
   },
 
   loadFromDisk() {
-    const file = fs.existsSync(this.watchlistFile) ? this.watchlistFile : path.join(__dirname, 'watchlist.json');
-    if (!fs.existsSync(file)) return [];
+    if (!fs.existsSync(this.watchlistFile)) return [];
     try {
-      const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const parsed = JSON.parse(fs.readFileSync(this.watchlistFile, 'utf8'));
       const syms = this.extractCleanSymbols(parsed);
       this.activeSymbols = new Set(syms);
       return syms;
@@ -2257,7 +2343,6 @@ const WatchlistAutoTracker = {
           if (gh && gh.exists && Array.isArray(gh.data) && gh.data.length > 0) {
             try {
               fs.writeFileSync(this.watchlistFile, JSON.stringify(gh.data, null, 2), 'utf8');
-              fs.writeFileSync(path.join(__dirname, 'watchlist.json'), JSON.stringify(gh.data, null, 2), 'utf8');
             } catch (e) {}
             this.syncFromList(gh.data, false);
           }
@@ -2355,42 +2440,6 @@ async function getLiveIndexQuote(cleanSym) {
     console.warn('getLiveIndexQuote error:', e.message);
   }
   return null;
-}
-
-// تنقية ومعالجة الشموع اللحظية لمنع الذيول الشاذة وغير الواقعية الناتجة عن صفقات البلوك أو البيانات غير المعايرة
-function sanitizeIntradayCandles(candles) {
-  if (!candles || candles.length < 3) return candles;
-  for (let i = 0; i < candles.length; i++) {
-    const c = candles[i];
-    if (!c || c.open == null || c.close == null) continue;
-    const bodyTop = Math.max(c.open, c.close);
-    const bodyBottom = Math.min(c.open, c.close);
-    const bodySize = bodyTop - bodyBottom;
-
-    const prev = i > 0 ? candles[i - 1] : null;
-    const next = i < candles.length - 1 ? candles[i + 1] : null;
-    const refPrice = prev ? prev.close : (next ? next.open : bodyBottom);
-    if (!refPrice || refPrice <= 0) continue;
-
-    // فلترة الذيول السفلية الشاذة (Spikes) التي تهبط بأكثر من 8% عن متوسط الحركة وتفوق حجم جسم الشمعة
-    if (c.low < bodyBottom) {
-      const lowerWick = bodyBottom - c.low;
-      const pctDrop = lowerWick / refPrice;
-      if (pctDrop > 0.07 && lowerWick > Math.max(bodySize * 2.2, refPrice * 0.04)) {
-        c.low = Math.max(bodyBottom - Math.max(bodySize * 1.2, refPrice * 0.02), refPrice * 0.94);
-      }
-    }
-
-    // فلترة الذيول العلوية الشاذة (Spikes)
-    if (c.high > bodyTop) {
-      const upperWick = c.high - bodyTop;
-      const pctRise = upperWick / refPrice;
-      if (pctRise > 0.07 && upperWick > Math.max(bodySize * 2.2, refPrice * 0.04)) {
-        c.high = Math.min(bodyTop + Math.max(bodySize * 1.2, refPrice * 0.02), refPrice * 1.06);
-      }
-    }
-  }
-  return candles;
 }
 
 // دمج التغذية اللحظية من خادم حالا مع شموع تريدنج فيو التاريخية لكسر تأخير الـ 15 دقيقة وجعل الشارت لحظياً بالكامل
@@ -2584,13 +2633,43 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon'
 };
 
+const ALLOWED_CORS_ORIGINS = new Set([
+  'https://egx-vuyy.onrender.com',
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+  ...(process.env.RENDER_EXTERNAL_URL ? [process.env.RENDER_EXTERNAL_URL.trim().replace(/\/+$/, '')] : []),
+  ...(process.env.PUBLIC_APP_URL ? [process.env.PUBLIC_APP_URL.trim().replace(/\/+$/, '')] : [])
+]);
+
 const server = http.createServer(async (req, res) => {
+  SERVER_STABILITY_METRICS.totalRequests += 1;
+  SERVER_STABILITY_METRICS.activeRequests += 1;
+  let reqDone = false;
+  const finishReqMetric = () => {
+    if (!reqDone) {
+      reqDone = true;
+      SERVER_STABILITY_METRICS.activeRequests = Math.max(0, SERVER_STABILITY_METRICS.activeRequests - 1);
+    }
+  };
+  res.on('finish', finishReqMetric);
+  res.on('close', finishReqMetric);
+
+  // رؤوس الحماية الأمنية القياسية منذ بداية معالجة كل طلب
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+
   const reqUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = reqUrl.pathname;
 
-  // دعم كامل لـ CORS وطلبات OPTIONS المسبقة لمسارات /api/younit/*
+  // سياسة CORS مقيدة لنطاق المنصة الرسمي فقط لمسارات /api/younit/*
   if (pathname.startsWith('/api/younit/')) {
-    res.setHeader('Access-Control-Allow-Origin', '*');
+    const reqOrigin = String(req.headers.origin || '').trim().replace(/\/+$/, '');
+    const hostOrigin = req.headers.host ? `${req.headers['x-forwarded-proto'] || 'http'}://${req.headers.host}` : '';
+    if (reqOrigin && (ALLOWED_CORS_ORIGINS.has(reqOrigin) || reqOrigin === hostOrigin || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(reqOrigin))) {
+      res.setHeader('Access-Control-Allow-Origin', reqOrigin);
+      res.setHeader('Vary', 'Origin');
+    }
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
     if (req.method === 'OPTIONS') {
@@ -3082,7 +3161,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   // API 4: قاعدة بيانات المفضلة المشتركة بين الموبايل والكمبيوتر (Watchlist Shared DB) والتزامن اللحظي الفائق
-  const WATCHLIST_FILE = path.join(__dirname, 'data', 'watchlist.json');
+  const WATCHLIST_FILE = path.join(getDataDir(), 'watchlist.json');
   if (pathname === '/api/watchlist/version') {
     res.writeHead(200, {
       'Content-Type': 'application/json; charset=utf-8',
@@ -3104,10 +3183,9 @@ const server = http.createServer(async (req, res) => {
         'X-Watchlist-Version': String(WatchlistAutoTracker.version || 0),
         'ETag': `"${WatchlistAutoTracker.version || 0}"`
       };
-      const primaryFile = fs.existsSync(WATCHLIST_FILE) ? WATCHLIST_FILE : path.join(__dirname, 'watchlist.json');
-      if (fs.existsSync(primaryFile)) {
+      if (fs.existsSync(WATCHLIST_FILE)) {
         try {
-          const content = fs.readFileSync(primaryFile, 'utf8');
+          const content = fs.readFileSync(WATCHLIST_FILE, 'utf8');
           res.writeHead(200, headers);
           res.end(content);
           return;
@@ -3117,69 +3195,40 @@ const server = http.createServer(async (req, res) => {
       res.end('[]');
       return;
     } else if (req.method === 'POST') {
-      let body = '';
-      req.on('data', chunk => body += chunk);
-      req.on('end', () => {
-        try {
-          const parsed = JSON.parse(body);
-          const list = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.symbols) ? parsed.symbols : null);
-          if (Array.isArray(list)) {
-            const cleanList = WatchlistAutoTracker.extractCleanSymbols(list);
-            try {
-              fs.writeFileSync(WATCHLIST_FILE, JSON.stringify(cleanList, null, 2), 'utf8');
-              fs.writeFileSync(path.join(__dirname, 'watchlist.json'), JSON.stringify(cleanList, null, 2), 'utf8');
-            } catch (e) {}
-            const syncRes = WatchlistAutoTracker.syncFromList(cleanList, true);
-            const currentVer = WatchlistAutoTracker.version || Date.now();
-            res.writeHead(200, {
-              'Content-Type': 'application/json; charset=utf-8',
-              'Cache-Control': 'no-cache, no-store, must-revalidate',
-              'X-Watchlist-Version': String(currentVer),
-              'ETag': `"${currentVer}"`
-            });
-            res.end(JSON.stringify({
-              success: true,
-              count: cleanList.length,
-              version: currentVer,
-              trackedSymbols: syncRes.activeSymbols,
-              added: syncRes.added,
-              removed: syncRes.removed
-            }));
-            return;
-          }
-        } catch (e) {}
-        res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Invalid payload' }));
-      });
+      if (!requirePinAuth(req, res)) return;
+      try {
+        const parsed = await readJsonBody(req, 65536);
+        const list = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.symbols) ? parsed.symbols : null);
+        if (Array.isArray(list)) {
+          const cleanList = WatchlistAutoTracker.extractCleanSymbols(list);
+          try {
+            const dir = getDataDir();
+            if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+            fs.writeFileSync(WATCHLIST_FILE, JSON.stringify(cleanList, null, 2), 'utf8');
+          } catch (e) {}
+          const syncRes = WatchlistAutoTracker.syncFromList(cleanList, true);
+          const currentVer = WatchlistAutoTracker.version || Date.now();
+          res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-cache, no-store, must-revalidate',
+            'X-Watchlist-Version': String(currentVer),
+            'ETag': `"${currentVer}"`
+          });
+          res.end(JSON.stringify({
+            success: true,
+            count: cleanList.length,
+            version: currentVer,
+            trackedSymbols: syncRes.activeSymbols,
+            added: syncRes.added,
+            removed: syncRes.removed
+          }));
+          return;
+        }
+      } catch (e) {}
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Invalid payload' }));
       return;
     }
-  }
-
-function normalizeDigits(str) {
-  if (str == null) return '';
-  return String(str)
-    .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
-    .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
-    .replace(/[\s\u200B-\u200D\uFEFF]/g, '')
-    .trim();
-}
-
-  // رؤوس الحماية الأمنية القياسية لجميع الاستجابات
-  res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("X-Frame-Options", "SAMEORIGIN");
-  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-
-  // API 5: التحقق من الرقم السري وإدارته (PIN Security System + Brute-Force Protection)
-  const CONFIG_FILE = path.join(__dirname, 'server_config.json');
-  function getAppPin() {
-    if (process.env.APP_PIN) return normalizeDigits(process.env.APP_PIN);
-    if (fs.existsSync(CONFIG_FILE)) {
-      try {
-        const conf = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
-        if (conf.pin) return normalizeDigits(conf.pin);
-      } catch (e) {}
-    }
-    return '2210';
   }
 
   // التحقق من صلاحية التوكن المحفوظ (Session Token Check)
@@ -3199,64 +3248,66 @@ function normalizeDigits(str) {
   }
 
   if (pathname === '/api/verify-pin' && req.method === 'POST') {
-    const clientIp = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'local').split(',')[0].trim();
+    const clientIp = getClientIp(req);
     const limitStatus = checkPinRateLimit(clientIp);
     if (limitStatus.blocked) {
       res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ success: false, error: `تم حظر المحاولات مؤقتاً لأسباب أمنية — حاول بعد ${limitStatus.remainingSec} ثانية` }));
       return;
     }
-    let body = '';
-    req.on('data', chunk => { if (body.length < 16384) body += chunk; });
-    req.on('end', () => {
-      try {
-        const { pin } = JSON.parse(body || '{}');
-        const inputPin = normalizeDigits(pin);
-        const correctPin = getAppPin();
-        if (inputPin && inputPin === correctPin) {
-          clearPinFailures(clientIp);
-          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-          res.end(JSON.stringify({ success: true, token: 'auth_' + Buffer.from(correctPin).toString('base64') }));
-          return;
-        }
-      } catch (e) {}
-      recordPinFailure(clientIp);
-      res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ success: false, error: 'الرقم السري غير صحيح' }));
-    });
+    try {
+      const { pin } = await readJsonBody(req, 16384);
+      const inputPin = normalizeDigits(pin);
+      const correctPin = getAppPin();
+      if (inputPin && inputPin === correctPin) {
+        clearPinFailures(clientIp);
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ success: true, token: 'auth_' + Buffer.from(correctPin).toString('base64') }));
+        return;
+      }
+    } catch (e) {}
+    recordPinFailure(clientIp);
+    res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ success: false, error: 'الرقم السري غير صحيح' }));
     return;
   }
 
-  // API 6: تغيير الرقم السري من قبل المستخدم (مع دعم كيبورد الموبايل العربي وتحديث التوكن تلقائياً)
+  // API 6: تغيير الرقم السري من قبل المستخدم (محمي بتحقق التوكن وحد المحاولات)
   if (pathname === '/api/change-pin' && req.method === 'POST') {
-    let body = '';
-    req.on('data', chunk => body += chunk);
-    req.on('end', () => {
-      try {
-        const { oldPin, newPin } = JSON.parse(body);
-        const inputOld = normalizeDigits(oldPin);
-        const inputNew = normalizeDigits(newPin);
-        const currentPin = getAppPin();
+    if (!requirePinAuth(req, res)) return;
+    const clientIp = getClientIp(req);
+    const limitStatus = checkPinRateLimit(clientIp);
+    if (limitStatus.blocked) {
+      res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ success: false, error: `تم حظر المحاولات مؤقتاً لأسباب أمنية — حاول بعد ${limitStatus.remainingSec} ثانية` }));
+      return;
+    }
+    try {
+      const { oldPin, newPin } = await readJsonBody(req, 16384);
+      const inputOld = normalizeDigits(oldPin);
+      const inputNew = normalizeDigits(newPin);
+      const currentPin = getAppPin();
 
-        if (inputOld !== currentPin) {
-          res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
-          res.end(JSON.stringify({ success: false, error: 'الرقم السري الحالي غير صحيح' }));
-          return;
-        }
-        if (!inputNew || inputNew.length < 4) {
-          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-          res.end(JSON.stringify({ success: false, error: 'يجب ألا يقل الرقم الجديد عن 4 أرقام' }));
-          return;
-        }
-        fs.writeFileSync(CONFIG_FILE, JSON.stringify({ pin: inputNew }, null, 2), 'utf8');
-        const newToken = 'auth_' + Buffer.from(inputNew).toString('base64');
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ success: true, token: newToken, message: 'تم تغيير الرقم السري بنجاح' }));
+      if (inputOld !== currentPin) {
+        recordPinFailure(clientIp);
+        res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ success: false, error: 'الرقم السري الحالي غير صحيح' }));
         return;
-      } catch (e) {}
-      res.writeHead(400, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'بيانات غير صالحة' }));
-    });
+      }
+      if (!inputNew || inputNew.length < 4) {
+        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ success: false, error: 'يجب ألا يقل الرقم الجديد عن 4 أرقام' }));
+        return;
+      }
+      clearPinFailures(clientIp);
+      fs.writeFileSync(getConfigFilePath(), JSON.stringify({ pin: inputNew }, null, 2), { encoding: 'utf8', mode: 0o600 });
+      const newToken = 'auth_' + Buffer.from(inputNew).toString('base64');
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ success: true, token: newToken, message: 'تم تغيير الرقم السري بنجاح' }));
+      return;
+    } catch (e) {}
+    res.writeHead(400, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'بيانات غير صالحة' }));
     return;
   }
 
@@ -3696,12 +3747,6 @@ function normalizeDigits(str) {
     return;
   }
 
-  if (pathname === '/api/halan/insider-news') {
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ success: true, count: 0, news: [] }));
-    return;
-  }
-
   if (pathname === '/api/halan/symbol-info') {
     const symbol = reqUrl.searchParams.get('symbol') || 'COMI';
     try {
@@ -3774,7 +3819,8 @@ function normalizeDigits(str) {
       },
       cairoDate: cairo.dateStr,
       isAwakeWindow: isEgxAwakeWindow(),
-      isTradingSession: isEgxTradingSessionNow(),
+      isTradingSession: isEgxContinuousTradingNow(),
+      marketPhase: getEgxMarketPhase(),
       trackedStocksInRam: SessionRamStore.stocks.size,
       watchlistAutoTracker: WatchlistAutoTracker.getStatus(),
       activeSignalsCount: TrackRecordStore.getAllActiveSignals().length,
@@ -3849,18 +3895,6 @@ function normalizeDigits(str) {
         const gh = await GitHubSync.readJson(`data/sessions/${SessionRamStore.sessionDate}.json`);
         if (gh.exists && gh.data) {
           restoredFromGitHub = SessionRamStore.restoreFromSummary(gh.data);
-        }
-      } catch (e) {}
-      try {
-        const ghYc = await GitHubSync.readJson('data/younit_config.json');
-        if (ghYc && ghYc.exists && ghYc.data && typeof YounitEngine !== 'undefined') {
-          YounitEngine.saveCredentials(ghYc.data, false);
-        }
-      } catch (e) {}
-      try {
-        const ghHalan = await GitHubSync.readJson('halan_token.json');
-        if (ghHalan && ghHalan.exists && ghHalan.data && ghHalan.data.token) {
-          HalanBrokerage.runtimeTokenOverride = String(ghHalan.data.token).trim();
         }
       } catch (e) {}
       try {
@@ -3940,9 +3974,7 @@ function normalizeDigits(str) {
         YounitEngine.scheduleLsAutoReconnect(1000);
       }
     }
-    const watchlistPath = fs.existsSync(path.join(__dirname, 'data', 'watchlist.json'))
-      ? path.join(__dirname, 'data', 'watchlist.json')
-      : path.join(__dirname, 'watchlist.json');
+    const watchlistPath = path.join(getDataDir(), 'watchlist.json');
     let wlSymbols = [];
     if (fs.existsSync(watchlistPath)) {
       try {
@@ -3973,7 +4005,7 @@ function normalizeDigits(str) {
     const egx30Q = TVLiveStream.getQuote('EGX:EGX30');
     const egx30Chg = egx30Q ? (egx30Q.changePct || 0) : 0;
 
-    if (HalanBrokerage.getToken() && isEgxTradingSessionNow()) {
+    if (HalanBrokerage.getToken() && isEgxContinuousTradingNow()) {
       for (const sym of prioritySymbols) {
         try {
           const isin = await HalanBrokerage.resolveIsin(sym);
@@ -4300,8 +4332,7 @@ function normalizeDigits(str) {
         generateAutoSignalSummary(analysis, dna, egx30Q)
           .then(sum => {
             if (sum) global._aiSummaryCache.set(symbol, { summary: sum, at: Date.now() });
-            const { isTradingSession } = require('./engine/younit');
-            if (newlyIssued && pinnedActiveSignal && TelegramBot.isConfigured() && (isTradingSession() || process.env.NODE_ENV === 'test')) {
+            if (newlyIssued && pinnedActiveSignal && TelegramBot.isConfigured() && isEgxContinuousTradingNow()) {
               TelegramBot.sendSignalAlert(analysis, sum ? sum.text : '', pinnedActiveSignal).catch(() => {});
             }
           })
@@ -4426,11 +4457,14 @@ function normalizeDigits(str) {
 
   // API 9: المساعد الذكي المدمج لتحليل الأسهم (Gemini 2.5 Pro / Flash) مع تغذية كاملة بالشموع والدفتر والصفقات
   if (pathname === '/api/ai/chat' && req.method === 'POST') {
-    let body = '';
-    req.on('data', chunk => body += chunk);
-    req.on('end', async () => {
-      try {
-        const { symbol = 'COMI', message = '', mode = 'pro', geminiApiKey = '' } = JSON.parse(body || '{}');
+    if (!requirePinAuth(req, res)) return;
+    const rl = checkApiRateLimit(getClientIp(req), 'ai_chat', 25, 300000);
+    if (rl.blocked) {
+      sendJsonResponse(req, res, 429, { success: false, error: `تم تجاوز الحد المسموح للاستشارات الذكية — حاول بعد ${rl.remainingSec} ثانية` });
+      return;
+    }
+    try {
+      const { symbol = 'COMI', message = '', mode = 'pro', geminiApiKey = '' } = await readJsonBody(req, 32768);
         if (geminiApiKey && String(geminiApiKey).trim().length > 15) {
           setRuntimeGeminiKey(geminiApiKey);
         }
@@ -4504,9 +4538,8 @@ function normalizeDigits(str) {
           ...reply
         });
       } catch (e) {
-        sendJsonResponse(req, res, 400, { success: false, error: e.message });
+        sendJsonResponse(req, res, e.message === 'Payload too large' ? 413 : 400, { success: false, error: e.message });
       }
-    });
     return;
   }
 
@@ -4551,6 +4584,7 @@ function normalizeDigits(str) {
 
   // API 9.5: إعادة الاتصال اليدوي/الديناميكي بـ Lightstreamer / Younit
   if (pathname === '/api/younit/reconnect' && req.method === 'POST') {
+    if (!requirePinAuth(req, res)) return;
     try {
       if (typeof YounitEngine.reconnect === 'function') {
         await YounitEngine.reconnect(true);
@@ -4575,70 +4609,51 @@ function normalizeDigits(str) {
     return;
   }
 
-  // API 9.4: تحديث مفاتيح وتوكن Younit API من داخل المنصة المحمية بالـ PIN وحفظها + مزامنة GitHub
+  // API 9.4: تحديث مفاتيح وتوكن Younit API من داخل المنصة المحمية بالـ PIN وحفظها
   if (pathname === '/api/younit/update-credentials' && req.method === 'POST') {
-    const authHeader = req.headers['authorization'] || '';
-    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
-    const expectedToken = 'auth_' + Buffer.from(getAppPin()).toString('base64');
-    if (!token || token !== expectedToken) {
-      sendJsonResponse(req, res, 401, { success: false, error: 'غير مصرح — يرجى تسجيل الدخول بالرقم السري' });
-      return;
-    }
-    let body = '';
-    req.on('data', chunk => { if (body.length < 32768) body += chunk; });
-    req.on('end', async () => {
-      try {
-        const { tradingId, apiKey, accessToken } = JSON.parse(body || '{}');
-        if (!tradingId && !apiKey && !accessToken) {
-          sendJsonResponse(req, res, 400, { success: false, error: 'يرجى إدخال Trading ID و API Key أو Access Token' });
-          return;
-        }
-        const status = await YounitEngine.saveCredentials({ tradingId, apiKey, accessToken }, true);
-        sendJsonResponse(req, res, 200, {
-          success: true,
-          message: status.tokenValid
-            ? 'تم حفظ مفاتيح Younit وتفعيل الاتصال بنجاح!'
-            : 'تم حفظ البيانات، وفي انتظار نجاح المصادقة مع خادم هيرميس (يعمل خط Halan V39 تلقائياً)',
-          younitStatus: status
-        });
-      } catch (e) {
-        sendJsonResponse(req, res, 400, { success: false, error: e.message });
+    if (!requirePinAuth(req, res)) return;
+    try {
+      const { tradingId, apiKey, accessToken } = await readJsonBody(req, 32768);
+      if (!tradingId && !apiKey && !accessToken) {
+        sendJsonResponse(req, res, 400, { success: false, error: 'يرجى إدخال Trading ID و API Key أو Access Token' });
+        return;
       }
-    });
+      const status = await YounitEngine.saveCredentials({ tradingId, apiKey, accessToken }, true);
+      sendJsonResponse(req, res, 200, {
+        success: true,
+        message: status.tokenValid
+          ? 'تم حفظ مفاتيح Younit وتفعيل الاتصال بنجاح!'
+          : 'تم حفظ البيانات، وفي انتظار نجاح المصادقة مع خادم هيرميس (يعمل خط Halan V39 تلقائياً)',
+        younitStatus: status
+      });
+    } catch (e) {
+      sendJsonResponse(req, res, e.message === 'Payload too large' ? 413 : 400, { success: false, error: e.message });
+    }
     return;
   }
 
-  // API 9.2: تحديث توكن حالا من داخل المنصة المحمية (بدون تعديل ملفات)
+  // API 9.2: تحديث توكن حالا من داخل المنصة المحمية (بدون مزامنة التوكن على GitHub)
   if (pathname === '/api/ai/update-halan-token' && req.method === 'POST') {
-    const authHeader = req.headers['authorization'] || '';
-    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
-    const expectedToken = 'auth_' + Buffer.from(getAppPin()).toString('base64');
-    if (!token || token !== expectedToken) {
-      sendJsonResponse(req, res, 401, { success: false, error: 'غير مصرح — يرجى تسجيل الدخول بالرقم السري' });
-      return;
-    }
-    let body = '';
-    req.on('data', chunk => body += chunk);
-    req.on('end', async () => {
-      try {
-        const { accessToken } = JSON.parse(body || '{}');
-        const cleanTok = String(accessToken || '').trim();
-        if (!cleanTok || cleanTok.length < 20) {
-          sendJsonResponse(req, res, 400, { success: false, error: 'التوكن غير صالح' });
-          return;
-        }
-        HalanBrokerage.runtimeTokenOverride = cleanTok;
-        try {
-          fs.writeFileSync(path.join(__dirname, 'halan_token.json'), JSON.stringify({ token: cleanTok, updatedAt: new Date().toISOString() }, null, 2), 'utf8');
-        } catch (e) {}
-        if (GitHubSync.isConfigured()) {
-          GitHubSync.writeJson('halan_token.json', { token: cleanTok, updatedAt: new Date().toISOString() }, 'chore: sync updated Halan token to GitHub').catch(() => {});
-        }
-        sendJsonResponse(req, res, 200, { success: true, message: 'تم تحديث توكن حالا في الذاكرة الحية وتأمينه بنجاح' });
-      } catch (e) {
-        sendJsonResponse(req, res, 400, { success: false, error: e.message });
+    if (!requirePinAuth(req, res)) return;
+    try {
+      const { accessToken } = await readJsonBody(req, 16384);
+      const cleanTok = String(accessToken || '').trim();
+      if (!cleanTok || cleanTok.length < 20) {
+        sendJsonResponse(req, res, 400, { success: false, error: 'التوكن غير صالح' });
+        return;
       }
-    });
+      HalanBrokerage.runtimeTokenOverride = cleanTok;
+      try {
+        fs.writeFileSync(
+          getHalanTokenFilePath(),
+          JSON.stringify({ access_token: cleanTok, token: cleanTok, updatedAt: new Date().toISOString() }, null, 2),
+          { encoding: 'utf8', mode: 0o600 }
+        );
+      } catch (e) {}
+      sendJsonResponse(req, res, 200, { success: true, message: 'تم تحديث توكن حالا في الذاكرة الحية وتأمينه محلياً بنجاح' });
+    } catch (e) {
+      sendJsonResponse(req, res, e.message === 'Payload too large' ? 413 : 400, { success: false, error: e.message });
+    }
     return;
   }
 
@@ -4696,18 +4711,6 @@ server.listen(PORT, '0.0.0.0', () => {
     GitHubSync.readJson('data/track_record.json')
       .then(gh => { if (gh && gh.exists && gh.data) TrackRecordStore.importAll(gh.data); })
       .catch(() => {});
-    GitHubSync.readJson('data/younit_config.json')
-      .then(gh => {
-        if (gh && gh.exists && gh.data && YounitEngine) {
-          YounitEngine.saveCredentials(gh.data, false);
-        }
-      }).catch(() => {});
-    GitHubSync.readJson('halan_token.json')
-      .then(gh => {
-        if (gh && gh.exists && gh.data && gh.data.token) {
-          HalanBrokerage.runtimeTokenOverride = String(gh.data.token).trim();
-        }
-      }).catch(() => {});
   }
   if (process.platform === 'win32' && !process.env.RENDER && !process.env.NO_OPEN_BROWSER) {
     exec(`start http://localhost:${PORT}`);
