@@ -1,15 +1,15 @@
-name: EGX Trade Tape Session Auditor (Headless)
+name: EGX Trade Tape Session Auditor (Manual Dispatch)
+
+permissions:
+  contents: write
 
 on:
-  schedule:
-    # 07:45 UTC = 09:45 AM Cairo Time (Every Sunday to Thursday)
-    - cron: '45 7 * * 0-4'
   workflow_dispatch:
 
 jobs:
   run-session-auditor:
     runs-on: ubuntu-latest
-    timeout-minutes: 360
+    timeout-minutes: 90
 
     steps:
       - name: Checkout Repository

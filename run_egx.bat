@@ -19,7 +19,7 @@ if %errorlevel% neq 0 (
 )
 
 echo [+] Starting EGX PRO server...
-start /b "" node server.js
+start /b "" node --max-old-space-size=384 --expose-gc server.js
 
 echo [+] Opening browser at: http://localhost:3000
 timeout /t 2 >nul

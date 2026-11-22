@@ -19,7 +19,7 @@ if %errorlevel% neq 0 (
 )
 
 echo [+] جاري إطلاق سيرفر المنصة المحلي...
-start /b "" node server.js
+start /b "" node --max-old-space-size=384 --expose-gc server.js
 
 timeout /t 1 >nul
 

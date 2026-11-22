@@ -2,6 +2,7 @@ const http = require('http');
 const https = require('https');
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 const { URL } = require('url');
 const { exec } = require('child_process');
 const { runQuantAnalysis } = require('./engine/quant');
@@ -10,6 +11,7 @@ const { TelegramBot, NotificationLedger } = require('./engine/telegram');
 const { YounitEngine } = require('./engine/younit');
 const { runGate1Evaluation } = require('./engine/gate1');
 const { StockDnaStore } = require('./engine/stockDna');
+const { LearnerStore } = require('./engine/learner');
 const {
   getDataDir,
   isDryRunMode,
@@ -785,9 +787,10 @@ function fetchTradingViewCandles(symbol, interval = 'D', count = 300) {
         } catch (e) {}
       }
       if (candlesArr && candlesArr.length > 0) {
-        if (TV_CANDLES_CACHE.size > 80) {
+        while (TV_CANDLES_CACHE.size >= 40) {
           const oldestK = TV_CANDLES_CACHE.keys().next().value;
-          if (oldestK) TV_CANDLES_CACHE.delete(oldestK);
+          if (!oldestK) break;
+          TV_CANDLES_CACHE.delete(oldestK);
         }
         TV_CANDLES_CACHE.set(cacheKey, { candles: candlesArr, fetchedAt: Date.now() });
         resolve(candlesArr);
@@ -1199,42 +1202,20 @@ const HalanBrokerage = {
     }
   },
 
-  async getInsiderNews() {
-    const now = Date.now();
-    if (this.insiderNewsCache.items.length && (now - this.insiderNewsCache.cachedAt < 300000)) {
-      return this.insiderNewsCache.items;
+  pruneMemoryCaches() {
+    const tKeys = Object.keys(this.tradesCache);
+    if (tKeys.length > 25) {
+      tKeys.sort((a, b) => (this.tradesCache[a]?.lastFetched || 0) - (this.tradesCache[b]?.lastFetched || 0));
+      for (const k of tKeys.slice(0, tKeys.length - 25)) {
+        delete this.tradesCache[k];
+      }
     }
-    try {
-      const [newsRes, bulletinsRes] = await Promise.all([
-        this.callTool('list_news', { secId: 7, pageSize: 25 }).catch(() => ({ items: [] })),
-        this.callTool('list_bulletins', { pageSize: 15 }).catch(() => ({ items: [] }))
-      ]);
-
-      const newsItems = (newsRes.items || []).map(n => ({
-        type: 'insider',
-        heading: n.arbHeading || n.heading,
-        content: n.arbContent || n.content,
-        company: n.companyNameAr || n.companyNameEn || '',
-        reuters: n.reutersCode || '',
-        isin: n.isin,
-        date: n.dateStamp
-      }));
-
-      const bulletinItems = (bulletinsRes.items || []).map(b => ({
-        type: 'bulletin',
-        heading: b.headingAr || b.headingEn,
-        content: b.contentAr || b.contentEn,
-        category: b.typeDesc || 'إفصاح رسمي',
-        url: b.url,
-        isin: b.isin,
-        date: b.dateStamp
-      }));
-
-      const combined = [...newsItems, ...bulletinItems].sort((a, b) => b.date - a.date);
-      this.insiderNewsCache = { items: combined, cachedAt: now };
-      return combined;
-    } catch (e) {
-      return this.insiderNewsCache.items;
+    const dKeys = Object.keys(this.depthCache);
+    if (dKeys.length > 25) {
+      dKeys.sort((a, b) => (this.depthCache[a]?.cachedAt || 0) - (this.depthCache[b]?.cachedAt || 0));
+      for (const k of dKeys.slice(0, dKeys.length - 25)) {
+        delete this.depthCache[k];
+      }
     }
   },
 
@@ -1388,7 +1369,7 @@ const HalanBrokerage = {
         return act === "matched" ? orig : Math.max(0, orig - remUntraded);
       };
 
-      const slicesPersistFile = path.join(__dirname, `halan_live_slices_${todayStr}.json`);
+      const slicesPersistFile = path.join(getDataDir(), `halan_live_slices_${todayStr}.json`);
       if (!cache.slicesLoadedFromDisk && fs.existsSync(slicesPersistFile)) {
         try {
           const allDiskSlices = JSON.parse(fs.readFileSync(slicesPersistFile, "utf8"));
@@ -2179,7 +2160,15 @@ const HalanBrokerage = {
       // ترتيب تنازلي (الأحدث في الأعلى لشريط الصفقات الحية)
       fills.reverse();
       if (fills.length > 0 || !cache.trades.length) {
-        cache.trades = fills;
+        cache.trades = fills.slice(0, 2000);
+      }
+      if (cache.rawOrdersMap.size > 4000) {
+        const overflow = cache.rawOrdersMap.size - 4000;
+        let dropped = 0;
+        for (const k of cache.rawOrdersMap.keys()) {
+          cache.rawOrdersMap.delete(k);
+          if (++dropped >= overflow) break;
+        }
       }
       cache.lastFetched = Date.now();
 
@@ -2196,6 +2185,7 @@ const HalanBrokerage = {
       cache.isFetching = false;
       cache.inFlightPromise = null;
       this.tradesCache[isin] = cache;
+      this.pruneMemoryCaches();
     }
     return cache.trades || [];
     })();
@@ -3538,8 +3528,8 @@ const server = http.createServer(async (req, res) => {
         totalAskQty,
         aggBids,
         aggAsks,
-        rawBids: rawBids.slice(0, 150),
-        rawAsks: rawAsks.slice(0, 150),
+        rawBids: rawBids.slice(0, 100),
+        rawAsks: rawAsks.slice(0, 100),
         iep
       };
 
@@ -3550,7 +3540,10 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (rawBids.length > 0 || rawAsks.length > 0) {
-        if (isin) HalanBrokerage.depthCache[isin] = { data: payload, cachedAt: Date.now() };
+        if (isin) {
+          HalanBrokerage.depthCache[isin] = { data: payload, cachedAt: Date.now() };
+          HalanBrokerage.pruneMemoryCaches();
+        }
         SessionRamStore.recordDepthSnapshot(HalanBrokerage.cleanSymbol(symbol), payload);
       }
 
@@ -4076,7 +4069,13 @@ async function evaluateStockUnified(symbol, options = {}) {
       try {
         const ghDna = await GitHubSync.readJson('data/stock_dna.json');
         if (ghDna.exists && ghDna.data) {
-          dnaLoadedCount = StockDnaStore.importAll(ghDna.data);
+          dnaLoadedCount = StockDnaStore.importAll(ghDna.data, true);
+        }
+      } catch (e) {}
+      try {
+        const ghLearner = await GitHubSync.readJson('data/learned_weights.json');
+        if (ghLearner && ghLearner.exists && ghLearner.data) {
+          LearnerStore.importAll(ghLearner.data, true);
         }
       } catch (e) {}
       try {
@@ -4314,14 +4313,40 @@ async function evaluateStockUnified(symbol, options = {}) {
       return;
     }
 
+    StockDnaStore.loadFromDisk();
+    LearnerStore.loadFromDisk();
     const summary = SessionRamStore.getExportSummary();
-    for (const [sym, data] of Object.entries(summary.stocks || {})) {
-      if (data.orderFlow) {
-        StockDnaStore.appendSessionOrderFlow(sym, summary.sessionDate, data.orderFlow);
+    const archiveSyms = Array.from(new Set([
+      ...Object.keys(summary.stocks || {}),
+      ...TrackRecordStore.getAllActiveSignals().map(s => cleanEgxSymbol(s.symbol))
+    ])).slice(0, 35);
+
+    const candlesBySymbol = {};
+    await runBoundedConcurrency(archiveSyms, 4, async (sym) => {
+      const [c15, cD] = await Promise.all([
+        fetchTradingViewCandles(sym, '15', 600).catch(() => []),
+        fetchTradingViewCandles(sym, 'D', 300).catch(() => [])
+      ]);
+      if (c15.length || cD.length) {
+        StockDnaStore.buildFromCandles(sym, c15, cD, StockDnaStore.getProfile(sym));
+        candlesBySymbol[sym] = c15.length ? c15 : cD;
       }
-    }
+      const stockEntry = summary.stocks && summary.stocks[sym];
+      if (stockEntry && stockEntry.orderFlow) {
+        StockDnaStore.appendSessionOrderFlow(sym, summary.sessionDate, stockEntry.orderFlow);
+      }
+    });
+
+    // تقييم صفقات نهاية الجلسة، وتحديث دقة كل سهم في البصمة، وتشغيل محرك التعلم الذاتي بالأوزان الآمنة
+    TrackRecordStore.evaluateEndOfDay(candlesBySymbol);
+    StockDnaStore.updateAiScoreStats(TrackRecordStore.signals);
+    const learnerResult = LearnerStore.evaluateAndUpdate(TrackRecordStore.signals);
+    StockDnaStore.saveToDisk();
+    TrackRecordStore.saveToDisk();
+
     let githubResult = { skipped: true };
     let dnaGithubResult = { skipped: true };
+    let learnerGithubResult = { skipped: true };
     if (GitHubSync.isConfigured()) {
       try {
         githubResult = await GitHubSync.writeJson(
@@ -4341,9 +4366,6 @@ async function evaluateStockUnified(symbol, options = {}) {
       } catch (e) {
         dnaGithubResult = { error: e.message };
       }
-    }
-
-    if (GitHubSync.isConfigured()) {
       try {
         await GitHubSync.writeJson(
           'data/track_record.json',
@@ -4351,6 +4373,15 @@ async function evaluateStockUnified(symbol, options = {}) {
           `chore: archive AI track record ${summary.sessionDate}`
         );
       } catch (e) {}
+      try {
+        learnerGithubResult = await GitHubSync.writeJson(
+          'data/learned_weights.json',
+          LearnerStore.exportAll(),
+          `chore: update learned quant weights ${summary.sessionDate}`
+        );
+      } catch (e) {
+        learnerGithubResult = { error: e.message };
+      }
     }
 
     // Feature 5: تقرير ختام الجلسة والميكروستركتشر المؤسسي الآلي عبر تليجرام
@@ -4397,10 +4428,24 @@ async function evaluateStockUnified(symbol, options = {}) {
       action: 'post-session-archive',
       sessionDate: summary.sessionDate,
       trackedCount: summary.trackedCount,
-      trackStats: TrackRecordStore.getStats(),
+      trackStats: TrackRecordStore.getStats(summary.sessionDate),
+      learnerResult: {
+        closedCount: learnerResult.closedCount,
+        mutatedWeights: learnerResult.mutatedWeights,
+        rolledBack: learnerResult.rolledBack
+      },
       githubResult,
+      dnaGithubResult,
+      learnerGithubResult,
       digestResult
     });
+    return;
+  }
+
+  // API 8.55: حالة وأوزان محرك التعلم الذاتي (للقراءة فقط)
+  if (pathname === '/api/ai/learner-status') {
+    LearnerStore.loadFromDisk();
+    sendJsonResponse(req, res, 200, { success: true, learner: LearnerStore.exportAll() });
     return;
   }
 
@@ -4730,13 +4775,29 @@ async function evaluateStockUnified(symbol, options = {}) {
         res.end('500 Server Error: ' + err.code);
       }
     } else {
-      res.writeHead(200, {
+      const baseHeaders = {
         'Content-Type': contentType,
         'Cache-Control': 'no-cache, no-store, must-revalidate',
         'Pragma': 'no-cache',
-        'Expires': '0'
-      });
-      res.end(content);
+        'Expires': '0',
+        'Vary': 'Accept-Encoding'
+      };
+      const acceptsGzip = (req.headers['accept-encoding'] || '').includes('gzip');
+      const compressible = ['.js', '.css', '.html', '.json', '.svg'].includes(ext);
+      if (acceptsGzip && compressible && content.length > 1024) {
+        zlib.gzip(content, (gzErr, gzBuf) => {
+          if (gzErr || !gzBuf) {
+            res.writeHead(200, baseHeaders);
+            res.end(content);
+          } else {
+            res.writeHead(200, { ...baseHeaders, 'Content-Encoding': 'gzip', 'Content-Length': gzBuf.length });
+            res.end(gzBuf);
+          }
+        });
+      } else {
+        res.writeHead(200, baseHeaders);
+        res.end(content);
+      }
     }
   });
 });
@@ -4749,11 +4810,12 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(`====================================================`);
   // تجهيز كاش حالا في الخلفية
   HalanBrokerage.getCategories().catch(() => {});
-  HalanBrokerage.getInsiderNews().catch(() => {});
   SelfPingManager.start();
   WatchlistAutoTracker.start();
   YounitEngine.start();
   TrackRecordStore.ensureLoaded();
+  StockDnaStore.loadFromDisk();
+  LearnerStore.loadFromDisk();
   NotificationLedger.load();
   if (GitHubSync.isConfigured()) {
     GitHubSync.readJson(`data/sessions/${getCairoNow().dateStr}.json`)
@@ -4761,6 +4823,12 @@ server.listen(PORT, '0.0.0.0', () => {
       .catch(() => {});
     GitHubSync.readJson('data/track_record.json')
       .then(gh => { if (gh && gh.exists && gh.data) TrackRecordStore.importAll(gh.data); })
+      .catch(() => {});
+    GitHubSync.readJson('data/stock_dna.json')
+      .then(gh => { if (gh && gh.exists && gh.data) StockDnaStore.importAll(gh.data, true); })
+      .catch(() => {});
+    GitHubSync.readJson('data/learned_weights.json')
+      .then(gh => { if (gh && gh.exists && gh.data) LearnerStore.importAll(gh.data, true); })
       .catch(() => {});
     GitHubSync.readJson('data/notification_ledger.json')
       .then(gh => { if (gh && gh.exists && gh.data) NotificationLedger.importAll(gh.data); })
@@ -4792,22 +4860,31 @@ const memoryGuardTimer = setInterval(() => {
         if (now - v.at > 600000) global._aiSummaryCache.delete(k);
       }
     }
-    if (rssMB > 280) {
+    if (rssMB > 260) {
       SERVER_STABILITY_METRICS.memoryPrunesCount += 1;
       for (const isin of Object.keys(HalanBrokerage.tradesCache)) {
         const tc = HalanBrokerage.tradesCache[isin];
-        if (tc && (now - tc.lastFetched > 300000)) {
+        if (tc && (now - tc.lastFetched > 180000)) {
           delete HalanBrokerage.tradesCache[isin];
+        } else if (tc && Array.isArray(tc.trades) && tc.trades.length > 1500) {
+          tc.trades.length = 1500;
         }
       }
+      HalanBrokerage.pruneMemoryCaches();
       for (const isin of Object.keys(HalanBrokerage.depthCache)) {
         const dc = HalanBrokerage.depthCache[isin];
-        if (dc && (now - dc.cachedAt > 300000)) delete HalanBrokerage.depthCache[isin];
+        if (dc && (now - dc.cachedAt > 180000)) delete HalanBrokerage.depthCache[isin];
       }
-      if (TV_CANDLES_CACHE.size > 20) TV_CANDLES_CACHE.clear();
-      if (YounitEngine.tradesBySymbol.size > 12) {
+      if (TV_CANDLES_CACHE.size > 15) TV_CANDLES_CACHE.clear();
+      while (YounitEngine.tradesBySymbol.size > 10) {
         const firstSym = YounitEngine.tradesBySymbol.keys().next().value;
-        if (firstSym) YounitEngine.tradesBySymbol.delete(firstSym);
+        if (!firstSym) break;
+        YounitEngine.tradesBySymbol.delete(firstSym);
+      }
+      for (const buf of YounitEngine.tradesBySymbol.values()) {
+        if (buf && Array.isArray(buf.trades) && buf.trades.length > 2500) {
+          buf.trades.length = 2500;
+        }
       }
       if (global.gc) {
         try { global.gc(); } catch (e) {}
@@ -4820,11 +4897,13 @@ if (memoryGuardTimer.unref) memoryGuardTimer.unref();
 function gracefulShutdown(signal) {
   console.log(`[StabilityGuard] Received ${signal} — saving active state before exit...`);
   try { TrackRecordStore.saveToDisk(); } catch (e) {}
+  try { StockDnaStore.saveToDisk(); } catch (e) {}
+  try { LearnerStore.saveToDisk(); } catch (e) {}
   try { NotificationLedger.save(); } catch (e) {}
   try {
     const todayStr = getCairoNow().dateStr;
     if (HalanBrokerage._diskSlicesCache) {
-      fs.writeFileSync(path.join(__dirname, `halan_live_slices_${todayStr}.json`), JSON.stringify(HalanBrokerage._diskSlicesCache), 'utf8');
+      fs.writeFileSync(path.join(getDataDir(), `halan_live_slices_${todayStr}.json`), JSON.stringify(HalanBrokerage._diskSlicesCache), 'utf8');
     }
   } catch (e) {}
   server.close(() => process.exit(0));

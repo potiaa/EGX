@@ -35,11 +35,9 @@ const filesToStage = [
   'README.md',
   'deploy.js',
   'deploy_to_github.bat',
-  'deploy_to_git.bat',
   'run_egx.bat',
   'run_with_mobile.bat',
   'start_tunnel.js',
-  'watchlist.json',
   'public/',
   'engine/',
   'data/',
@@ -85,17 +83,19 @@ try {
   console.log('Local Platform URL: http://localhost:3000');
   console.log('============================================================================');
 } catch (err) {
-  console.log('\nTrying force push to guarantee cloud deployment...');
+  console.log('\nRetrying after rebase (safe non-force sync)...');
   try {
-    execSync('git push origin main --force', { stdio: 'inherit' });
+    execSync('git pull --rebase origin main', { stdio: 'inherit' });
+    execSync('git push origin main', { stdio: 'inherit' });
     console.log('\n============================================================================');
-    console.log('SUCCESS: Force-sync completed! All files uploaded to GitHub & Render Cloud.');
+    console.log('SUCCESS: Synchronized cleanly! All files uploaded to GitHub & Render Cloud.');
     console.log('Live Platform URL: https://egx-vuyy.onrender.com');
     console.log('Local Platform URL: http://localhost:3000');
     console.log('============================================================================');
-  } catch (forceErr) {
+  } catch (retryErr) {
     console.log('\n============================================================================');
-    console.log('Notice: Push interrupted. Please check network or complete GitHub auth in browser.');
+    console.log('Notice: Push paused due to network or conflict. Resolve manually without force.');
     console.log('============================================================================');
+    process.exitCode = 1;
   }
 }
