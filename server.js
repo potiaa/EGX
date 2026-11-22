@@ -1087,6 +1087,13 @@ const HalanBrokerage = {
       });
       clearTimeout(timer);
 
+      if (res.status === 401 || res.status === 403) {
+        if (isEgxMarketActiveNow() && TelegramBot.isConfigured()) {
+          TelegramBot.sendTokenHealthAlert(`انتهت صلاحية توكن حالا أثناء الجلسة (HTTP ${res.status})`).catch(() => {});
+        }
+        throw new Error(`انتهت صلاحية توكن حالا (${res.status} Unauthorized)`);
+      }
+
       const rawText = await res.text();
       const dataLine = rawText.split('\n').find(l => l.startsWith('data: '));
       if (dataLine) {
@@ -4077,6 +4084,10 @@ async function evaluateStockUnified(symbol, options = {}) {
         if (ghTr.exists && ghTr.data) TrackRecordStore.importAll(ghTr.data);
       } catch (e) {}
       try {
+        const ghLedger = await GitHubSync.readJson('data/notification_ledger.json');
+        if (ghLedger && ghLedger.exists && ghLedger.data) NotificationLedger.importAll(ghLedger.data);
+      } catch (e) {}
+      try {
         const ghWl = await GitHubSync.readJson('data/watchlist.json');
         if (ghWl && ghWl.exists && Array.isArray(ghWl.data) && ghWl.data.length > 0) {
           fs.writeFileSync(WatchlistAutoTracker.watchlistFile, JSON.stringify(ghWl.data, null, 2), 'utf8');
@@ -4350,10 +4361,10 @@ async function evaluateStockUnified(symbol, options = {}) {
         const spoofWarnings = [];
         for (const [sym, data] of Object.entries(summary.stocks || {})) {
           const dna = StockDnaStore.getProfile(sym);
-          if (dna && (dna.preCloseSurgeRatePct >= 35 || (data.orderFlow && data.orderFlow.matchedQty >= 30000))) {
+          if (dna && Number(dna.preCloseSurgeRatePct || 0) >= 35) {
             preCloseCandidates.push({
               symbol: sym,
-              surgeRate: dna.preCloseSurgeRatePct || 40,
+              surgeRate: Number(dna.preCloseSurgeRatePct),
               cvd: data.orderFlow?.matchedQty || 0
             });
           }
@@ -4369,10 +4380,13 @@ async function evaluateStockUnified(symbol, options = {}) {
 
         digestResult = await TelegramBot.sendPostSessionDigest({
           sessionDate: summary.sessionDate,
-          trackStats: TrackRecordStore.getStats(),
+          trackStats: TrackRecordStore.getStats(summary.sessionDate),
           preCloseCandidates: preCloseCandidates.slice(0, 3),
           spoofWarnings: spoofWarnings.slice(0, 3)
         });
+        if (GitHubSync.isConfigured()) {
+          GitHubSync.writeJson('data/notification_ledger.json', NotificationLedger.exportAll(), `chore: sync notification ledger ${summary.sessionDate}`).catch(() => {});
+        }
       } catch (e) {
         digestResult = { error: e.message };
       }
@@ -4747,6 +4761,9 @@ server.listen(PORT, '0.0.0.0', () => {
       .catch(() => {});
     GitHubSync.readJson('data/track_record.json')
       .then(gh => { if (gh && gh.exists && gh.data) TrackRecordStore.importAll(gh.data); })
+      .catch(() => {});
+    GitHubSync.readJson('data/notification_ledger.json')
+      .then(gh => { if (gh && gh.exists && gh.data) NotificationLedger.importAll(gh.data); })
       .catch(() => {});
   }
   if (process.platform === 'win32' && !process.env.RENDER && !process.env.NO_OPEN_BROWSER) {
