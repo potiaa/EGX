@@ -16,24 +16,27 @@ const CAIRO_DTF = new Intl.DateTimeFormat("sv-SE", {
   hour: "2-digit", minute: "2-digit", second: "2-digit",
   hour12: false
 });
-let _cairoOffsetSec = 7200;
-let _cairoOffsetCheckedAt = 0;
+const DAY_OFFSET_CACHE = new Map();
+
 function getCairoOffsetSec(refSec) {
-  const now = Date.now();
-  if (now - _cairoOffsetCheckedAt > 600000) {
-    _cairoOffsetCheckedAt = now;
-    try {
-      const sampleMs = refSec ? refSec * 1000 : now;
-      const parts = CAIRO_DTF.formatToParts(new Date(sampleMs));
-      const map = {};
-      for (const p of parts) map[p.type] = p.value;
-      const cairoUtcMs = Date.UTC(+map.year, +map.month - 1, +map.day, +map.hour, +map.minute, +map.second);
-      _cairoOffsetSec = Math.round((cairoUtcMs - sampleMs) / 1000);
-    } catch (e) {
-      _cairoOffsetSec = 7200;
-    }
+  const dayKey = Math.floor((Number(refSec) || (Date.now() / 1000)) / 86400);
+  const cached = DAY_OFFSET_CACHE.get(dayKey);
+  if (cached !== undefined) return cached;
+
+  let off = 7200;
+  try {
+    const sampleMs = refSec ? (Number(refSec) > 1e11 ? Number(refSec) : Number(refSec) * 1000) : Date.now();
+    const parts = CAIRO_DTF.formatToParts(new Date(sampleMs));
+    const map = {};
+    for (const p of parts) map[p.type] = p.value;
+    const cairoUtcMs = Date.UTC(+map.year, +map.month - 1, +map.day, +map.hour, +map.minute, +map.second);
+    off = Math.round((cairoUtcMs - sampleMs) / 1000);
+  } catch (e) {
+    off = 7200;
   }
-  return _cairoOffsetSec;
+  DAY_OFFSET_CACHE.set(dayKey, off);
+  if (DAY_OFFSET_CACHE.size > 2000) DAY_OFFSET_CACHE.clear();
+  return off;
 }
 function fastCairoParts(unixSec) {
   const sec = Number(unixSec) > 1e11 ? Math.floor(Number(unixSec) / 1000) : Number(unixSec);

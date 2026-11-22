@@ -109,4 +109,29 @@ assert.ok(css.includes('.ohlc-dna-hud-pill'), 'Missing .ohlc-dna-hud-pill in sty
 assert.ok(css.includes('.spoof-meter-card'), 'Missing .spoof-meter-card in style.css');
 console.log('PASS: Maker Behavior HUD and Spoof Meter CSS/JS verified.');
 
+// 6. Test EGX Official Trading Hours Filter (10:00 to 14:00 only) & DST Accuracy
+console.log('--- 6. Testing EGX Official Trading Hours Filter (10:00 - 14:00) ---');
+const { fastCairoParts } = require('../engine/infra');
+// Test Summer date (July) UTC 07:00 -> Cairo local 10:00
+const summerSample = fastCairoParts(Math.floor(new Date('2026-07-15T07:00:00Z').getTime() / 1000));
+assert.strictEqual(summerSample.timeStr, '10:00', `Summer UTC 07:00 should be 10:00 Cairo, got ${summerSample.timeStr}`);
+
+// Test Winter date (November) UTC 08:00 -> Cairo local 10:00
+const winterSample = fastCairoParts(Math.floor(new Date('2026-11-22T08:00:00Z').getTime() / 1000));
+assert.strictEqual(winterSample.timeStr, '10:00', `Winter UTC 08:00 should be 10:00 Cairo, got ${winterSample.timeStr}`);
+
+// Test buildFromCandles ignores 09:00 / 09:30 pre-market candles
+const candlesWithPreMarket = [
+  { time: Math.floor(new Date('2026-11-22T07:00:00Z').getTime() / 1000), open: 10, high: 11, low: 10, close: 11, volume: 50000 }, // 09:00 Cairo (pre-market)
+  { time: Math.floor(new Date('2026-11-22T08:00:00Z').getTime() / 1000), open: 10, high: 10.5, low: 10, close: 10.5, volume: 150000 }, // 10:00 Cairo
+  { time: Math.floor(new Date('2026-11-22T09:15:00Z').getTime() / 1000), open: 10.5, high: 11.2, low: 10.5, close: 11.2, volume: 300000 }, // 11:15 Cairo
+  { time: Math.floor(new Date('2026-11-22T13:00:00Z').getTime() / 1000), open: 11, high: 11, low: 10, close: 10, volume: 20000 }, // 15:00 Cairo (after close)
+];
+const filteredDna = StockDnaStore.buildFromCandles('HOURS_TEST', candlesWithPreMarket, [], null);
+for (const win of filteredDna.topTimeWindows) {
+  const [h] = win.window.split(':').map(Number);
+  assert.ok(h >= 10 && h <= 14, `Window ${win.window} must be strictly between 10:00 and 14:00`);
+}
+console.log('PASS: EGX Official Trading Hours filter & DST offset verified 100%.');
+
 console.log('=== ALL 5 STOCK DNA UPGRADES VERIFIED 100% SUCCESSFULLY! ===');

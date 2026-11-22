@@ -82,8 +82,13 @@ const StockDnaStore = {
       if (!byDay.has(cairoDate)) byDay.set(cairoDate, []);
       byDay.get(cairoDate).push({ ...c, timeStr });
 
-      // 15-minute bucket + special last-minute bucket (14:10-14:15)
+      // 15-minute bucket strictly within continuous trading hours (10:00 to 14:00)
       const hh = fp.hh, mm = fp.mi;
+      // الجلسة الفعلية للبورصة المصرية تبدأ من 10:00 ص حتى 02:00 م (14:00)
+      if (hh < 10 || hh > 14 || (hh === 14 && mm > 0)) {
+        continue;
+      }
+
       const bucketMin = Math.floor(mm / 15) * 15;
       const bucketKey = `${String(hh).padStart(2, '0')}:${String(bucketMin).padStart(2, '0')}`;
       const b = bucketStats.get(bucketKey) || { bucket: bucketKey, volSum: 0, bullBars: 0, totalBars: 0, avgMovePct: 0 };
@@ -95,7 +100,7 @@ const StockDnaStore = {
       bucketStats.set(bucketKey, b);
     }
 
-    // Morning Shakeout Analysis (First hour dip below open followed by positive close)
+    // Morning Shakeout Analysis (First hour 10:00 - 11:00 dip below open followed by positive close)
     let shakeoutDays = 0;
     let totalDays = 0;
     let shakeoutDipSum = 0;
@@ -106,7 +111,7 @@ const StockDnaStore = {
       totalDays++;
       const dayOpen = Number(dayCandles[0].open);
       const dayClose = Number(dayCandles[dayCandles.length - 1].close);
-      const firstHour = dayCandles.filter(x => x.timeStr <= '11:00');
+      const firstHour = dayCandles.filter(x => x.timeStr >= '10:00' && x.timeStr <= '11:00');
       const minFirstHour = firstHour.length ? Math.min(...firstHour.map(x => Number(x.low))) : dayOpen;
 
       if (dayOpen > 0 && minFirstHour < dayOpen * 0.993 && dayClose > dayOpen) {
@@ -114,8 +119,8 @@ const StockDnaStore = {
         shakeoutDipSum += ((dayOpen - minFirstHour) / dayOpen) * 100;
       }
 
-      // Check last-minute / pre-closing aggressive surge (14:00 - 14:15)
-      const preCloseBars = dayCandles.filter(x => x.timeStr >= '14:00' && x.timeStr <= '14:15');
+      // Check pre-closing aggressive surge (13:45 - 14:00)
+      const preCloseBars = dayCandles.filter(x => x.timeStr >= '13:45' && x.timeStr <= '14:00');
       if (preCloseBars.length) {
         const preOpen = Number(preCloseBars[0].open);
         const preClose = Number(preCloseBars[preCloseBars.length - 1].close);
@@ -126,7 +131,11 @@ const StockDnaStore = {
     }
 
     const topTimeWindows = Array.from(bucketStats.values())
-      .filter(b => b.totalBars >= 3)
+      .filter(b => {
+        if (b.totalBars < 3) return false;
+        const [h, m] = b.bucket.split(':').map(Number);
+        return h >= 10 && (h < 14 || (h === 14 && m === 0));
+      })
       .sort((a, b) => (b.bullBars / b.totalBars) - (a.bullBars / a.totalBars))
       .slice(0, 3)
       .map(b => ({

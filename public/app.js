@@ -3556,7 +3556,11 @@ async function openStockDnaModal(targetSym = null) {
       body.innerHTML = '<div style="color:var(--text-muted); text-align:center; padding:20px;">لا تتوفر بيانات تاريخية كافية لهذا السهم بعد.</div>';
       return;
     }
-    const windowsHtml = (p.topTimeWindows || []).map(w =>
+    const validWindows = (p.topTimeWindows || []).filter(w => {
+      const [h, m] = (w.window || '').split(':').map(Number);
+      return h >= 10 && (h < 14 || (h === 14 && m === 0));
+    });
+    const windowsHtml = validWindows.map(w =>
       `<span class="ai-dock-btn" style="cursor:default;">⏰ ${w.window} (صعود ${w.bullishPct}% | متوسط +${w.avgMovePct}%)</span>`
     ).join(' ');
 

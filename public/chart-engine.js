@@ -643,7 +643,14 @@ const CustomChartEngine = {
     if (dna && (dna.morningShakeoutRatePct > 0 || (dna.topTimeWindows && dna.topTimeWindows.length))) {
       const shakeRate = Number(dna.morningShakeoutRatePct || 0);
       const shakeDip = dna.avgShakeoutDipPct ? `(-${dna.avgShakeoutDipPct}%)` : '';
-      const topWin = (dna.topTimeWindows && dna.topTimeWindows[0]) ? dna.topTimeWindows[0].window : '';
+      let topWin = '';
+      if (dna.topTimeWindows && dna.topTimeWindows.length) {
+        const validWin = dna.topTimeWindows.find(w => {
+          const [h, m] = (w.window || '').split(':').map(Number);
+          return h >= 10 && (h < 14 || (h === 14 && m === 0));
+        });
+        if (validWin) topWin = validWin.window;
+      }
       dnaBadgeHtml = `
         <div class="ohlc-dna-hud-pill" onclick="window.openStockDnaModal && window.openStockDnaModal('${clean}')" title="انقر لعرض بطاقة بصمة الميكر الكاملة لهذا السهم">
           ${shakeRate >= 35 ? `<span class="dna-pill-seg dna-pill-shake"><span class="dna-pill-icon">⚠️</span> <span class="dna-pill-txt">نفضة ${shakeRate}% ${shakeDip}</span></span>` : ''}

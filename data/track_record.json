@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-11-22T01:42:01.115Z",
+  "updatedAt": "2026-11-22T02:04:45.028Z",
   "signals": [
     {
       "id": "SIG_FWRY_20261114_1000",
@@ -16,7 +16,7 @@
         "buyPct": 50,
         "nearBidRatio": 50
       },
-      "signalTime": 1795311721,
+      "signalTime": 1795313085,
       "entry": 10,
       "tp1": 10.4,
       "tp2": 10.8,
@@ -44,8 +44,8 @@
       "earlyExitWarning": false,
       "pnlPct": 3.45,
       "lastPrice": 10.42,
-      "createdAt": 1795311721112,
-      "tp1HitAt": 1795311721115,
+      "createdAt": 1795313085026,
+      "tp1HitAt": 1795313085028,
       "tp2HitAt": null,
       "closedAt": null,
       "closeReason": null,
