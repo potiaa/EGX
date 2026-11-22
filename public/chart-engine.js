@@ -31,9 +31,81 @@ const CustomChartEngine = {
   activeTradeSetup: null,
   showTradeSetupOverlay: true,
   tradePriceLines: [],
+  _cachedCanvasSize: { w: 800, h: 380 },
+  _workerReqId: 0,
+  _workerVipCache: new Map(),
+  _workerVpCache: new Map(),
   quantWorker: (typeof Worker !== 'undefined') ? (() => { try { return new Worker('quant-worker.js'); } catch(e) { return null; } })() : null,
   dnaCache: new Map(),
   dnaFetching: new Set(),
+
+  escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  },
+
+  getCairoPartsFrontend(msOrSec = Date.now()) {
+    const ms = Number(msOrSec) > 1e11 ? Number(msOrSec) : Number(msOrSec) * 1000;
+    const d = new Date(ms);
+    if (!this._cairoDtf) {
+      this._cairoDtf = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'Africa/Cairo',
+        weekday: 'short',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false
+      });
+    }
+    const parts = {};
+    for (const p of this._cairoDtf.formatToParts(d)) parts[p.type] = p.value;
+    const hh = Number(parts.hour === '24' ? 0 : parts.hour);
+    const mi = Number(parts.minute);
+    const wkMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+    return {
+      day: wkMap[parts.weekday] ?? 0,
+      dateStr: `${parts.year}-${parts.month}-${parts.day}`,
+      timeStr: `${String(hh).padStart(2, '0')}:${String(mi).padStart(2, '0')}`,
+      hh,
+      mi,
+      minutesOfDay: hh * 60 + mi
+    };
+  },
+
+  initQuantWorkerListener() {
+    if (!this.quantWorker || this._workerListenerBound) return;
+    this._workerListenerBound = true;
+    this.quantWorker.onmessage = (e) => {
+      const { id, type, result } = e.data || {};
+      if (!result) return;
+      if (type === 'CALC_VIP_SERIES' && this._workerPendingKey) {
+        this._workerVipCache.set(this._workerPendingKey, result);
+        if (this._workerVipCache.size > 12) {
+          const first = this._workerVipCache.keys().next().value;
+          if (first) this._workerVipCache.delete(first);
+        }
+        if (this.indicatorSeries.vip_cvd?.series && result.cvd) this.indicatorSeries.vip_cvd.series.setData(result.cvd);
+        if (this.indicatorSeries.vip_rvol?.series && result.rvol) this.indicatorSeries.vip_rvol.series.setData(result.rvol);
+        if (this.indicatorSeries.vip_squeeze?.series && result.squeeze) this.indicatorSeries.vip_squeeze.series.setData(result.squeeze);
+        if (this.indicatorSeries.vip_rs?.series && result.rs) this.indicatorSeries.vip_rs.series.setData(result.rs);
+        if (this.indicatorSeries.vip_mvwap?.series && result.mvwap) this.indicatorSeries.vip_mvwap.series.setData(result.mvwap);
+        this.updateIndicatorsLegend();
+      } else if (type === 'CALC_VOLUME_PROFILE' && this._workerVpPendingKey) {
+        this._workerVpCache.set(this._workerVpPendingKey, result);
+        if (this._workerVpCache.size > 8) {
+          const first = this._workerVpCache.keys().next().value;
+          if (first) this._workerVpCache.delete(first);
+        }
+        if (this.isVolumeProfileActive) this.redrawCanvas();
+      }
+    };
+  },
 
   async fetchDnaForSymbol(sym) {
     if (!sym || this.dnaCache.has(sym)) return this.dnaCache.get(sym);
@@ -488,15 +560,19 @@ const CustomChartEngine = {
     }
 
     this.isInitialized = true;
-
+    this.initQuantWorkerListener();
     this.initDrawingCanvas();
     this.initHeaderDropdowns();
     this.mainChart.timeScale().subscribeVisibleTimeRangeChange(() => this.redrawCanvas());
     this.loadDrawings();
-    
-
-
     this.initSplitter();
+
+    const chartWrapperEl = document.getElementById('lwMainChart');
+    if (chartWrapperEl && typeof ResizeObserver !== 'undefined' && !this._hasResizeObserver) {
+      this._hasResizeObserver = true;
+      const ro = new ResizeObserver(() => this.resize());
+      ro.observe(chartWrapperEl);
+    }
 
     if (!this._hasWindowResizeListener) {
       this._hasWindowResizeListener = true;
@@ -592,9 +668,8 @@ const CustomChartEngine = {
     }
 
     let tfLabel = this.activeInterval || 'D';
-    if (tfLabel === 'D' || tfLabel === '1D') tfLabel = 'يومي';
-    else if (tfLabel === 'W' || tfLabel === '1W') tfLabel = 'أسبوعي';
-    else if (tfLabel === 'M' || tfLabel === '1M') tfLabel = 'شهري';
+    const tfMap = { '1': '1د', '5': '5د', '15': '15د', '60': 'ساعة', 'D': 'يومي', '1D': 'يومي', 'W': 'أسبوعي', '1W': 'أسبوعي', 'M': 'شهري', '1M': 'شهري' };
+    tfLabel = tfMap[tfLabel] || tfLabel;
 
     const vol = volume || candle.volume || 0;
     let volFormatted = '';
@@ -642,17 +717,18 @@ const CustomChartEngine = {
     let dnaBadgeHtml = '';
     if (dna && (dna.morningShakeoutRatePct > 0 || (dna.topTimeWindows && dna.topTimeWindows.length))) {
       const shakeRate = Number(dna.morningShakeoutRatePct || 0);
-      const shakeDip = dna.avgShakeoutDipPct ? `(-${dna.avgShakeoutDipPct}%)` : '';
+      const shakeDip = dna.avgShakeoutDipPct ? `(-${this.escapeHtml(dna.avgShakeoutDipPct)}%)` : '';
       let topWin = '';
       if (dna.topTimeWindows && dna.topTimeWindows.length) {
         const validWin = dna.topTimeWindows.find(w => {
           const [h, m] = (w.window || '').split(':').map(Number);
-          return h >= 10 && (h < 14 || (h === 14 && m === 0));
+          return h >= 10 && (h < 14 || (h === 14 && m <= 14));
         });
-        if (validWin) topWin = validWin.window;
+        if (validWin) topWin = this.escapeHtml(validWin.window);
       }
+      const safeCleanSym = this.escapeHtml(clean);
       dnaBadgeHtml = `
-        <div class="ohlc-dna-hud-pill" onclick="window.openStockDnaModal && window.openStockDnaModal('${clean}')" title="انقر لعرض بطاقة بصمة الميكر الكاملة لهذا السهم">
+        <div class="ohlc-dna-hud-pill" onclick="window.openStockDnaModal && window.openStockDnaModal('${safeCleanSym}')" title="انقر لعرض بطاقة بصمة الميكر الكاملة لهذا السهم">
           ${shakeRate >= 35 ? `<span class="dna-pill-seg dna-pill-shake"><span class="dna-pill-icon">⚠️</span> <span class="dna-pill-txt">نفضة ${shakeRate}% ${shakeDip}</span></span>` : ''}
           ${topWin ? `<span class="dna-pill-seg dna-pill-win"><span class="dna-pill-icon">⏰</span> <span class="dna-pill-txt">ذروة ${topWin}</span></span>` : ''}
           <span class="dna-pill-seg dna-pill-more">🧬</span>
@@ -660,18 +736,24 @@ const CustomChartEngine = {
       `;
     }
 
+    const safeName = this.escapeHtml(arabicName);
+    const safeClean = this.escapeHtml(clean);
+    const safeTf = this.escapeHtml(tfLabel);
+    const safeMarket = this.escapeHtml(market);
+    const safeLogo = logoUrl ? this.escapeHtml(logoUrl) : '';
+
     bar.innerHTML = `
       <div class="ohlc-items-wrap">
         <div class="ohlc-sym-badge">
-          ${logoUrl
-            ? `<span class="ohlc-sym-avatar has-logo"><img src="${logoUrl}" alt="${clean}" class="ohlc-sym-logo-img" onerror="this.parentElement.style.display='none';" /></span>`
-            : `<span class="ohlc-sym-avatar ohlc-sym-ticker-avatar">${avatarChar}</span>`
+          ${safeLogo
+            ? `<span class="ohlc-sym-avatar has-logo"><img src="${safeLogo}" alt="${safeClean}" class="ohlc-sym-logo-img" onerror="this.parentElement.style.display='none';" /></span>`
+            : `<span class="ohlc-sym-avatar ohlc-sym-ticker-avatar">${this.escapeHtml(avatarChar)}</span>`
           }
-          <span class="ohlc-sym-title">${arabicName}</span>
+          <span class="ohlc-sym-title">${safeName}</span>
           <span class="ohlc-sym-dot">·</span>
-          <span class="ohlc-sym-tf">${tfLabel}</span>
+          <span class="ohlc-sym-tf">${safeTf}</span>
           <span class="ohlc-sym-dot">·</span>
-          <span class="ohlc-sym-market">${market}</span>
+          <span class="ohlc-sym-market">${safeMarket}</span>
         </div>
         ${dnaBadgeHtml}
         <div class="ohlc-metrics-wrap">
@@ -1116,16 +1198,10 @@ const CustomChartEngine = {
       return true;
     }
     try {
-      const now = new Date();
-      const cairoStr = now.toLocaleString("en-US", { timeZone: "Africa/Cairo" });
-      const cairoTime = new Date(cairoStr);
-      const day = cairoTime.getDay(); // 0 = Sun, ..., 4 = Thu
-      if (day === 5 || day === 6) return false;
-      const h = cairoTime.getHours();
-      const m = cairoTime.getMinutes();
-      const totalMin = h * 60 + m;
-      // جلسة التداول الرسمية من 10:00 ص حتى 14:35 م
-      return (totalMin >= 600 && totalMin <= 875);
+      const cairo = this.getCairoPartsFrontend(Date.now());
+      if (cairo.day === 5 || cairo.day === 6) return false;
+      // التداول المستمر (10:00 ص - 02:15 م) + مزاد الإغلاق الرسمي (02:15 - 02:30 م)
+      return (cairo.minutesOfDay >= 600 && cairo.minutesOfDay <= 870);
     } catch (e) {
       return false;
     }
@@ -1171,6 +1247,7 @@ const CustomChartEngine = {
     else if (rawTf === '15' || rawTf === '15m') stepSec = 900;
     else if (rawTf === '60' || rawTf === '1h' || rawTf === '1H') stepSec = 3600;
 
+    const nowSec = Math.floor(Date.now() / 1000);
     if (stepSec > 0) {
       const currentBucketTime = Math.floor(nowSec / stepSec) * stepSec;
       if (currentBucketTime > lastCandle.time) {
@@ -1200,15 +1277,13 @@ const CustomChartEngine = {
         return;
       }
     } else if (tf === 'D') {
-      const lastDate = new Date(lastCandle.time * 1000);
-      const nowDate = new Date();
-      const isSameDay = lastDate.getUTCFullYear() === nowDate.getUTCFullYear() &&
-                        lastDate.getUTCMonth() === nowDate.getUTCMonth() &&
-                        lastDate.getUTCDate() === nowDate.getUTCDate();
+      const lastCairo = this.getCairoPartsFrontend(lastCandle.time);
+      const nowCairo = this.getCairoPartsFrontend(Date.now());
+      const isSameDay = lastCairo.dateStr === nowCairo.dateStr;
 
-      if (!isSameDay && nowDate.getUTCHours() >= 8) {
-        const cairoDateStr = nowDate.toLocaleDateString('sv-SE', { timeZone: 'Africa/Cairo' });
-        const todayStartSec = Math.floor(new Date(cairoDateStr + 'T10:00:00+02:00').getTime() / 1000);
+      if (!isSameDay && nowCairo.minutesOfDay >= 600) {
+        // Compute 10:00 Cairo start timestamp accurately regardless of summer/winter DST
+        const todayStartSec = nowSec - ((nowCairo.hh - 10) * 3600 + nowCairo.mi * 60);
         if (todayStartSec > lastCandle.time) {
           const newDayCandle = {
             time: todayStartSec,
@@ -1388,9 +1463,6 @@ const CustomChartEngine = {
         const chk = document.getElementById('ind_m_' + k);
         if (chk) chk.checked = Boolean(v);
       }
-      const list = Object.keys(this.activeIndicators || {}).filter(k => this.activeIndicators[k]);
-      const countBadge = document.getElementById('tvIndCountNum');
-      if (countBadge) countBadge.innerText = list.length;
     } catch (e) {}
   },
 
@@ -1580,7 +1652,7 @@ const CustomChartEngine = {
       let cVol = 0, cPV = 0, cPV2 = 0, curDay = null;
       const u1 = [], l1 = [], u2 = [], l2 = [];
       for (const c of sortedC) {
-        const dStr = new Date(c.time * 1000).toDateString();
+        const dStr = this.getCairoPartsFrontend(c.time).dateStr;
         if (dStr !== curDay) { curDay = dStr; cVol = 0; cPV = 0; cPV2 = 0; }
         const tp = (Number(c.high) + Number(c.low) + Number(c.close)) / 3;
         const v = Math.max(1, Number(c.volume) || 1);
@@ -1603,16 +1675,16 @@ const CustomChartEngine = {
       this.indicatorSeries.vip_vwap_l2 = { series: sL2, isSub: false };
     }
 
-    // VIP 2: MVWAP Predicted Close Line
+    // VIP 2: True Multi-Session MVWAP (Up to 5 Cairo sessions)
     if (this.activeIndicators.vip_mvwap) {
       const cfg = this.getIndicatorSettings('vip_mvwap');
-      const mvwapArr = this.calcVWAP(this.candlesData);
+      const mvwapArr = this.calcMVWAP(this.candlesData, 5);
       const sMv = this.mainChart.addLineSeries({ color: cfg.color || '#f59e0b', lineWidth: cfg.lineWidth || 2, lineStyle: 3, title: '', priceLineVisible: true });
       sMv.setData(mvwapArr);
       this.indicatorSeries.vip_mvwap = { series: sMv, isSub: false, name: 'VIP MVWAP Close' };
     }
 
-    // VIP SubChart Indicators (CVD, RVOL, TTM Squeeze, RS vs EGX30)
+    // VIP SubChart Indicators (CVD, RVOL, TTM Squeeze, RS vs EGX30) — Web Worker accelerated
     if (this.activeIndicators.vip_cvd || this.activeIndicators.vip_rvol || this.activeIndicators.vip_squeeze || this.activeIndicators.vip_rs) {
       const cvdCfg = this.getIndicatorSettings('vip_cvd');
       const rvolCfg = this.getIndicatorSettings('vip_rvol');
@@ -1620,30 +1692,50 @@ const CustomChartEngine = {
       const rsCfg = this.getIndicatorSettings('vip_rs');
       const sqzPeriod = Math.max(5, Number(sqzCfg.period || 20));
       const rvolSpike = Number(rvolCfg.spikeThreshold || 2.0);
+      const egx30Ret = Number((this.quantOverlayData && this.quantOverlayData.egx30ChangePct) ?? (typeof window !== 'undefined' ? window._egx30ChangePct : 0) ?? 0);
 
       const sortedC = [...this.candlesData].sort((a, b) => a.time - b.time);
-      const vols = sortedC.map(c => Number(c.volume || 0));
-      const avgV = vols.length ? vols.reduce((s, v) => s + v, 0) / vols.length : 1;
-      let runCvd = 0;
-      const cvdData = [], rvolData = [], sqzData = [], rsData = [];
-      const firstCl = sortedC.length ? Number(sortedC[0].close || 1) : 1;
+      const lastBarT = sortedC.length ? sortedC[sortedC.length - 1].time : 0;
+      const wKey = `${this.currentSymbol}_${sortedC.length}_${lastBarT}_${egx30Ret}_${sqzPeriod}_${rvolSpike}`;
+      let workerCached = this._workerVipCache.get(wKey);
 
-      for (let i = 0; i < sortedC.length; i++) {
-        const c = sortedC[i];
-        const rng = Math.max(0.0001, Number(c.high) - Number(c.low));
-        const delta = Math.round(Number(c.volume || 0) * ((Number(c.close) - Number(c.open)) / rng));
-        runCvd += delta;
-        cvdData.push({ time: Number(c.time), value: runCvd, color: delta >= 0 ? (cvdCfg.upColor || '#10b981') : (cvdCfg.downColor || '#ef4444') });
-        const rv = avgV > 0 ? Number((Number(c.volume || 0) / avgV).toFixed(2)) : 1;
-        rvolData.push({ time: Number(c.time), value: rv, color: rv >= rvolSpike ? (rvolCfg.color || '#fbbf24') : (rv >= 1.2 ? '#38bdf8' : 'rgba(148,163,184,0.45)') });
-        const pct = firstCl > 0 ? ((Number(c.close) - firstCl) / firstCl) * 100 : 0;
-        rsData.push({ time: Number(c.time), value: Number(pct.toFixed(2)) });
-        if (i >= sqzPeriod - 1) {
-          const sl = sortedC.slice(i - sqzPeriod + 1, i + 1);
-          const sma = sl.reduce((s, x) => s + Number(x.close), 0) / sqzPeriod;
-          const midHL = (Math.max(...sl.map(x => x.high)) + Math.min(...sl.map(x => x.low))) / 2;
-          const mom = Number((Number(c.close) - (midHL + sma) / 2).toFixed(3));
-          sqzData.push({ time: Number(c.time), value: mom, color: mom >= 0 ? (sqzCfg.color || '#10b981') : '#ef4444' });
+      if (!workerCached && this.quantWorker) {
+        this._workerPendingKey = wKey;
+        this.quantWorker.postMessage({
+          id: ++this._workerReqId,
+          type: 'CALC_VIP_SERIES',
+          payload: { candles: sortedC, egx30ReturnPct: egx30Ret, sqzPeriod, rvolSpike }
+        });
+      }
+
+      const cvdData = workerCached ? workerCached.cvd : [];
+      const rvolData = workerCached ? workerCached.rvol : [];
+      const sqzData = workerCached ? workerCached.squeeze : [];
+      const rsData = workerCached ? workerCached.rs : [];
+
+      if (!workerCached) {
+        const vols = sortedC.map(c => Number(c.volume || 0));
+        const avgV = vols.length ? vols.reduce((s, v) => s + v, 0) / vols.length : 1;
+        let runCvd = 0;
+        const firstCl = sortedC.length ? Number(sortedC[0].close || 1) : 1;
+        for (let i = 0; i < sortedC.length; i++) {
+          const c = sortedC[i];
+          const rng = Math.max(0.0001, Number(c.high) - Number(c.low));
+          const delta = Math.round(Number(c.volume || 0) * ((Number(c.close) - Number(c.open)) / rng));
+          runCvd += delta;
+          cvdData.push({ time: Number(c.time), value: runCvd, color: delta >= 0 ? (cvdCfg.upColor || '#10b981') : (cvdCfg.downColor || '#ef4444') });
+          const rv = avgV > 0 ? Number((Number(c.volume || 0) / avgV).toFixed(2)) : 1;
+          rvolData.push({ time: Number(c.time), value: rv, color: rv >= rvolSpike ? (rvolCfg.color || '#fbbf24') : (rv >= 1.2 ? '#38bdf8' : 'rgba(148,163,184,0.45)') });
+          const pct = firstCl > 0 ? ((Number(c.close) - firstCl) / firstCl) * 100 : 0;
+          const progress = sortedC.length > 1 ? (i / (sortedC.length - 1)) : 1;
+          rsData.push({ time: Number(c.time), value: Number((pct - (egx30Ret * progress)).toFixed(2)) });
+          if (i >= sqzPeriod - 1) {
+            const sl = sortedC.slice(i - sqzPeriod + 1, i + 1);
+            const sma = sl.reduce((s, x) => s + Number(x.close), 0) / sqzPeriod;
+            const midHL = (Math.max(...sl.map(x => x.high)) + Math.min(...sl.map(x => x.low))) / 2;
+            const mom = Number((Number(c.close) - (midHL + sma) / 2).toFixed(3));
+            sqzData.push({ time: Number(c.time), value: mom, color: mom >= 0 ? (sqzCfg.color || '#10b981') : '#ef4444' });
+          }
         }
       }
 
@@ -1780,7 +1872,7 @@ const CustomChartEngine = {
       if (this.quantOverlayData && this.quantOverlayData.vwap && this.quantOverlayData.vwap.mvwap > 0) {
         return Number(this.quantOverlayData.vwap.mvwap).toFixed(2);
       }
-      const v = this.calcVWAP(this.candlesData);
+      const v = this.calcMVWAP(this.candlesData, 5);
       return v.length ? v[v.length - 1].value.toFixed(2) : '';
     }
     if (key === 'vip_smc') {
@@ -1816,8 +1908,10 @@ const CustomChartEngine = {
         return `${rs > 0 ? '+' : ''}${rs.toFixed(2)}%`;
       }
       const firstCl = Number(this.candlesData[0]?.close || 1);
-      const pct = firstCl > 0 ? ((Number(last.close) - firstCl) / firstCl) * 100 : 0;
-      return `${pct > 0 ? '+' : ''}${pct.toFixed(2)}%`;
+      const rawPct = firstCl > 0 ? ((Number(last.close) - firstCl) / firstCl) * 100 : 0;
+      const egx30Ret = Number(typeof window !== 'undefined' ? (window._egx30ChangePct || 0) : 0);
+      const rsPct = rawPct - egx30Ret;
+      return `${rsPct > 0 ? '+' : ''}${rsPct.toFixed(2)}%`;
     }
     return '';
   },
@@ -2255,8 +2349,6 @@ const CustomChartEngine = {
     if (!legendEl) return;
 
     const list = this.getAllIndicatorsCatalog().filter(item => this.activeIndicators[item.key]);
-    const countBadge = document.getElementById('tvIndCountNum');
-    if (countBadge) countBadge.innerText = list.length;
 
     if (!list.length) {
       legendEl.innerHTML = '';
@@ -2274,13 +2366,14 @@ const CustomChartEngine = {
     }
 
     const itemsHtml = list.map(item => {
-      const val = this.getIndicatorValue(item.key);
+      const val = this.escapeHtml(this.getIndicatorValue(item.key));
+      const safeLabel = this.escapeHtml(item.label);
       const isConfigurable = item.key !== 'volume';
       const vipBadge = item.isVip ? `<span class="vip-mini-tag" style="margin-left:3px;">VIP</span>` : '';
       return `
         <div class="legend-badge ${item.isVip ? 'legend-badge-vip' : ''}" data-key="${item.key}">
           <span class="leg-dot" style="background:${item.color};"></span>
-          ${vipBadge}<span class="leg-label">${item.label}</span>
+          ${vipBadge}<span class="leg-label">${safeLabel}</span>
           ${val ? `<strong class="leg-val" style="color:${item.color};">${val}</strong>` : ''}
           ${isConfigurable ? `<button class="btn-leg-ctrl" onclick="event.stopPropagation(); CustomChartEngine.openIndicatorSettings('${item.key}')" title="تعديل الإعدادات">⚙️</button>` : ''}
           <button class="btn-leg-ctrl" onclick="event.stopPropagation(); CustomChartEngine.toggleIndicator('${item.key}')" title="إخفاء/إظهار">👁️</button>
@@ -2453,11 +2546,6 @@ const CustomChartEngine = {
 
     const vpBtn = document.getElementById('btnToggleVolProfile');
     if (vpBtn) vpBtn.classList.toggle('active', this.isVolumeProfileActive);
-
-    const ctSelect = document.getElementById('candleTypeSelect');
-    if (ctSelect && this.activeCandleType) {
-      ctSelect.value = this.activeCandleType;
-    }
   },
 
   resizeDrawingCanvas() {
@@ -2467,6 +2555,7 @@ const CustomChartEngine = {
 
     const w = mainEl.clientWidth || 800;
     const h = mainEl.clientHeight || 380;
+    this._cachedCanvasSize = { w, h };
     const dpr = window.devicePixelRatio || 1;
 
     canvas.width = w * dpr;
@@ -3190,8 +3279,8 @@ const CustomChartEngine = {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const w = canvas.clientWidth;
-    const h = canvas.clientHeight;
+    const w = (this._cachedCanvasSize && this._cachedCanvasSize.w) || canvas.clientWidth || 800;
+    const h = (this._cachedCanvasSize && this._cachedCanvasSize.h) || canvas.clientHeight || 380;
     ctx.clearRect(0, 0, w, h);
 
     // 1. رسم بروفايل الحجم والسيولة الأفقي (Volume Profile / POC)
@@ -3946,14 +4035,6 @@ const CustomChartEngine = {
     }
   },
 
-  openColorPickerForModal(event) {
-    if (event) event.stopPropagation();
-    this.initColorPickerPopup();
-    const curColor = (this.selectedDrawing && this.selectedDrawing.color) ? this.selectedDrawing.color : '#2962ff';
-    const curOpacity = (this.selectedDrawing && this.selectedDrawing.opacity != null) ? this.selectedDrawing.opacity : 100;
-    this.updateOpacityValue(curOpacity);
-  },
-
   closeColorPicker() {
     const popup = document.getElementById('tvColorPickerPopup');
     if (popup) popup.classList.add('hidden');
@@ -4501,13 +4582,6 @@ const CustomChartEngine = {
     this.closeTfMenu();
   },
 
-  toggleTfMenu(e) {
-    if (e) e.stopPropagation();
-    const menu = document.getElementById('tvTfDropdownMenu');
-    if (!menu) return;
-    menu.classList.toggle('hidden');
-  },
-
   closeTfMenu() {
     const menu = document.getElementById('tvTfDropdownMenu');
     if (menu) {
@@ -4662,49 +4736,7 @@ const CustomChartEngine = {
     document.querySelectorAll('.clt-flyout-menu').forEach(m => m.classList.remove('active'));
   },
 
-  toggleIndicatorsListMenu() {
-    const menu = document.getElementById('tvIndQuickMenu');
-    if (!menu) return;
-    if (!menu.classList.contains('hidden')) {
-      menu.classList.add('hidden');
-      return;
-    }
-    this.renderIndicatorsQuickMenu();
-    menu.classList.remove('hidden');
-  },
-
-  renderIndicatorsQuickMenu() {
-    const menu = document.getElementById('tvIndQuickMenu');
-    if (!menu) return;
-
-    const list = this.getAllIndicatorsCatalog().filter(item => this.activeIndicators[item.key]);
-
-    // تحديث رقم الشارة المجمعة [ 7 ˅ ]
-    const countBadge = document.getElementById('tvIndCountNum');
-    if (countBadge) countBadge.innerText = list.length;
-
-    menu.innerHTML = `
-      <div class="tv-iq-header">
-        <span>المؤشرات النشطة (${list.length})</span>
-        <button class="tv-iq-add-btn" onclick="openIndicatorsModal()">+ إضافة مؤشر</button>
-      </div>
-      <div class="tv-iq-items">
-        ${list.map(item => `
-          <div class="tv-iq-row">
-            <span class="tv-iq-dot" style="background:${item.color};"></span>
-            <span class="tv-iq-name">${item.isVip ? '<span class="vip-mini-tag">VIP</span> ' : ''}${item.fullLabel || item.label}</span>
-            <div class="tv-iq-actions">
-              ${item.key !== 'volume' ? `<button class="tv-iq-btn" onclick="event.stopPropagation(); CustomChartEngine.openIndicatorSettings('${item.key}')" title="الإعدادات">⚙️</button>` : ''}
-              <button class="tv-iq-btn" onclick="event.stopPropagation(); CustomChartEngine.toggleIndicator('${item.key}'); CustomChartEngine.renderIndicatorsQuickMenu();" title="إخفاء/إظهار">👁️</button>
-              <button class="tv-iq-btn tv-iq-del" onclick="event.stopPropagation(); CustomChartEngine.setIndicatorState('${item.key}', false); CustomChartEngine.renderIndicatorsQuickMenu();" title="حذف">✕</button>
-            </div>
-          </div>
-        `).join('')}
-      </div>
-    `;
-  },
-
-  // رسم بروفايل الحجم والسيولة الأفقي (Volume Profile / POC)
+  // رسم بروفايل الحجم والسيولة الأفقي (Volume Profile / POC) — مدعوم من Worker
   drawVolumeProfile(ctx, w, h) {
     if (!this.candlesData || this.candlesData.length < 5 || !this.mainChart || !this.candleSeries) return;
 
@@ -4714,27 +4746,39 @@ const CustomChartEngine = {
     const visibleCandles = this.candlesData.filter(c => c.time >= visibleRange.from && c.time <= visibleRange.to);
     if (visibleCandles.length < 2) return;
 
-    let minPrice = Infinity;
-    let maxPrice = -Infinity;
-    visibleCandles.forEach(c => {
-      if (c.low < minPrice) minPrice = c.low;
-      if (c.high > maxPrice) maxPrice = c.high;
-    });
+    const vpKey = `${this.currentSymbol}_${visibleCandles.length}_${visibleCandles[0].time}_${visibleCandles[visibleCandles.length - 1].time}`;
+    let vpRes = this._workerVpCache.get(vpKey);
+    if (!vpRes && this.quantWorker) {
+      this._workerVpPendingKey = vpKey;
+      this.quantWorker.postMessage({
+        id: ++this._workerReqId,
+        type: 'CALC_VOLUME_PROFILE',
+        payload: { candles: visibleCandles, binsCount: 28 }
+      });
+    }
 
-    if (minPrice >= maxPrice || minPrice === Infinity) return;
-
+    let minPrice, maxPrice, step, bins, maxBinVol, pocIdx;
     const binsCount = 28;
-    const step = (maxPrice - minPrice) / binsCount;
-    const bins = new Array(binsCount).fill(0);
-
-    visibleCandles.forEach(c => {
-      const v = Number(c.volume) || 1;
-      const binIdx = Math.min(binsCount - 1, Math.max(0, Math.floor((c.close - minPrice) / step)));
-      bins[binIdx] += v;
-    });
-
-    let maxBinVol = Math.max(...bins, 1);
-    let pocIdx = bins.indexOf(maxBinVol);
+    if (vpRes) {
+      ({ minP: minPrice, maxP: maxPrice, step, bins, maxBinVol, pocIdx } = vpRes);
+    } else {
+      minPrice = Infinity;
+      maxPrice = -Infinity;
+      for (const c of visibleCandles) {
+        if (c.low < minPrice) minPrice = c.low;
+        if (c.high > maxPrice) maxPrice = c.high;
+      }
+      if (minPrice >= maxPrice || minPrice === Infinity) return;
+      step = (maxPrice - minPrice) / binsCount;
+      bins = new Array(binsCount).fill(0);
+      for (const c of visibleCandles) {
+        const v = Number(c.volume) || 1;
+        const binIdx = Math.min(binsCount - 1, Math.max(0, Math.floor((c.close - minPrice) / step)));
+        bins[binIdx] += v;
+      }
+      maxBinVol = Math.max(...bins, 1);
+      pocIdx = bins.indexOf(maxBinVol);
+    }
     const maxBarW = Math.min(180, w * 0.28);
 
     ctx.save();
@@ -4891,64 +4935,6 @@ const CustomChartEngine = {
     }
   },
 
-  addHorizontalLine(price, title = 'مستوى') {
-    if (!this.candleSeries) return;
-    const line = this.candleSeries.createPriceLine({
-      price: Number(price),
-      color: '#38bdf8',
-      lineWidth: 2,
-      lineStyle: LightweightCharts.LineStyle.Dashed,
-      axisLabelVisible: true,
-      title: `${title}: ${Number(price).toFixed(2)}`
-    });
-    this.drawnLines.push(line);
-  },
-
-  handleChartAlertClick(price) {
-    if (!this.candleSeries) return;
-    const numPrice = Number(price);
-    const sym = (typeof currentChartSymbol !== 'undefined' ? currentChartSymbol : 'COMI').replace(/^EGX:/i, '');
-
-    const existingIndex = this.alertLines.findIndex(a => {
-      const p = a.price != null ? a.price : a;
-      return Math.abs(p - numPrice) / numPrice < 0.015;
-    });
-
-    if (existingIndex !== -1) {
-      const removed = this.alertLines[existingIndex];
-      try {
-        if (removed.line) this.candleSeries.removePriceLine(removed.line);
-        else this.candleSeries.removePriceLine(removed);
-      } catch (e) {}
-      this.alertLines.splice(existingIndex, 1);
-
-      if (typeof onChartAlertDelete === 'function') {
-        onChartAlertDelete(sym, removed.price || numPrice);
-      }
-      return;
-    }
-
-    const line = this.candleSeries.createPriceLine({
-      price: numPrice,
-      color: 'rgba(255, 255, 255, 0.75)',
-      lineWidth: 1,
-      lineStyle: LightweightCharts.LineStyle.Dotted,
-      axisLabelVisible: true,
-      title: '⚠️',
-      axisLabelColor: '#ea580c',
-      axisLabelTextColor: '#ffffff'
-    });
-    this.alertLines.push({ price: numPrice, line });
-
-    if (typeof openAlertModal === 'function') {
-      openAlertModal(sym, numPrice);
-    }
-  },
-
-  addChartPriceAlert(price) {
-    this.handleChartAlertClick(price);
-  },
-
   removePriceAlert(targetPrice) {
     if (!this.candleSeries) return;
     const idx = this.alertLines.findIndex(a => Math.abs((a.price || a) - targetPrice) < 0.02);
@@ -5021,7 +5007,7 @@ const CustomChartEngine = {
     let currentDay = null;
 
     for (const c of candles) {
-      const d = new Date(c.time * 1000).toDateString();
+      const d = this.getCairoPartsFrontend(c.time).dateStr;
       if (d !== currentDay) {
         currentDay = d;
         cumVol = 0;
@@ -5032,6 +5018,36 @@ const CustomChartEngine = {
       cumVol += v;
       cumVolPrice += typical * v;
       res.push({ time: c.time, value: cumVol > 0 ? cumVolPrice / cumVol : typical });
+    }
+    return res;
+  },
+
+  calcMVWAP(candles, maxDays = 5) {
+    const res = [];
+    const dayQueue = [];
+    const dayMap = new Map();
+    for (const c of (candles || [])) {
+      const dKey = this.getCairoPartsFrontend(c.time).dateStr;
+      if (!dayMap.has(dKey)) {
+        dayMap.set(dKey, { pv: 0, v: 0 });
+        dayQueue.push(dKey);
+        if (dayQueue.length > maxDays) {
+          const oldK = dayQueue.shift();
+          dayMap.delete(oldK);
+        }
+      }
+      const tp = (Number(c.high) + Number(c.low) + Number(c.close)) / 3;
+      const v = Math.max(1, Number(c.volume) || 1);
+      const ds = dayMap.get(dKey);
+      ds.pv += tp * v;
+      ds.v += v;
+      let totalPv = 0, totalV = 0;
+      for (const k of dayQueue) {
+        const x = dayMap.get(k);
+        totalPv += x.pv;
+        totalV += x.v;
+      }
+      res.push({ time: c.time, value: totalV > 0 ? totalPv / totalV : tp });
     }
     return res;
   },

@@ -96,6 +96,24 @@ let stableMarketLiquidity = 0;
 let activeTargetAlerts = JSON.parse(localStorage.getItem('egx_target_alerts') || '[]');
 let alertAudioCtx = null;
 let appInitialized = false;
+let currentStockChangePct = 0;
+
+function cleanSymbol(sym) {
+  return String(sym || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function escapeJsAttr(str) {
+  return escapeHtml(String(str ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+}
 
 function isIndexSymbol(sym) {
   if (!sym) return false;
@@ -137,14 +155,14 @@ const TF_NAMES = {
   '15': 'ربع ساعة (15m)',
   '60': 'ساعة (1h)',
   'D': 'يومي (1D)',
-  'W': 'أسبوعي (1W)'
+  'W': 'أسبوعي (1W)',
+  'M': 'شهري (1M)'
 };
 
 // ========================================================
 // دورة حياة التطبيق وبوابة الأمان الإلزامية (Mandatory PIN Gate)
 // ========================================================
 window.addEventListener('DOMContentLoaded', () => {
-  setupCombobox();
   setupChartBarSearch();
   restoreSavedScreenerStateUI();
   initSecurityGate();
@@ -300,7 +318,7 @@ function startApplication() {
   appInitialized = true;
 
   try {
-    renderTradingViewWidget();
+    if (currentChartEngine === 'tv') { renderTradingViewWidget(); }
     if (typeof CustomChartEngine !== 'undefined') {
       CustomChartEngine.init();
       CustomChartEngine.onAlertClick = onChartAlertClick;
@@ -564,12 +582,13 @@ function renderQuickMarketSwitcher() {
     const sign = chg > 0 ? '+' : '';
     const isSelected = item.symbol === activeClean;
     const badgeTxt = item.metricLabel ? item.metricLabel : `${sign}${chg.toFixed(2)}%`;
+    const safeSymAttr = escapeJsAttr(item.symbol);
     return `
-      <button type="button" class="qms-ticker-pill ${dirClass} ${isSelected ? 'is-selected' : ''}" onclick="selectStockForChart('${item.symbol}')" title="${item.name}">
+      <button type="button" class="qms-ticker-pill ${dirClass} ${isSelected ? 'is-selected' : ''}" onclick="selectStockForChart('${safeSymAttr}')" title="${escapeHtml(item.name)}">
         ${item.rank ? `<span class="qms-rank">#${item.rank}</span>` : ''}
-        <span class="qms-sym">${item.symbol}</span>
-        <span class="qms-price">${item.price}</span>
-        <span class="qms-chg ${dirClass}">${badgeTxt}</span>
+        <span class="qms-sym">${escapeHtml(item.symbol)}</span>
+        <span class="qms-price">${escapeHtml(item.price)}</span>
+        <span class="qms-chg ${dirClass}">${escapeHtml(badgeTxt)}</span>
       </button>
     `;
   }).join('');
@@ -597,9 +616,20 @@ function renderSideWatchlist() {
   if (!container) return;
 
   if (symbols.length === 0) {
+    const emptySig = `EMPTY:${activeList.id}`;
+    if (lastSideWatchlistSig === emptySig) return;
+    lastSideWatchlistSig = emptySig;
     container.innerHTML = '<div class="empty-watchlist-hint">اضغط على <b>+ إضافة سهم</b> لإضافة أسهمك المفضلة</div>';
     return;
   }
+
+  const wlSig = `${activeList.id}|${activeClean}|` + symbols.map(sym => {
+    const rawSym = sym.replace(/^EGX:/i, '');
+    const stock = allStocks.find(s => s.symbol === rawSym);
+    return `${rawSym}:${stock && stock.price ? stock.price.toFixed(2) : '--'}:${stock && stock.change != null ? Number(stock.change).toFixed(2) : '0'}`;
+  }).join(';');
+  if (wlSig === lastSideWatchlistSig && container.children.length > 0) return;
+  lastSideWatchlistSig = wlSig;
 
   const itemsHtml = symbols.map(sym => {
     const rawSym = sym.replace(/^EGX:/i, '');
@@ -610,19 +640,21 @@ function renderSideWatchlist() {
     const sign = chg > 0 ? '+' : '';
     const colorClass = chg > 0 ? 'up' : (chg < 0 ? 'down' : 'neutral');
     const isSelected = rawSym.toUpperCase() === activeClean;
+    const safeRawSymAttr = escapeJsAttr(rawSym);
+    const safeName = escapeHtml(name);
 
     return `
-      <div class="wl-row deck-row-item ${colorClass} ${isSelected ? 'is-active-stock' : ''}" onclick="selectStockForChart('${rawSym}')">
+      <div class="wl-row deck-row-item ${colorClass} ${isSelected ? 'is-active-stock' : ''}" onclick="selectStockForChart('${safeRawSymAttr}')">
         <div class="deck-row-col col-sym">
           <div class="deck-sym-wrap">
-            <span class="deck-sym-ticker">${rawSym}</span>
+            <span class="deck-sym-ticker">${escapeHtml(rawSym)}</span>
           </div>
-          <span class="deck-sym-subname" title="${name}">${name}</span>
+          <span class="deck-sym-subname" title="${safeName}">${safeName}</span>
         </div>
         <div class="deck-row-col col-stats">
           <span class="deck-val-price">${price} ج.م</span>
           <span class="deck-pill-badge ${colorClass}">${sign}${chg.toFixed(2)}%</span>
-          <button class="deck-remove-btn" onclick="event.stopPropagation(); removeStockFromActiveWatchlist('${rawSym}')" title="حذف من القائمة">✕</button>
+          <button class="deck-remove-btn" onclick="event.stopPropagation(); removeStockFromActiveWatchlist('${safeRawSymAttr}')" title="حذف من القائمة">✕</button>
         </div>
       </div>
     `;
@@ -637,8 +669,8 @@ function renderWatchlistsDropdown() {
   container.innerHTML = watchlistsData.lists.map(l => {
     const isActive = l.id === watchlistsData.activeId;
     return `
-      <button class="wl-list-item-btn ${isActive ? 'active' : ''}" onclick="selectWatchlist('${l.id}')">
-        <span>${l.name}</span>
+      <button class="wl-list-item-btn ${isActive ? 'active' : ''}" onclick="selectWatchlist('${escapeJsAttr(l.id)}')">
+        <span>${escapeHtml(l.name)}</span>
         <span style="font-size: 11px; opacity: 0.7;">(${(l.symbols || []).length})</span>
       </button>
     `;
@@ -735,9 +767,9 @@ function filterWatchlistAddOptions(query) {
   }
 
   container.innerHTML = matched.map(s => `
-    <div class="wl-search-res-item" onclick="addStockToActiveWatchlist('${s.symbol}')">
-      <span style="font-weight: 700; color: #00F0FF;">${s.symbol}</span>
-      <span style="font-size: 11px; opacity: 0.8; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${s.name}</span>
+    <div class="wl-search-res-item" onclick="addStockToActiveWatchlist('${escapeJsAttr(s.symbol)}')">
+      <span style="font-weight: 700; color: #00F0FF;">${escapeHtml(s.symbol)}</span>
+      <span style="font-size: 11px; opacity: 0.8; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(s.name)}</span>
     </div>
   `).join('');
 }
@@ -855,8 +887,6 @@ function updateMarketStats() {
 function updateMarketStatusDisplay() {
   const globalBadge = document.getElementById('globalMarketStatusBadge');
   const globalText = document.getElementById('marketStatusText');
-  const chartBadge = document.getElementById('chartMarketStatusBadge');
-  const chartText = document.getElementById('chartStatusText');
   if (!globalBadge || !globalText) return;
 
   // توقيت مصر الرسمي (Africa/Cairo)
@@ -883,52 +913,39 @@ function updateMarketStatusDisplay() {
 
   let statusClass = 'closed';
   let gMsg = '';
-  let cMsg = '';
 
   if (isWeekend) {
     statusClass = 'closed';
     gMsg = `السوق مغلق (عطلة نهاية الأسبوع - يفتح الأحد 9:00 ص)`;
-    cMsg = `عطلة أسبوعية`;
   } else {
     if (totalSec < 32400) { // قبل 09:00
       statusClass = 'closed';
       const diff = 32400 - totalSec;
       gMsg = `السوق مغلق (يفتح بعد ${formatCountdown(diff)})`;
-      cMsg = `مغلق (يفتح بعد ${formatCountdown(diff)})`;
     } else if (totalSec < 36000) { // 09:00 - 10:00 (Pre-Open)
       statusClass = 'auction';
       const diff = 36000 - totalSec;
       gMsg = `مزاد ما قبل الافتتاح (يبدأ التداول المستمر بعد ${formatCountdown(diff)})`;
-      cMsg = `مزاد الافتتاح (${formatCountdown(diff)})`;
     } else if (totalSec < 51300) { // 10:00 - 14:15 (Continuous)
       statusClass = 'open';
       const diff = 51300 - totalSec;
       gMsg = `السوق مفتوح (متبقي للتداول ${formatCountdown(diff)})`;
-      cMsg = `السوق مفتوح (${formatCountdown(diff)})`;
     } else if (totalSec < 52200) { // 14:15 - 14:30 (Closing Auction IEP)
       statusClass = 'auction';
-      const diff = 52200 - totalSec;
       const cancelDiff = 51900 - totalSec; // حتى 14:25
       let extra = cancelDiff > 0 ? ` (تعديل الأوامر متاح لـ ${formatCountdown(cancelDiff)})` : ' (مرحلة المطابقة العشوائية)';
       gMsg = `مزاد الإغلاق الرسمي IEP${extra}`;
-      cMsg = `مزاد الإغلاق (${formatCountdown(diff)})`;
     } else { // بعد 14:30
       statusClass = 'closed';
       const nextDayIsWeekend = (day === 4);
       gMsg = nextDayIsWeekend
         ? `السوق مغلق (انتهت الجلسة - تفتح الجلسة الأحد 9:00 ص)`
         : `السوق مغلق (انتهت الجلسة - تفتح الجلسة القادمة غداً 9:00 ص)`;
-      cMsg = `مغلق`;
     }
   }
 
   globalBadge.className = `market-status-pill ${statusClass}`;
   globalText.innerText = gMsg;
-
-  if (chartBadge && chartText) {
-    chartBadge.className = `chart-status-badge ${statusClass}`;
-    chartText.innerText = cMsg;
-  }
 }
 
 // عرض المربعات العلوية الـ 6 بتصميم عالمي مدمج وتفاعلي (سطر واحد للكمبيوتر، ومختصر للموبايل بدون أوصاف طويلة)
@@ -1053,6 +1070,7 @@ function renderTopIndices() {
   }
 
   // تحديث الشريط العلوي المثبت بألوان الارتفاع والانخفاض الاحترافية والأرقام الإنجليزية الدقيقة
+  window._egx30ChangePct = Number((h.egx30 && h.egx30.change) || 0);
   const m30 = document.getElementById('mEgx30');
   const m30Chg = document.getElementById('mEgx30Chg');
   const m70 = document.getElementById('mEgx70');
@@ -1078,101 +1096,6 @@ function renderTopIndices() {
 
   // تحديث السيولة في الشريط المثبت بالأرقام الإنجليزية بدون أي تذبذب
   updatePinnedBarLiquidity(h.marketLiquidity);
-}
-
-
-function filterOutsideEgx100() {
-  selectDropdownTag('outside', '🌐 خارج المؤشرات', 'indicesDropdownMenu');
-  document.getElementById('screenerSection').scrollIntoView({ behavior: 'smooth' });
-}
-
-// ========================================================
-// 2. محدد الأسهم بالبحث والكتابة Searchable Combobox
-// ========================================================
-function setupCombobox() {
-  const input = document.getElementById('stockSearchInput');
-  const dropdown = document.getElementById('stockComboboxDropdown');
-  const wrapper = document.getElementById('stockComboboxWrapper');
-  if (!input || !dropdown || !wrapper) return;
-
-  // مسح اسم السهم تلقائياً عند النقر للكتابة الفورية دون عناء المسح اليدوي
-  input.addEventListener('focus', () => {
-    input.select();
-    input.value = '';
-    filterComboboxOptions('');
-    dropdown.classList.add('show');
-  });
-
-  input.addEventListener('blur', () => {
-    setTimeout(() => {
-      if (!input.value.trim()) {
-        const cleanSym = currentChartSymbol.replace(/^EGX:/i, '');
-        const stockObj = allStocks.find(s => s.symbol === cleanSym);
-        input.value = stockObj ? `${cleanSym} - ${stockObj.name}` : cleanSym;
-      }
-    }, 250);
-  });
-
-  input.addEventListener('input', () => {
-    filterComboboxOptions(input.value);
-    dropdown.classList.add('show');
-  });
-
-  document.addEventListener('click', (e) => {
-    if (!wrapper.contains(e.target)) {
-      dropdown.classList.remove('show');
-    }
-  });
-
-  const initClean = currentChartSymbol.replace(/^EGX:/i, '');
-  input.value = initClean === 'COMI' ? 'البنك التجاري الدولي (COMI)' : initClean;
-}
-
-function filterComboboxOptions(query = '') {
-  const dropdown = document.getElementById('stockComboboxDropdown');
-  if (!dropdown) return;
-  const q = query.trim().toLowerCase();
-
-  const specialIndices = [
-    { symbol: 'EGX:COMI', name: 'البنك التجاري الدولي مصر', price: '' },
-    { symbol: 'EGX:EGX30', name: 'مؤشر البورصة المصرية EGX 30', price: '' },
-    { symbol: 'EGX:EGX70EWI', name: 'مؤشر الشركات الصغيرة والمتوسطة EGX 70', price: '' },
-    { symbol: 'EGX:EGX100EWI', name: 'مؤشر السوق الأوسع نطاقاً EGX 100', price: '' },
-    { symbol: 'TVC:GOLD', name: 'الذهب العالمي اللحظي (Gold)', price: '' },
-    { symbol: 'FX_IDC:USDEGP', name: 'الدولار الأمريكي مقابل الجنيه', price: '' }
-  ];
-
-  const stockList = allStocks.map(s => ({
-    symbol: `EGX:${s.symbol}`,
-    name: s.name,
-    price: `${s.price.toFixed(2)} ج.م`
-  }));
-
-  const allItems = [...specialIndices, ...stockList];
-  const filtered = q
-    ? allItems.filter(item => item.symbol.toLowerCase().includes(q) || item.name.toLowerCase().includes(q))
-    : allItems;
-
-  if (!filtered.length) {
-    dropdown.innerHTML = '<div style="padding:12px; color:var(--text-muted); text-align:center;">لا توجد أسهم تطابق البحث</div>';
-    return;
-  }
-
-  dropdown.innerHTML = filtered.slice(0, 50).map(item => `
-    <div class="combobox-item" onclick="onComboboxSelect('${item.symbol}', '${item.name}')">
-      <div>
-        <span class="cb-sym">${item.symbol.replace('EGX:', '')}</span>
-        <span class="cb-name">${item.name}</span>
-      </div>
-      <span class="cb-price">${item.price}</span>
-    </div>
-  `).join('');
-}
-
-function onComboboxSelect(symbol, name) {
-  const dd = document.getElementById('stockComboboxDropdown');
-  if (dd) dd.classList.remove('show');
-  selectStockForChart(symbol);
 }
 
 function selectStockForChart(symbol) {
@@ -1431,8 +1354,6 @@ function switchChartEngine(engine) {
   currentChartEngine = engine;
   const btnTv = document.getElementById('btnTvEngine');
   const btnCustom = document.getElementById('btnCustomEngine');
-  const btnTvMain = document.getElementById('btnTvEngineMain');
-  const btnCustomMain = document.getElementById('btnCustomEngineMain');
   const tvWrapper = document.getElementById('tvChartWrapper');
   const customWrapper = document.getElementById('customChartWrapper');
   const header = document.querySelector('.chart-integrated-header');
@@ -1441,8 +1362,6 @@ function switchChartEngine(engine) {
   if (engine === 'tv') {
     if (btnTv) btnTv.classList.add('active');
     if (btnCustom) btnCustom.classList.remove('active');
-    if (btnTvMain) btnTvMain.classList.add('active');
-    if (btnCustomMain) btnCustomMain.classList.remove('active');
     if (tvWrapper) tvWrapper.classList.remove('hidden');
     if (customWrapper) customWrapper.classList.add('hidden');
     if (header) header.classList.add('is-tv-mode');
@@ -1451,8 +1370,6 @@ function switchChartEngine(engine) {
   } else {
     if (btnCustom) btnCustom.classList.add('active');
     if (btnTv) btnTv.classList.remove('active');
-    if (btnCustomMain) btnCustomMain.classList.add('active');
-    if (btnTvMain) btnTvMain.classList.remove('active');
     if (tvWrapper) tvWrapper.classList.add('hidden');
     if (customWrapper) customWrapper.classList.remove('hidden');
     if (header) header.classList.remove('is-tv-mode');
@@ -1708,15 +1625,18 @@ function renderIndicatorsDropdownList() {
     const isChecked = Boolean(activeMap[item.key]);
     const vipBadge = item.isVip ? '<span class="vip-mini-tag">VIP</span>' : '';
     const hasSettings = item.key !== 'volume';
+    const safeKeyAttr = escapeJsAttr(item.key);
+    const safeColor = escapeHtml(item.color || '#38bdf8');
+    const safeLabel = escapeHtml(item.fullLabel || item.label);
     return `
-      <div class="ind-drop-row ${isChecked ? 'is-active' : ''}" onclick="toggleIndicatorFromDropdown('${item.key}', event)">
+      <div class="ind-drop-row ${isChecked ? 'is-active' : ''}" onclick="toggleIndicatorFromDropdown('${safeKeyAttr}', event)">
         <div class="ind-drop-row-right">
-          <input type="checkbox" class="ind-drop-check" ${isChecked ? 'checked' : ''} onclick="event.stopPropagation(); toggleIndicatorFromDropdown('${item.key}', event);">
-          <span class="ind-drop-dot" style="background-color: ${item.color || '#38bdf8'};"></span>
-          <span class="ind-drop-name">${vipBadge} ${item.fullLabel || item.label}</span>
+          <input type="checkbox" class="ind-drop-check" ${isChecked ? 'checked' : ''} onclick="event.stopPropagation(); toggleIndicatorFromDropdown('${safeKeyAttr}', event);">
+          <span class="ind-drop-dot" style="background-color: ${safeColor};"></span>
+          <span class="ind-drop-name">${vipBadge} ${safeLabel}</span>
         </div>
         <div class="ind-drop-row-left">
-          ${hasSettings ? `<button type="button" class="ind-drop-gear-btn" onclick="event.stopPropagation(); closeIndicatorsDropdown(); CustomChartEngine.openIndicatorSettings('${item.key}')" title="إعدادات المؤشر">⚙️</button>` : ''}
+          ${hasSettings ? `<button type="button" class="ind-drop-gear-btn" onclick="event.stopPropagation(); closeIndicatorsDropdown(); CustomChartEngine.openIndicatorSettings('${safeKeyAttr}')" title="إعدادات المؤشر">⚙️</button>` : ''}
         </div>
       </div>
     `;
@@ -2035,18 +1955,21 @@ function renderLeadersList() {
     }
     const displayName = (stMeta && stMeta.name && !stMeta.name.startsWith('EGS')) ? stMeta.name : (s.name || displayTicker);
 
+    const safeSymAttr = escapeJsAttr(s.symbol);
+    const safeTicker = escapeHtml(displayTicker);
+    const safeDisplayName = escapeHtml(displayName);
     return `
-      <div class="leader-item deck-row-item ${dirClass} ${isSelected ? 'is-active-stock' : ''}" onclick="selectStockForChart('${s.symbol}')">
+      <div class="leader-item deck-row-item ${dirClass} ${isSelected ? 'is-active-stock' : ''}" onclick="selectStockForChart('${safeSymAttr}')">
         <div class="deck-row-col col-sym">
           <div class="deck-sym-wrap">
             <span class="deck-rank-badge">#${idx + 1}</span>
-            <span class="deck-sym-ticker">${displayTicker}</span>
+            <span class="deck-sym-ticker">${safeTicker}</span>
           </div>
-          <span class="deck-sym-subname" title="${displayName}">${displayName}</span>
+          <span class="deck-sym-subname" title="${safeDisplayName}">${safeDisplayName}</span>
         </div>
         <div class="deck-row-col col-stats">
-          <span class="deck-val-price">${subMetric}</span>
-          <span class="deck-pill-badge ${dirClass}">${primaryMetric}</span>
+          <span class="deck-val-price">${escapeHtml(subMetric)}</span>
+          <span class="deck-pill-badge ${dirClass}">${escapeHtml(primaryMetric)}</span>
         </div>
       </div>
     `;
@@ -2099,12 +2022,14 @@ function renderSectorsHeatmap() {
     const sign = chg > 0 ? '+' : '';
     const isActive = currentSectorFilter === sec.name;
     const style = getHeatmapColor(chg);
+    const safeSecAttr = escapeJsAttr(sec.name);
+    const safeSecHtml = escapeHtml(sec.name);
 
     return `
       <div class="heat-tile ${isActive ? 'active' : ''}"
         style="background: ${style.bg}; border: 1px solid ${style.border}; box-shadow: ${style.glow};"
-        onclick="selectSector('${sec.name}')" title="انقر لتصفية أسهم قطاع ${sec.name}">
-        <div class="heat-name">${sec.name}</div>
+        onclick="selectSector('${safeSecAttr}')" title="انقر لتصفية أسهم قطاع ${safeSecHtml}">
+        <div class="heat-name">${safeSecHtml}</div>
         <div class="heat-stats">
           <span class="heat-count">${sec.count} شركات</span>
           <span class="heat-chg" style="color: ${style.color};">${sign}${chg.toFixed(2)}%</span>
@@ -2139,9 +2064,9 @@ function selectSector(secName) {
     chips.innerHTML = sectorStocks.map(s => {
       const isUp = s.change >= 0;
       return `
-        <div class="sector-stock-chip" onclick="selectStockForChart('${s.symbol}')">
-          <strong>${s.symbol}</strong> - ${s.name}
-          <span class="${isUp ? 'up' : 'down'}">(${isUp ? '+' : ''}${s.change.toFixed(2)}%)</span>
+        <div class="sector-stock-chip" onclick="selectStockForChart('${escapeJsAttr(s.symbol)}')">
+          <strong>${escapeHtml(s.symbol)}</strong> - ${escapeHtml(s.name)}
+          <span class="${isUp ? 'up' : 'down'}">(${isUp ? '+' : ''}${Number(s.change || 0).toFixed(2)}%)</span>
         </div>
       `;
     }).join('');
@@ -2179,7 +2104,7 @@ function populateSectorDropdown() {
   if (!select) return;
   const current = select.value;
   select.innerHTML = '<option value="">جميع القطاعات (' + allSectors.length + ')</option>' +
-    allSectors.map(s => `<option value="${s.name}">${s.name} (${s.count})</option>`).join('');
+    allSectors.map(s => `<option value="${escapeHtml(s.name)}">${escapeHtml(s.name)} (${s.count})</option>`).join('');
   select.value = current;
 }
 
@@ -2254,11 +2179,6 @@ function selectDropdownTag(tag, label, menuId) {
   currentQuickTag = tag;
   try { localStorage.setItem('egx_screener_tag', tag); } catch(e) {}
   applyTableFilters();
-}
-
-// دالة متوافقة مع الاستدعاءات السابقة
-function setQuickTag(tag, btn) {
-  selectMainQuickFilter(tag, btn);
 }
 
 function applyTableFilters() {
@@ -2372,54 +2292,84 @@ function sortTable(col) {
   applyTableFilters();
 }
 
+const SCREENER_INITIAL_BATCH = 50;
+let remainingScreenerStocks = [];
+
+function buildScreenerRowHtml(s) {
+  const chg = Number(s.change || 0);
+  const chgAbs = Number(s.changeAbs || 0);
+  const price = Number(s.price || 0);
+  const isUp = chg > 0;
+  const color = isUp ? 'up' : (chg < 0 ? 'down' : 'neutral');
+  const sign = isUp ? '+' : '';
+  const isFav = watchlist.includes(s.symbol);
+  const setCategory = escapeHtml(s.settlement || s.category || 'T0');
+  const setClass = setCategory === 'T0' ? 'cat-t0' : (setCategory === 'T1' ? 'cat-t1' : 'cat-t2');
+  const safeSymAttr = escapeJsAttr(s.symbol);
+  const safeSymHtml = escapeHtml(s.symbol);
+  const ratingClass = escapeHtml((s.rating && s.rating.class) || 'neutral');
+  const ratingText = escapeHtml((s.rating && s.rating.text) || '-');
+
+  return `
+      <tr onclick="selectStockForChart('${safeSymAttr}')">
+        <td class="sticky-td-fav" onclick="event.stopPropagation(); toggleFav('${safeSymAttr}')">
+          <span class="star-btn ${isFav ? 'active' : ''}">${isFav ? '★' : '☆'}</span>
+        </td>
+        <td class="sticky-td-sym"><span class="sym-badge">${safeSymHtml}</span></td>
+        <td><strong>${price.toFixed(2)}</strong></td>
+        <td class="${color}"><strong>${sign}${chg.toFixed(2)}%</strong></td>
+        <td class="${color}">${chgAbs > 0 ? '+' : ''}${chgAbs.toFixed(2)}</td>
+        <td>${s.open ? Number(s.open).toFixed(2) : '-'}</td>
+        <td>${s.high ? Number(s.high).toFixed(2) : '-'}</td>
+        <td>${s.low ? Number(s.low).toFixed(2) : '-'}</td>
+        <td>${Number(s.volume || 0).toLocaleString()}</td>
+        <td>${(Number(s.valueTraded || 0) / 1000000).toFixed(2)}M</td>
+        <td>${s.pe ? Number(s.pe).toFixed(1) : '-'}</td>
+        <td>${s.eps ? Number(s.eps).toFixed(2) : '-'}</td>
+        <td>${s.divYield ? Number(s.divYield).toFixed(2) + '%' : '-'}</td>
+        <td>${s.marketCap ? (Number(s.marketCap) / 1000000000).toFixed(2) + 'B' : '-'}</td>
+        <td style="font-weight:700; color:${s.rsi < 30 ? 'var(--green)' : (s.rsi > 70 ? 'var(--red)' : 'var(--text)')};">
+          ${s.rsi ? Number(s.rsi).toFixed(1) : '-'}
+        </td>
+        <td><span class="badge-tag ${ratingClass}">${ratingText}</span></td>
+        <td>
+          <button class="btn-alert-bell" onclick="event.stopPropagation(); openAlertModal('${safeSymAttr}', ${price})" title="ضبط تنبيه سعري لحظي">🔔</button>
+        </td>
+        <td class="col-name" style="text-align:right; font-weight:700;">${escapeHtml(s.name)}</td>
+        <td class="col-sector" style="color:var(--text-muted); font-size:12px; text-align:right;">${escapeHtml(s.sector)}</td>
+        <td><span class="cat-badge ${setClass}">${setCategory}</span></td>
+      </tr>
+    `;
+}
+
+function showRemainingScreenerRows() {
+  const tbody = document.getElementById('stocksTableBody');
+  const moreRow = document.getElementById('screenerShowMoreRow');
+  if (moreRow) moreRow.remove();
+  if (!tbody || !remainingScreenerStocks.length) return;
+  const extraHtml = remainingScreenerStocks.map(buildScreenerRowHtml).join('');
+  remainingScreenerStocks = [];
+  tbody.insertAdjacentHTML('beforeend', extraHtml);
+}
+window.showRemainingScreenerRows = showRemainingScreenerRows;
+
 function renderTableBody(stocks) {
   const tbody = document.getElementById('stocksTableBody');
   if (!tbody) return;
 
   if (!stocks.length) {
+    remainingScreenerStocks = [];
     tbody.innerHTML = '<tr><td colspan="20" style="text-align:center; padding:30px; color:var(--text-muted);">لا توجد أسهم تطابق الشروط</td></tr>';
     return;
   }
 
-  tbody.innerHTML = stocks.map(s => {
-    const isUp = s.change > 0;
-    const color = isUp ? 'up' : (s.change < 0 ? 'down' : 'neutral');
-    const sign = isUp ? '+' : '';
-    const isFav = watchlist.includes(s.symbol);
-    const setCategory = s.settlement || s.category || 'T0';
-    const setClass = setCategory === 'T0' ? 'cat-t0' : (setCategory === 'T1' ? 'cat-t1' : 'cat-t2');
-
-    return `
-      <tr onclick="selectStockForChart('${s.symbol}')">
-        <td class="sticky-td-fav" onclick="event.stopPropagation(); toggleFav('${s.symbol}')">
-          <span class="star-btn ${isFav ? 'active' : ''}">${isFav ? '★' : '☆'}</span>
-        </td>
-        <td class="sticky-td-sym"><span class="sym-badge">${s.symbol}</span></td>
-        <td><strong>${s.price.toFixed(2)}</strong></td>
-        <td class="${color}"><strong>${sign}${s.change.toFixed(2)}%</strong></td>
-        <td class="${color}">${s.changeAbs > 0 ? '+' : ''}${s.changeAbs.toFixed(2)}</td>
-        <td>${s.open ? s.open.toFixed(2) : '-'}</td>
-        <td>${s.high ? s.high.toFixed(2) : '-'}</td>
-        <td>${s.low ? s.low.toFixed(2) : '-'}</td>
-        <td>${Number(s.volume).toLocaleString()}</td>
-        <td>${(Number(s.valueTraded) / 1000000).toFixed(2)}M</td>
-        <td>${s.pe ? s.pe.toFixed(1) : '-'}</td>
-        <td>${s.eps ? Number(s.eps).toFixed(2) : '-'}</td>
-        <td>${s.divYield ? Number(s.divYield).toFixed(2) + '%' : '-'}</td>
-        <td>${s.marketCap ? (Number(s.marketCap) / 1000000000).toFixed(2) + 'B' : '-'}</td>
-        <td style="font-weight:700; color:${s.rsi < 30 ? 'var(--green)' : (s.rsi > 70 ? 'var(--red)' : 'var(--text)')};">
-          ${s.rsi ? s.rsi.toFixed(1) : '-'}
-        </td>
-        <td><span class="badge-tag ${s.rating.class}">${s.rating.text}</span></td>
-        <td>
-          <button class="btn-alert-bell" onclick="event.stopPropagation(); openAlertModal('${s.symbol}', ${s.price})" title="ضبط تنبيه سعري لحظي">🔔</button>
-        </td>
-        <td class="col-name" style="text-align:right; font-weight:700;">${s.name}</td>
-        <td class="col-sector" style="color:var(--text-muted); font-size:12px; text-align:right;">${s.sector}</td>
-        <td><span class="cat-badge ${setClass}">${setCategory}</span></td>
-      </tr>
-    `;
-  }).join('');
+  const initialSlice = stocks.slice(0, SCREENER_INITIAL_BATCH);
+  remainingScreenerStocks = stocks.slice(SCREENER_INITIAL_BATCH);
+  let html = initialSlice.map(buildScreenerRowHtml).join('');
+  if (remainingScreenerStocks.length > 0) {
+    html += `<tr id="screenerShowMoreRow"><td colspan="20" style="text-align:center; padding:12px;"><button type="button" class="btn-load-more-screener" onclick="showRemainingScreenerRows()" style="padding:7px 18px; border-radius:8px; background:rgba(56,189,248,0.15); border:1px solid rgba(56,189,248,0.4); color:#38bdf8; font-weight:700; cursor:pointer; font-family:inherit;">عرض باقي الأسهم (${remainingScreenerStocks.length} سهم إضافي)</button></td></tr>`;
+  }
+  tbody.innerHTML = html;
 }
 
 function toggleFav(sym) {
@@ -2457,7 +2407,7 @@ function toggleProPanelContent() {
 
 function toggleProPanel() {
   const panel = document.getElementById('proTradingPanel');
-  const arrow = document.getElementById('dockToggleIcon');
+  const arrow = document.getElementById('btnToggleTradingDock');
   const layout = document.getElementById('chartProLayout') || document.querySelector('.chart-pro-layout');
   if (!panel || !layout) return;
 
@@ -2487,6 +2437,17 @@ function setDepthViewMode(mode) {
   });
   if (lastDepthData) {
     renderDepthBook(lastDepthData);
+  }
+}
+
+function logThrottledPollWarn(tag, err) {
+  window._pollWarnTs = window._pollWarnTs || {};
+  const now = Date.now();
+  if (!window._pollWarnTs[tag] || now - window._pollWarnTs[tag] > 30000) {
+    window._pollWarnTs[tag] = now;
+    if (window.console && console.warn) {
+      console.warn(`[EGX ${tag}]`, err && err.message ? err.message : err);
+    }
   }
 }
 
@@ -2531,6 +2492,7 @@ async function refreshLivePriceAndTick() {
         chgPct = Number(Number(quote.changePct).toFixed(2));
       }
     }
+    currentStockChangePct = chgPct;
 
     if (priceEl && livePrice > 0) {
       const prevP = prevLivePriceMap.get(sym);
@@ -2610,6 +2572,7 @@ async function refreshLivePriceAndTick() {
       updatePinnedBarLiquidity(res.marketLiquidity);
     }
   } catch (err) {
+    logThrottledPollWarn('LiveFeed', err);
   } finally {
     isFetchingLiveFeed = false;
   }
@@ -2698,6 +2661,7 @@ async function refreshDepthBook() {
       }
     }
   } catch (err) {
+    logThrottledPollWarn('DepthBook', err);
   } finally {
     isFetchingDepth = false;
   }
@@ -2728,6 +2692,7 @@ async function refreshTradesTape() {
       if (_tb) _tb.innerHTML = '<tr><td colspan="4" class="empty-depth">لا توجد صفقات منفذة مسجلة حالياً (السوق مغلق)</td></tr>';
     }
   } catch (err) {
+    logThrottledPollWarn('TradesTape', err);
   } finally {
     isFetchingTrades = false;
   }
@@ -2775,6 +2740,7 @@ async function pollMarketSummary() {
     if (res.younitStatus) updateLiveStreamUI(res.younitStatus);
     renderTopIndices();
   } catch(e) {
+    logThrottledPollWarn('MarketSummary', e);
   } finally {
     isFetchingMarketSummary = false;
   }
@@ -2857,30 +2823,42 @@ function renderDepthBook(data) {
 
   if (fillValEl && pullValEl && fillBarEl && pullBarEl) {
     const of = data.orderFlow;
-    let fillPct = 100;
-    let spoofPct = 0;
-    if (of && typeof of.fillRatePct === 'number') {
-      fillPct = Math.max(0, Math.min(100, Math.round(of.fillRatePct)));
-      spoofPct = Math.max(0, Math.min(100, Math.round(of.spoofIndexPct || (100 - fillPct))));
-    } else if (of && (of.matchedQty > 0 || of.withdrawnQty > 0)) {
-      const totOf = of.matchedQty + of.withdrawnQty;
-      fillPct = Math.round((of.matchedQty / totOf) * 100);
-      spoofPct = 100 - fillPct;
-    }
-    fillValEl.innerText = `${fillPct}%`;
-    pullValEl.innerText = `${spoofPct}%`;
-    fillBarEl.style.width = `${fillPct}%`;
-    fillBarEl.innerText = fillPct >= 20 ? `تنفيذ ${fillPct}%` : '';
-    pullBarEl.style.width = `${spoofPct}%`;
-    pullBarEl.innerText = spoofPct >= 20 ? `سحب ${spoofPct}%` : '';
+    const hasFlow = Boolean(of && ((Number(of.matchedQty || 0) + Number(of.withdrawnQty || 0)) > 0 || Number(of.totalPlacedQty || 0) > 0));
+    const hasBook = totBid > 0 || totAsk > 0;
+    if (!hasFlow && !hasBook) {
+      fillValEl.innerText = '--';
+      pullValEl.innerText = '--';
+      fillBarEl.style.width = '0%';
+      fillBarEl.innerText = 'بانتظار الدفتر';
+      pullBarEl.style.width = '0%';
+      pullBarEl.innerText = '';
+      if (trapAlertEl) trapAlertEl.classList.add('hidden');
+    } else {
+      let fillPct = 100;
+      let spoofPct = 0;
+      if (of && typeof of.fillRatePct === 'number') {
+        fillPct = Math.max(0, Math.min(100, Math.round(of.fillRatePct)));
+        spoofPct = Math.max(0, Math.min(100, Math.round(of.spoofIndexPct ?? (100 - fillPct))));
+      } else if (of && (of.matchedQty > 0 || of.withdrawnQty > 0)) {
+        const totOf = of.matchedQty + of.withdrawnQty;
+        fillPct = Math.round((of.matchedQty / totOf) * 100);
+        spoofPct = 100 - fillPct;
+      }
+      fillValEl.innerText = `${fillPct}%`;
+      pullValEl.innerText = `${spoofPct}%`;
+      fillBarEl.style.width = `${fillPct}%`;
+      fillBarEl.innerText = fillPct >= 20 ? `تنفيذ ${fillPct}%` : '';
+      pullBarEl.style.width = `${spoofPct}%`;
+      pullBarEl.innerText = spoofPct >= 20 ? `سحب ${spoofPct}%` : '';
 
-    if (trapAlertEl) {
-      const curChg = typeof currentStockChangePct === 'number' ? currentStockChangePct : 0;
-      const isNearLimit = curChg >= 8.8 || curChg <= -8.8;
-      if (spoofPct >= 40 || (isNearLimit && spoofPct >= 30)) {
-        trapAlertEl.classList.remove('hidden');
-      } else {
-        trapAlertEl.classList.add('hidden');
+      if (trapAlertEl) {
+        const curChg = typeof currentStockChangePct === 'number' ? currentStockChangePct : 0;
+        const isNearLimit = curChg >= 8.8 || curChg <= -8.8;
+        if (spoofPct >= 40 || (isNearLimit && spoofPct >= 30)) {
+          trapAlertEl.classList.remove('hidden');
+        } else {
+          trapAlertEl.classList.add('hidden');
+        }
       }
     }
   }
@@ -2981,12 +2959,6 @@ function toggleAuctionDetailsDrawer(forceState) {
   }
 }
 
-function switchRightPanelTab(tabName) {
-  if (tabName === 'auction') {
-    toggleAuctionDetailsDrawer(true);
-  }
-}
-
 function setTradesDisplayLimit(limit) {
   const isAll = (limit === 'all' || limit === 'ALL' || Number(limit) >= 99999);
   currentTradesLimit = isAll ? 999999 : (Number(limit) || 100);
@@ -3032,15 +3004,6 @@ function updateLivePaceBadge(tradesInput) {
   }
 }
 
-function formatTradeQty(qty) {
-  const num = Number(qty);
-  if (num >= 1000) {
-    const k = (num / 1000).toFixed(1);
-    return `${k} ألف`;
-  }
-  return num.toLocaleString();
-}
-
 function renderTradesTape(trades, streamSource = null, fallbackReason = null) {
   const countBadge = document.getElementById('tradesBadgeCount');
   const dotEl = document.getElementById('tapeStreamSourceDot');
@@ -3057,7 +3020,7 @@ function renderTradesTape(trades, streamSource = null, fallbackReason = null) {
       if (countBadge) countBadge.innerText = '0';
       const tbody = document.getElementById('tradesGridBody');
       if (tbody) {
-        const note = fallbackReason ? `<div style="font-size:10.5px; color:#94a3b8; margin-top:4px;">(${fallbackReason})</div>` : '<div style="font-size:10.5px; color:#94a3b8; margin-top:4px;">(تظهر الصفقات أثناء الجلسة 10:00 ص – 02:30 م عند توفر توكن حالا أو بث Younit)</div>';
+        const note = fallbackReason ? `<div style="font-size:10.5px; color:#94a3b8; margin-top:4px;">(${escapeHtml(fallbackReason)})</div>` : '<div style="font-size:10.5px; color:#94a3b8; margin-top:4px;">(تظهر الصفقات أثناء الجلسة 10:00 ص – 02:30 م عند توفر توكن حالا أو بث Younit)</div>';
         tbody.innerHTML = `<tr><td colspan="4" class="empty-depth">لا توجد صفقات منفذة مسجلة حالياً${note}</td></tr>`;
       }
     }
@@ -3269,33 +3232,9 @@ function addRadarLog(time, msg) {
   if (!container) return;
   const item = document.createElement('div');
   item.className = 'radar-log-item';
-  item.innerHTML = `<span class="rlog-time">${time}</span> <span class="rlog-msg">${msg}</span>`;
+  item.innerHTML = `<span class="rlog-time">${escapeHtml(time)}</span> <span class="rlog-msg">${escapeHtml(msg)}</span>`;
   container.insertBefore(item, container.firstChild);
   if (container.children.length > 20) container.removeChild(container.lastChild);
-}
-
-function renderInsiderDisclosures(newsItems, sym) {
-  const container = document.getElementById('insiderEventsList');
-  if (!container) return;
-
-  if (!newsItems.length) {
-    container.innerHTML = '<div class="empty-depth">لا توجد إفصاحات داخلية حديثة مسجلة لهذا السهم</div>';
-    return;
-  }
-
-  container.innerHTML = newsItems.slice(0, 15).map(n => {
-    const d = new Date(n.date).toLocaleDateString('ar-EG');
-    return `
-      <div class="insider-item-card">
-        <div class="insider-item-title">${n.heading}</div>
-        <div class="insider-item-meta">
-          <span>${n.company || sym}</span>
-          <span>${d}</span>
-        </div>
-        ${n.content ? `<div style="font-size:10.5px; color:var(--text-muted); margin-top:2px;">${n.content.slice(0, 120)}...</div>` : ''}
-      </div>
-    `;
-  }).join('');
 }
 
 // ========================================================
@@ -3402,16 +3341,6 @@ function checkTargetAlerts(sym, price) {
 
 
 // ==========================================================================
-function syncActiveStockSearchInput(symbol) {
-  const input = document.getElementById('stockSearchInput');
-  if (!input) return;
-  const clean = (symbol || currentChartSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').toUpperCase();
-  const stock = allStocks.find(s => (s.symbol || '').replace(/^EGX:/i, '').toUpperCase() === clean);
-  input.value = stock && stock.nameAr ? `${clean} — ${stock.nameAr}` : clean;
-}
-
-
-// ==========================================================================
 // ربط خانة البحث المدمجة في الشريط العلوي للشارت
 // ==========================================================================
 function setupChartBarSearch() {
@@ -3430,9 +3359,9 @@ function setupChartBarSearch() {
       const isUp = s.change > 0;
       const clr = isUp ? 'var(--color-bid)' : (s.change < 0 ? 'var(--color-ask)' : 'var(--text-muted)');
       return `
-        <div class="cbs-item" onclick="onSelectFromChartBar('${s.symbol}')">
-          <span class="cbs-sym">${clean}</span>
-          <span class="cbs-name">${s.nameAr || s.name || ''}</span>
+        <div class="cbs-item" onclick="onSelectFromChartBar('${escapeJsAttr(s.symbol)}')">
+          <span class="cbs-sym">${escapeHtml(clean)}</span>
+          <span class="cbs-name">${escapeHtml(s.nameAr || s.name || '')}</span>
           <span class="cbs-price" style="color:${clr}; font-family:var(--font-mono);">${Number(s.price || 0).toFixed(2)}</span>
         </div>
       `;
@@ -3513,11 +3442,20 @@ async function refreshQuantAnalysis() {
 
     const a = res.analysis;
     lastQuantAnalysis = a;
+    const actSig = res.activeSignal || a.activeSignal || null;
+    const gatePassed = !a.gate1 || a.gate1.gate1Passed !== false;
+    const effectiveTs = (actSig || gatePassed) ? (a.tradeSetup || null) : null;
 
     if (typeof CustomChartEngine !== 'undefined') {
       CustomChartEngine.setQuantOverlayData(a);
-      CustomChartEngine.setTradeSetupOverlay(a.tradeSetup || null);
+      CustomChartEngine.setTradeSetupOverlay(effectiveTs);
     }
+
+    const quantSig = `${sym}|${a.grade}|${a.score}|${a.verdict}|${gatePassed}|${actSig ? actSig.lifecycleStatus : ''}|${effectiveTs ? `${effectiveTs.entry}:${effectiveTs.sl}:${effectiveTs.tp1}` : 'NONE'}|${a.orderFlow ? `${a.orderFlow.fillRatePct}:${a.orderFlow.spoofIndexPct}` : '0'}|${a.rvol || 1}|${(a.gate1 && Array.isArray(a.gate1.blockers) ? a.gate1.blockers.join(',') : '')}`;
+    if (quantSig === lastQuantRenderSig) {
+      return;
+    }
+    lastQuantRenderSig = quantSig;
 
     const gradeBadge = document.getElementById('aiGradeBadge');
     if (gradeBadge) {
@@ -3527,8 +3465,7 @@ async function refreshQuantAnalysis() {
 
     const signalTextEl = document.getElementById('aiSignalText');
     if (signalTextEl) {
-      const ts = a.tradeSetup;
-      const actSig = res.activeSignal || a.activeSignal || null;
+      const ts = effectiveTs;
       const lcState = actSig ? (actSig.lifecycleStatus || 'Active') : (ts ? (ts.lifecycleStatus || 'Active') : null);
       const stateLabels = {
         Active: '🟢 توصية نشطة (Active)',
@@ -3538,18 +3475,26 @@ async function refreshQuantAnalysis() {
         Closed: '🏁 مغلقة (Closed)'
       };
       const stateBadgeHtml = lcState
-        ? `<span class="ai-lifecycle-badge lc-${String(lcState).toLowerCase()}">${stateLabels[lcState] || lcState}</span> `
+        ? `<span class="ai-lifecycle-badge lc-${escapeHtml(String(lcState).toLowerCase())}">${escapeHtml(stateLabels[lcState] || lcState)}</span> `
+        : '';
+      const gateBadgeHtml = (!gatePassed && !actSig)
+        ? `<span class="ai-signal-tag" style="background:#ef444420; color:#ef4444; border-color:#ef444450;">⛔ مرفوض من بوابة المخاطر</span> `
         : '';
       const horizonHtml = ts
-        ? `<span class="ai-horizon-badge ${ts.isT0 ? 'is-t0' : 'is-swing'}">${ts.horizonBadge || (ts.isT0 ? '⚡ مضاربة لحظية T+0 + قصير الأجل' : '📈 قصير الأجل (' + (ts.settlement || 'T+2') + ')')}</span> `
+        ? `<span class="ai-horizon-badge ${ts.isT0 ? 'is-t0' : 'is-swing'}">${escapeHtml(ts.horizonBadge || (ts.isT0 ? '⚡ مضاربة لحظية T+0 + قصير الأجل' : '📈 قصير الأجل (' + (ts.settlement || 'T+2') + ')'))}</span> `
         : '';
       const stopVal = (actSig && actSig.trailingSl) ? actSig.trailingSl : (ts ? ts.sl : '--');
       const setupTxt = ts
-        ? ` | 🎯 دخول <b>${ts.entry}</b> • ${ts.tp1Label || 'هدف 1'}: <b>${ts.tp1}</b> (+${ts.netTp1Pct}% صافي) • ${ts.tp2Label || 'هدف 2'}: <b>${ts.tp2}</b> • وقف <b>${stopVal}</b>`
+        ? ` | 🎯 دخول <b>${escapeHtml(ts.entry)}</b> • ${escapeHtml(ts.tp1Label || 'هدف 1')}: <b>${escapeHtml(ts.tp1)}</b> (+${escapeHtml(ts.netTp1Pct)}% صافي) • ${escapeHtml(ts.tp2Label || 'هدف 2')}: <b>${escapeHtml(ts.tp2)}</b> • وقف <b>${escapeHtml(stopVal)}</b>`
         : '';
-      const reasonsArr = (a.reasons && a.reasons.length) ? a.reasons : (actSig && actSig.reasons ? actSig.reasons : []);
-      const tagColor = (a.signalAction === 'BUY' || actSig) ? '#10b981' : (a.signalAction === 'AVOID' ? '#ef4444' : '#38bdf8');
-      signalTextEl.innerHTML = `${stateBadgeHtml}<span class="ai-signal-tag" style="background:${tagColor}20; color:${tagColor}; border-color:${tagColor}50;">${a.verdict} (${a.score}%)</span> ${horizonHtml}<span class="ai-signal-body">${reasonsArr.slice(0, 3).join(' • ')}${setupTxt}</span>`;
+      const rawReasons = (!gatePassed && !actSig && a.gate1 && Array.isArray(a.gate1.blockers) && a.gate1.blockers.length)
+        ? a.gate1.blockers
+        : ((a.reasons && a.reasons.length) ? a.reasons : (actSig && actSig.reasons ? actSig.reasons : []));
+      const safeReasons = rawReasons.slice(0, 3).map(r => escapeHtml(r)).join(' • ');
+      const tagColor = (!gatePassed && !actSig)
+        ? '#ef4444'
+        : ((a.signalAction === 'BUY' || actSig) ? '#10b981' : (a.signalAction === 'AVOID' ? '#ef4444' : '#38bdf8'));
+      signalTextEl.innerHTML = `${stateBadgeHtml}${gateBadgeHtml}<span class="ai-signal-tag" style="background:${tagColor}20; color:${tagColor}; border-color:${tagColor}50;">${escapeHtml(a.verdict)} (${a.score}%)</span> ${horizonHtml}<span class="ai-signal-body">${safeReasons}${setupTxt}</span>`;
     }
 
     const flowEl = document.getElementById('tapeFlowStatus');
@@ -3559,6 +3504,7 @@ async function refreshQuantAnalysis() {
       flowEl.innerHTML = `تنفيذ: <b>${fillPct}%</b> | سحب: <b>${spoofPct}%</b> | RVOL: <b>${a.rvol || 1}x</b>`;
     }
   } catch (e) {
+    logThrottledPollWarn('QuantAnalysis', e);
   } finally {
     isFetchingQuant = false;
   }
@@ -3590,11 +3536,13 @@ async function openStockDnaModal(targetSym = null) {
     }
     const validWindows = (p.topTimeWindows || []).filter(w => {
       const [h, m] = (w.window || '').split(':').map(Number);
-      return h >= 10 && (h < 14 || (h === 14 && m === 0));
+      return h >= 10 && (h < 14 || (h === 14 && m <= 14));
     });
-    const windowsHtml = validWindows.map(w =>
-      `<span class="ai-dock-btn" style="cursor:default;">⏰ ${w.window} (صعود ${w.bullishPct}% | متوسط +${w.avgMovePct}%)</span>`
-    ).join(' ');
+    const windowsHtml = validWindows.map(w => {
+      const mv = Number(w.avgMovePct || 0);
+      const mvStr = `${mv > 0 ? '+' : ''}${mv}`;
+      return `<span class="ai-dock-btn" style="cursor:default;">⏰ ${escapeHtml(w.window)} (صعود ${w.bullishPct}% | متوسط ${mvStr}%)</span>`;
+    }).join(' ');
 
     body.innerHTML = `
       <div class="dna-grid">
@@ -3645,18 +3593,23 @@ async function refreshAlphaScanner() {
     }
     body.innerHTML = ops.map(o => {
       const clr = o.score >= 75 ? 'var(--green)' : (o.score <= 38 ? 'var(--red)' : 'var(--gold)');
-      const ts = o.tradeSetup;
-      const hTag = ts ? `<span class="ai-horizon-badge ${ts.isT0 ? 'is-t0' : 'is-swing'}" style="font-size:10.5px; padding:1px 6px; margin-right:6px;">${ts.horizonShort || (ts.isT0 ? '⚡ T+0 + قصير الأجل' : '📈 قصير الأجل ' + (ts.settlement || 'T+2'))}</span>` : '';
-      const setupTxt = ts ? `دخول ${ts.entry} → هدف T+0: ${ts.tp1} (+${ts.netTp1Pct}%) | هدف قصير الأجل: ${ts.tp2}` : o.verdict;
+      const gateRejected = Boolean(o.gate1 && o.gate1.passed === false && !o.activeSignal);
+      const ts = !gateRejected ? o.tradeSetup : null;
+      const hTag = ts ? `<span class="ai-horizon-badge ${ts.isT0 ? 'is-t0' : 'is-swing'}" style="font-size:10.5px; padding:1px 6px; margin-right:6px;">${escapeHtml(ts.horizonShort || (ts.isT0 ? '⚡ T+0 + قصير الأجل' : '📈 قصير الأجل ' + (ts.settlement || 'T+2')))}</span>` : '';
+      const rejectBadge = gateRejected ? `<span class="ai-horizon-badge" style="font-size:10.5px; padding:1px 6px; margin-right:6px; background:rgba(239,68,68,0.16); color:#f87171; border-color:rgba(239,68,68,0.4);">⛔ مرفوض من بوابة المخاطر</span>` : '';
+      const rejectReason = gateRejected && o.gate1 && Array.isArray(o.gate1.blockers) && o.gate1.blockers[0] ? o.gate1.blockers[0] : o.verdict;
+      const setupTxt = ts
+        ? `دخول ${escapeHtml(ts.entry)} → هدف T+0: ${escapeHtml(ts.tp1)} (+${escapeHtml(ts.netTp1Pct)}%) | هدف قصير الأجل: ${escapeHtml(ts.tp2)}`
+        : escapeHtml(rejectReason || '');
       return `
-        <div class="alpha-row" onclick="closeAlphaScannerModal(); selectStockForChart('${o.symbol}')">
+        <div class="alpha-row" onclick="closeAlphaScannerModal(); selectStockForChart('${escapeJsAttr(o.symbol)}')">
           <div>
-            <strong style="color:var(--accent); font-size:14px;">${o.symbol}</strong>
-            ${hTag}
+            <strong style="color:var(--accent); font-size:14px;">${escapeHtml(o.symbol)}</strong>
+            ${rejectBadge}${hTag}
             <span style="font-size:12px; color:var(--text-muted); margin-right:8px;">${setupTxt}</span>
           </div>
           <div style="text-align:left;">
-            <span style="color:${clr}; font-weight:800; font-size:13px;">Grade ${o.grade} (${o.score}/100)</span>
+            <span style="color:${clr}; font-weight:800; font-size:13px;">Grade ${escapeHtml(o.grade)} (${o.score}/100)</span>
           </div>
         </div>
       `;
@@ -3704,6 +3657,7 @@ function formatCopilotMarkdown(rawText) {
   return safe
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
     .replace(/`([^`]+)`/g, '<code style="background:rgba(56,189,248,0.14); color:#38bdf8; padding:1px 5px; border-radius:4px;">$1</code>')
+    .replace(/\n{2,}/g, '<div style="height:8px;"></div>')
     .replace(/\n/g, '<br>');
 }
 
@@ -3737,21 +3691,18 @@ async function sendCopilotMessage() {
     }).then(r => r.json());
     if (res && res.success) {
       const providerLabel = res.provider === 'coarena' ? 'Coarena Model API' : (res.geminiConnected ? 'Cloud AI' : 'Local Quant Engine');
+      const safeModel = escapeHtml(res.model);
       const modelTag = res.geminiConnected
-        ? `<span style="color:#10b981; font-weight:800; font-size:11px;">● متصـل بـ ${res.model} (${providerLabel})</span>`
-        : `<span style="color:#fbbf24; font-weight:800; font-size:11px;">⚡ ${res.model}</span>`;
+        ? `<span style="color:#10b981; font-weight:800; font-size:11px;">● متصـل بـ ${safeModel} (${providerLabel})</span>`
+        : `<span style="color:#fbbf24; font-weight:800; font-size:11px;">⚡ ${safeModel}</span>`;
 
       let feedbackHtml = '';
       if (res.requestId) {
-        feedbackHtml = `
-          <div class="copilot-feedback-row" id="fb-${res.requestId}">
-            <span class="copilot-feedback-lbl">تقييم دقة التحليل:</span>
-            <button type="button" class="copilot-fb-btn up" onclick="rateCopilotReply('${res.requestId}', 'up', this)" title="إجابة ممتازة ودقيقة">👍 دقيق</button>
-            <button type="button" class="copilot-fb-btn down" onclick="rateCopilotReply('${res.requestId}', 'down', this)" title="تحتاج مراجعة">👎 غير دقيق</button>
-          </div>
-        `;
+        const safeReqIdHtml = escapeHtml(res.requestId);
+        const safeReqIdAttr = escapeJsAttr(res.requestId);
+        feedbackHtml = `<div class="copilot-feedback-row" id="fb-${safeReqIdHtml}"><span class="copilot-feedback-lbl">تقييم دقة التحليل:</span><button type="button" class="copilot-fb-btn up" onclick="rateCopilotReply('${safeReqIdAttr}', 'up', this)" title="إجابة ممتازة ودقيقة">👍 دقيق</button><button type="button" class="copilot-fb-btn down" onclick="rateCopilotReply('${safeReqIdAttr}', 'down', this)" title="تحتاج مراجعة">👎 غير دقيق</button></div>`;
       }
-      bDiv.innerHTML = `<div style="margin-bottom:6px;">${modelTag}</div><div>${formatCopilotMarkdown(res.answer || '')}</div>${feedbackHtml}`;
+      bDiv.innerHTML = `<div style="margin-bottom:6px;">${modelTag}</div><div style="line-height:1.75;">${formatCopilotMarkdown(res.answer || '')}</div>${feedbackHtml}`;
     } else {
       bDiv.textContent = 'تعذر الحصول على رد: ' + (res?.error || 'خطأ غير معروف');
     }
@@ -3810,14 +3761,14 @@ async function openTrackRecordModal() {
     const renderSigRow = (s) => {
       const lc = s.lifecycleStatus || (s.status === 'TP1_HIT' ? 'TP1' : (s.status === 'SL_HIT' ? 'SL' : 'Active'));
       const clr = stateColors[lc] || 'var(--gold)';
-      const stLabel = stateNames[lc] || lc;
-      const hBadge = s.horizonShort || (s.settlement === 'T0' ? '⚡ T+0 لحظي' : `📈 قصير الأجل (${s.settlement || 'T+2'})`);
-      const reasonsTxt = Array.isArray(s.reasons) && s.reasons.length ? `<div style="font-size:10.5px; color:#94a3b8; margin-top:3px;">📋 الأسباب: ${s.reasons.slice(0, 3).join(' • ')}</div>` : '';
-      return `<div class="alpha-row" onclick="closeTrackRecordModal(); selectStockForChart('${s.symbol}')" style="cursor:pointer;">
+      const stLabel = escapeHtml(stateNames[lc] || lc);
+      const hBadge = escapeHtml(s.horizonShort || (s.settlement === 'T0' ? '⚡ T+0 لحظي' : `📈 قصير الأجل (${s.settlement || 'T+2'})`));
+      const reasonsTxt = Array.isArray(s.reasons) && s.reasons.length ? `<div style="font-size:10.5px; color:#94a3b8; margin-top:3px;">📋 الأسباب: ${s.reasons.slice(0, 3).map(r => escapeHtml(r)).join(' • ')}</div>` : '';
+      return `<div class="alpha-row" onclick="closeTrackRecordModal(); selectStockForChart('${escapeJsAttr(s.symbol)}')" style="cursor:pointer;">
         <div>
-          <strong>${s.symbol}</strong>
+          <strong>${escapeHtml(s.symbol)}</strong>
           <span class="ai-horizon-badge" style="font-size:10px; padding:1px 6px;">${hBadge}</span>
-          <span style="font-size:11px; color:var(--text-muted);">(${s.grade}) دخول <b>${s.entry}</b> → TP1: <b>${s.tp1}</b> | TP2: <b>${s.tp2 || '--'}</b> | وقف: <b>${s.trailingSl || s.sl}</b></span>
+          <span style="font-size:11px; color:var(--text-muted);">(${escapeHtml(s.grade)}) دخول <b>${escapeHtml(s.entry)}</b> → TP1: <b>${escapeHtml(s.tp1)}</b> | TP2: <b>${escapeHtml(s.tp2 || '--')}</b> | وقف: <b>${escapeHtml(s.trailingSl || s.sl)}</b></span>
           ${reasonsTxt}
         </div>
         <div style="color:${clr}; font-weight:800; font-size:12px; white-space:nowrap;">
@@ -3826,7 +3777,7 @@ async function openTrackRecordModal() {
       </div>`;
     };
 
-    const allSigs = (res.signals || []).filter(s => s && s.symbol && !s.symbol.includes('_TEST_') && !s.symbol.startsWith('TEST_') && !s.symbol.includes('TEST'));
+    const allSigs = (res.signals || []).filter(s => s && s.symbol);
     const activeRows = allSigs.filter(s => (s.lifecycleStatus === 'Active' || s.lifecycleStatus === 'TP1' || s.status === 'OPEN' || s.status === 'TRAILING_BE')).map(renderSigRow).join('');
     const historyRows = allSigs.filter(s => !(s.lifecycleStatus === 'Active' || s.lifecycleStatus === 'TP1' || s.status === 'OPEN' || s.status === 'TRAILING_BE')).slice(0, 25).map(renderSigRow).join('');
 
@@ -3884,7 +3835,7 @@ async function submitHalanTokenUpdate() {
       if (msg) msg.innerHTML = '<span style="color:var(--green);">✓ تم تفعيل التوكن بنجاح!</span>';
       if (inp) inp.value = '';
     } else {
-      if (msg) msg.innerHTML = `<span style="color:var(--red);">${res.error || 'فشل التحديث'}</span>`;
+      if (msg) msg.innerHTML = `<span style="color:var(--red);">${escapeHtml(res.error || 'فشل التحديث')}</span>`;
     }
   } catch (e) {
     if (msg) msg.innerHTML = '<span style="color:var(--red);">خطأ في الاتصال بالخادم</span>';
@@ -3963,9 +3914,9 @@ function renderYounitStatusHtml(st, noticeHtml = '') {
   const expStr = st.expiresAtMs ? new Date(st.expiresAtMs).toLocaleString('ar-EG', { timeZone: 'Africa/Cairo' }) : 'غير محدد';
   return `
     <div><strong>المصدر النشط الآن:</strong> <span style="color:${isYounit ? '#34d399' : '#fbbf24'}; font-weight:800;">${isYounit ? '🟢 Younit Live (0ms)' : '🟡 Halan V39 (تحويل تلقائي آمن)'}</span></div>
-    <div><strong>حالة البث اللحظي (Lightstreamer):</strong> ${st.lsStatus || '--'}</div>
-    <div><strong>صلاحية التوكن:</strong> ${st.tokenValid ? ('✅ ساري (ينتهي: ' + expStr + ')') : '⚠️ غير مفعّل / منتهي'}</div>
-    ${st.lastError ? `<div style="color:#f87171;"><strong>السبب:</strong> ${st.lastError}</div>` : ''}
+    <div><strong>حالة البث اللحظي (Lightstreamer):</strong> ${escapeHtml(st.lsStatus || '--')}</div>
+    <div><strong>صلاحية التوكن:</strong> ${st.tokenValid ? ('✅ ساري (ينتهي: ' + escapeHtml(expStr) + ')') : '⚠️ غير مفعّل / منتهي'}</div>
+    ${st.lastError ? `<div style="color:#f87171;"><strong>السبب:</strong> ${escapeHtml(st.lastError)}</div>` : ''}
     ${noticeHtml ? `<div style="margin-top:6px;">${noticeHtml}</div>` : ''}
   `;
 }
@@ -4090,11 +4041,11 @@ async function submitYounitCredentials() {
       body: JSON.stringify({ tradingId, apiKey, accessToken })
     }, 10000).then(r => r.json());
     if (res && res.success) {
-      if (msgEl) msgEl.innerHTML = `<span style="color:var(--green);">✓ ${res.message}</span>`;
+      if (msgEl) msgEl.innerHTML = `<span style="color:var(--green);">✓ ${escapeHtml(res.message)}</span>`;
       if (res.younitStatus) updateLiveStreamUI(res.younitStatus);
       setTimeout(() => openYounitModal(), 600);
     } else {
-      if (msgEl) msgEl.innerHTML = `<span style="color:var(--red);">${res?.error || 'فشل الحفظ'}</span>`;
+      if (msgEl) msgEl.innerHTML = `<span style="color:var(--red);">${escapeHtml(res?.error || 'فشل الحفظ')}</span>`;
     }
   } catch (e) {
     if (msgEl) msgEl.innerHTML = '<span style="color:var(--red);">خطأ في الاتصال بالخادم</span>';
