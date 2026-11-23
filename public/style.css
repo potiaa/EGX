@@ -4,9 +4,7 @@
    ========================================================================== */
 
 /* 5. الحد الأدنى النقي (Darkroom Minimalist) — التصميم الافتراضي المعتمد DEFAULT */
-:root,
-[data-theme="darkroom"],
-{
+:root {
   --bg-body: #020408;
   --bg-header: #040812;
   --bg-card: #080c14;
@@ -67,7 +65,7 @@
   background: transparent !important;
 }
 html {
-  overflow-x: hidden;
+  overflow-x: clip;
   max-width: 100vw;
   width: 100%;
 }
@@ -75,9 +73,18 @@ body {
   background-color: var(--bg-body);
   color: var(--text);
   min-height: 100vh;
-  overflow-x: hidden;
+  overflow-x: clip;
   max-width: 100vw;
   width: 100%;
+}
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--accent, #38bdf8);
+  outline-offset: 2px;
 }
 
 /* الفئة العامة للإخفاء لمنع أي تداخل بين الشارتات أو النوافذ */
@@ -1889,7 +1896,7 @@ body {
     backdrop-filter: blur(16px) !important;
     -webkit-backdrop-filter: blur(16px) !important;
     border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
-    overflow-x: hidden !important;
+    overflow-x: clip !important;
   }
   .brand-sub { display: none !important; }
   .market-summary-bar { display: none !important; }
@@ -2352,7 +2359,7 @@ body {
   /* شريط السعر العائم للموبايل */
   .mobile-sticky-ticker {
     position: fixed;
-    top: 0;
+    top: 34px;
     left: 0;
     right: 0;
     height: 32px;
@@ -2371,7 +2378,7 @@ body {
     color: #10b981;
     font-size: 9px;
   }
-  .mobile-sticky-ticker, .mobile-sticky-ticker.hidden {
+  .mobile-sticky-ticker.hidden {
     display: none !important;
   }
 
@@ -2651,11 +2658,11 @@ body {
 
 @media (max-width: 480px) {
   html, body {
-    overflow-x: hidden !important;
+    overflow-x: clip !important;
   }
   .container {
     padding: 4px 2px !important;
-    overflow-x: hidden !important;
+    overflow-x: clip !important;
   }
   .global-pinned-top-bar,
   #globalPinnedTopBar {
@@ -2676,7 +2683,7 @@ body {
     top: 34px !important;
     padding: 3px 6px !important;
     gap: 4px !important;
-    overflow-x: hidden !important;
+    overflow-x: clip !important;
   }
   .brand-logo {
     width: 28px !important;
@@ -3483,6 +3490,17 @@ body {
 }
 
 @media (max-width: 768px) {
+  .tv-tf-dropdown-menu {
+    position: fixed !important;
+    top: 175px !important;
+    left: 50% !important;
+    right: auto !important;
+    transform: translateX(-50%) !important;
+    width: min(240px, 90vw) !important;
+    max-height: 60vh !important;
+    overflow-y: auto !important;
+    z-index: 999999 !important;
+  }
   .tv-ind-dropdown-menu {
     position: fixed !important;
     top: 50% !important;
@@ -4594,227 +4612,6 @@ body {
 }
 
 /* ==========================================================================
-   نافذة وبطاقات اختيار السمات (Theme Selector Modal)
-   ========================================================================== */
-.theme-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.78);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  z-index: 100000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  animation: themeFadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-}
-@keyframes themeFadeIn {
-  from { opacity: 0; transform: scale(0.97); }
-  to { opacity: 1; transform: scale(1); }
-}
-
-.theme-modal-box {
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.8), 0 0 0 1px var(--border);
-  border-radius: 18px;
-  width: 100%;
-  max-width: 980px;
-  max-height: 90vh;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  direction: rtl;
-}
-
-.theme-modal-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 20px 26px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-header);
-}
-
-.theme-modal-title {
-  font-size: 19px;
-  font-weight: 800;
-  color: var(--text);
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.theme-modal-close-btn {
-  background: transparent;
-  border: none;
-  color: var(--text-muted);
-  font-size: 24px;
-  cursor: pointer;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all 0.15s ease;
-}
-.theme-modal-close-btn:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: var(--text);
-}
-
-.theme-modal-body {
-  padding: 24px;
-  overflow-y: auto;
-  flex: 1;
-}
-
-.theme-grid-container {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
-  gap: 20px;
-}
-
-.theme-card {
-  position: relative;
-  background: var(--bg-body);
-  border: 2px solid var(--border);
-  border-radius: 16px;
-  overflow: hidden;
-  cursor: pointer;
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-  display: flex;
-  flex-direction: column;
-}
-.theme-card:hover {
-  border-color: var(--accent);
-  transform: translateY(-4px);
-  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.5), 0 0 25px var(--accent-glow);
-}
-.theme-card.active {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent), 0 14px 34px rgba(0, 0, 0, 0.6);
-}
-
-.theme-card-img-wrap {
-  width: 100%;
-  height: 145px;
-  position: relative;
-  overflow: hidden;
-  background: #000;
-}
-.theme-card-img-wrap img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transition: transform 0.4s ease;
-}
-.theme-card:hover .theme-card-img-wrap img {
-  transform: scale(1.06);
-}
-
-.theme-card-badge {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  background: rgba(0, 0, 0, 0.8);
-  backdrop-filter: blur(6px);
-  color: #fff;
-  font-size: 11px;
-  font-weight: 700;
-  padding: 4px 10px;
-  border-radius: 20px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-}
-.theme-card-badge.default-badge {
-  background: linear-gradient(135deg, #0284c7, #38bdf8);
-  border-color: #38bdf8;
-  color: #030712;
-  box-shadow: 0 2px 10px rgba(56, 189, 248, 0.4);
-}
-
-.theme-card-active-check {
-  position: absolute;
-  top: 10px;
-  left: 10px;
-  background: var(--accent);
-  color: #030712;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  display: none;
-  align-items: center;
-  justify-content: center;
-  font-size: 14px;
-  font-weight: 900;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
-}
-.theme-card.active .theme-card-active-check {
-  display: flex;
-}
-
-.theme-card-info {
-  padding: 16px 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  flex: 1;
-}
-
-.theme-card-title {
-  font-size: 15px;
-  font-weight: 800;
-  color: var(--text);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.theme-card-desc {
-  font-size: 12px;
-  color: var(--text-muted);
-  line-height: 1.5;
-}
-
-.theme-card-swatches {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin-top: 6px;
-}
-.theme-swatch {
-  width: 15px;
-  height: 15px;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-}
-
-.btn-theme-modal {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: rgba(56, 189, 248, 0.08);
-  border: 1px solid rgba(56, 189, 248, 0.3);
-  color: var(--text);
-  padding: 6px 14px;
-  border-radius: 8px;
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-.btn-theme-modal:hover {
-  background: rgba(56, 189, 248, 0.18);
-  border-color: var(--accent);
-  box-shadow: 0 0 12px var(--accent-glow);
-}
-
-
-
-/* ==========================================================================
-/* ==========================================================================
    RESPONSIVE DESIGN (MOBILE & TABLET ADAPTATION)
    ========================================================================== */
 @media (max-width: 900px) {
@@ -4879,7 +4676,7 @@ body {
   background-color: var(--bg-app) !important;
   color: var(--text-main) !important;
   font-family: 'Cairo', -apple-system, BlinkMacSystemFont, sans-serif !important;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 /* 1. Global Fixed Top Macro-Ticker Bar */
@@ -5123,12 +4920,6 @@ body {
     border: 1px solid var(--border-subtle) !important;
     border-radius: 6px !important;
     overflow: hidden !important;
-  }
-
-  .tab-pane#paneTrades {
-    display: flex !important;
-    flex-direction: column !important;
-    height: 100% !important;
   }
 
   .tape-fullscreen-card {
@@ -5411,8 +5202,7 @@ body {
 
 /* 1. Desktop Layout (Width >= 1024px) */
 @media (min-width: 1024px) {
-  html body .chart-pro-layout,
-  [data-theme] .chart-pro-layout {
+  html body .chart-pro-layout {
     display: grid !important;
     grid-template-columns: 1fr 380px !important;
     gap: 12px !important;
@@ -5421,16 +5211,13 @@ body {
     min-height: 640px !important;
   }
 
-  html body .chart-canvas-column,
-  [data-theme] .chart-canvas-column {
+  html body .chart-canvas-column {
     min-width: 0 !important;
     width: 100% !important;
   }
 
   html body #customChartWrapper,
-  html body #tvChartWrapper,
-  [data-theme] #customChartWrapper,
-  [data-theme] #tvChartWrapper {
+  html body #tvChartWrapper {
     height: 640px !important;
     width: 100% !important;
     position: relative !important;
@@ -5439,8 +5226,7 @@ body {
     background: #06080F !important;
   }
 
-  html body .pro-trading-panel,
-  [data-theme] .pro-trading-panel {
+  html body .pro-trading-panel {
     position: static !important;
     top: auto !important;
     left: auto !important;
@@ -5458,8 +5244,7 @@ body {
     overflow: hidden !important;
   }
 
-  html body .pro-panel-collapsible-content,
-  [data-theme] .pro-panel-collapsible-content {
+  html body .pro-panel-collapsible-content {
     flex: 1 !important;
     display: flex !important;
     flex-direction: column !important;
@@ -5467,8 +5252,7 @@ body {
     overflow: hidden !important;
   }
 
-  html body .trading-dual-columns,
-  [data-theme] .trading-dual-columns {
+  html body .trading-dual-columns {
     display: flex !important;
     flex-direction: column !important;
     height: 100% !important;
@@ -5478,8 +5262,7 @@ body {
   }
 
   /* النصف العلوي: سجل الأوامر وعمق السوق */
-  html body .trading-subcol.trading-depth-col,
-  [data-theme] .trading-subcol.trading-depth-col {
+  html body .trading-subcol.trading-depth-col {
     height: 50% !important;
     min-height: 250px !important;
     display: flex !important;
@@ -5491,8 +5274,7 @@ body {
   }
 
   /* النصف السفلي: سجل الصفقات والتنفيذات الحية */
-  html body .trading-subcol.trading-tape-col,
-  [data-theme] .trading-subcol.trading-tape-col {
+  html body .trading-subcol.trading-tape-col {
     height: 50% !important;
     min-height: 250px !important;
     display: flex !important;
@@ -5502,19 +5284,11 @@ body {
     border-radius: 6px !important;
     overflow: hidden !important;
   }
-
-  html body .tab-pane#paneTrades,
-  [data-theme] .tab-pane#paneTrades {
-    display: flex !important;
-    flex-direction: column !important;
-    height: 100% !important;
-  }
 }
 
 /* 2. Mobile Layout (Width < 1024px) */
 @media (max-width: 1023px) {
-  html body .chart-pro-layout,
-  [data-theme] .chart-pro-layout {
+  html body .chart-pro-layout {
     display: flex !important;
     flex-direction: column !important;
     gap: 10px !important;
@@ -5522,24 +5296,20 @@ body {
   }
 
   html body #customChartWrapper,
-  html body #tvChartWrapper,
-  [data-theme] #customChartWrapper,
-  [data-theme] #tvChartWrapper {
+  html body #tvChartWrapper {
     height: 380px !important;
     width: 100% !important;
     border-radius: 6px !important;
   }
 
-  html body .pro-trading-panel,
-  [data-theme] .pro-trading-panel {
+  html body .pro-trading-panel {
     position: static !important;
     width: 100% !important;
     height: auto !important;
     border-radius: 6px !important;
   }
 
-  html body .trading-dual-columns,
-  [data-theme] .trading-dual-columns {
+  html body .trading-dual-columns {
     display: grid !important;
     grid-template-columns: 1fr 1fr !important;
     gap: 6px !important;
@@ -5547,9 +5317,7 @@ body {
   }
 
   html body .trading-subcol.trading-depth-col,
-  html body .trading-subcol.trading-tape-col,
-  [data-theme] .trading-subcol.trading-depth-col,
-  [data-theme] .trading-subcol.trading-tape-col {
+  html body .trading-subcol.trading-tape-col {
     height: 360px !important;
     min-height: 360px !important;
   }
@@ -5775,12 +5543,6 @@ body {
 .tv-bar-sym-btn:hover {
   background: rgba(0, 240, 255, 0.16) !important;
   border-color: #00F0FF !important;
-}
-
-/* Hide Indicators Count Badge in Header */
-.tv-ind-pill-wrap,
-#tvIndPillBadge {
-  display: none !important;
 }
 
 /* 5. The Sacred Trading Triad: Integrated & Harmonious Headers */
@@ -6118,11 +5880,6 @@ body {
   box-sizing: border-box !important;
 }
 
-/* Redundant outer header hidden */
-#chartIntegratedHeader {
-  display: none !important;
-}
-
 /* Symmetrical Grid: Chart (72%) + Depth/Tape (28%) */
 .chart-pro-layout {
   display: grid !important;
@@ -6203,12 +5960,6 @@ body {
   color: #00F0FF !important;
   font-weight: 700 !important;
   box-shadow: 0 0 10px rgba(0, 240, 255, 0.35) !important;
-}
-
-/* Hide Indicators Count Pill Badge from Header */
-.tv-ind-badge-wrap,
-#tvIndPillBadge {
-  display: none !important;
 }
 
 /* Order Book Professional Header & Prominent Power Bar */
@@ -7093,8 +6844,8 @@ body {
 /* Phase 4: AI Copilot Chat & Track Record */
 .copilot-quick-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
 .copilot-chat-log { max-height: 320px; overflow-y: auto; background: var(--bg-input); border: 1px solid var(--border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
-.copilot-msg { padding: 8px 12px; border-radius: 10px; font-size: 12.5px; line-height: 1.6; white-space: pre-wrap; }
-.copilot-msg.user { background: var(--accent-glow, rgba(56,189,248,0.18)); border: 1px solid var(--accent); align-self: flex-start; }
+.copilot-msg { padding: 8px 12px; border-radius: 10px; font-size: 12.5px; line-height: 1.65; white-space: normal; }
+.copilot-msg.user { background: var(--accent-glow, rgba(56,189,248,0.18)); border: 1px solid var(--accent); align-self: flex-start; white-space: pre-wrap; }
 .copilot-msg.bot { background: var(--bg-card); border: 1px solid var(--border); align-self: stretch; }
 .copilot-feedback-row { margin-top: 10px; padding-top: 8px; border-top: 1px dashed rgba(255, 255, 255, 0.08); display: flex; align-items: center; gap: 8px; font-size: 11px; }
 .copilot-feedback-lbl { color: var(--text-muted); }
@@ -7379,11 +7130,10 @@ body {
 /* Honor Magic 8 Pro & Modern Smartphones (~390px - 440px viewport width) */
 @media (max-width: 768px) {
   html, body {
-    overflow-x: hidden !important;
+    overflow-x: clip !important;
   }
 
-  html body .container,
-  [data-theme] .container {
+  html body .container {
     padding-left: 3px !important;
     padding-right: 3px !important;
     margin-left: 0 !important;
@@ -7394,10 +7144,7 @@ body {
 
   html body .workstation,
   html body .chart-studio,
-  html body .chart-pro-layout,
-  [data-theme] .workstation,
-  [data-theme] .chart-studio,
-  [data-theme] .chart-pro-layout {
+  html body .chart-pro-layout {
     padding-left: 0 !important;
     padding-right: 0 !important;
     margin-left: 0 !important;
@@ -7408,9 +7155,7 @@ body {
 
   /* Optimal Chart Viewport on Mobile */
   html body #customChartWrapper,
-  html body #tvChartWrapper,
-  [data-theme] #customChartWrapper,
-  [data-theme] #tvChartWrapper {
+  html body #tvChartWrapper {
     height: 430px !important;
     min-height: 430px !important;
     width: 100% !important;
@@ -7496,16 +7241,14 @@ body {
   }
 
   /* Full-Width Stacked Order Book & Executions Tape on Mobile for 100% Clarity */
-  html body .pro-trading-panel,
-  [data-theme] .pro-trading-panel {
+  html body .pro-trading-panel {
     width: 100% !important;
     padding: 6px 4px !important;
     margin: 0 !important;
     border-radius: 8px !important;
   }
 
-  html body .trading-dual-columns,
-  [data-theme] .trading-dual-columns {
+  html body .trading-dual-columns {
     display: grid !important;
     grid-template-columns: 1fr !important;
     gap: 10px !important;
@@ -7513,30 +7256,26 @@ body {
     height: auto !important;
   }
 
-  html body .trading-subcol.trading-depth-col,
-  [data-theme] .trading-subcol.trading-depth-col {
+  html body .trading-subcol.trading-depth-col {
     width: 100% !important;
     height: 265px !important;
     min-height: 265px !important;
     max-height: 265px !important;
   }
 
-  html body .depth-table-wrapper,
-  [data-theme] .depth-table-wrapper {
+  html body .depth-table-wrapper {
     max-height: 185px !important;
     overflow-y: auto !important;
   }
 
-  html body .trading-subcol.trading-tape-col,
-  [data-theme] .trading-subcol.trading-tape-col {
+  html body .trading-subcol.trading-tape-col {
     width: 100% !important;
     height: 280px !important;
     min-height: 280px !important;
     max-height: 280px !important;
   }
 
-  html body .trades-table-wrapper,
-  [data-theme] .trades-table-wrapper {
+  html body .trades-table-wrapper {
     height: 235px !important;
     max-height: 235px !important;
     overflow-y: auto !important;
@@ -7560,22 +7299,23 @@ body {
      ========================================================================== */
   #indicatorsModal {
     align-items: flex-end !important;
-    padding: 0 !important;
+    padding: 0 8px 66px 8px !important;
+    box-sizing: border-box !important;
     background: rgba(0, 0, 0, 0.72) !important;
     backdrop-filter: blur(8px) !important;
     -webkit-backdrop-filter: blur(8px) !important;
+    z-index: 100001 !important;
   }
 
   #indicatorsModal .ind-modal-responsive-box {
     width: 100% !important;
     max-width: 100% !important;
-    border-radius: 20px 20px 0 0 !important;
-    max-height: 75vh !important;
+    border-radius: 18px !important;
+    max-height: calc(78vh - 64px) !important;
     display: flex !important;
     flex-direction: column !important;
     animation: slideUpBottom 0.25s cubic-bezier(0.16, 1, 0.3, 1) !important;
-    padding-bottom: env(safe-area-inset-bottom, 16px) !important;
-    border-bottom: none !important;
+    padding-bottom: max(12px, env(safe-area-inset-bottom, 12px)) !important;
     box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.8) !important;
   }
 
@@ -7584,7 +7324,9 @@ body {
   }
 
   #indicatorsModal .ind-modal-scroll-body {
-    max-height: calc(75vh - 120px) !important;
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
     overflow-y: auto !important;
     padding: 12px 14px 16px 14px !important;
     -webkit-overflow-scrolling: touch !important;
@@ -7619,10 +7361,9 @@ body {
     display: flex !important;
     align-items: center !important;
     justify-content: flex-start !important;
-    gap: 2px !important;
-    overflow: visible !important;
-    overflow-x: visible !important;
-    overflow-y: visible !important;
+    gap: 4px !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
     scrollbar-width: none !important;
     -webkit-overflow-scrolling: touch !important;
   }
@@ -7995,8 +7736,7 @@ body {
    Small, crystal-clear, zero wasted vertical space on mobile screens
    ========================================================================== */
 @media (max-width: 768px) {
-  html body .auction-iep-ribbon,
-  [data-theme] .auction-iep-ribbon {
+  html body .auction-iep-ribbon {
     display: flex !important;
     flex-direction: column !important;
     gap: 4px !important;
@@ -8213,6 +7953,7 @@ body {
   grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
   gap: 8px !important;
   margin-bottom: 10px !important;
+  min-height: 62px !important;
   padding-bottom: 0 !important;
   overflow: visible !important;
 }
@@ -8538,6 +8279,7 @@ body {
   .top-indices-row {
     grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
     gap: 5px !important;
+    min-height: 112px !important;
     margin-bottom: 8px !important;
   }
 
@@ -9133,9 +8875,7 @@ body {
 /* 3. Optimal Viewport Fit on Desktop (No Vertical Scrolling) */
 @media (min-width: 901px) {
   html body #customChartWrapper,
-  html body #tvChartWrapper,
-  [data-theme] #customChartWrapper,
-  [data-theme] #tvChartWrapper {
+  html body #tvChartWrapper {
     height: calc(100vh - 185px) !important;
     min-height: 460px !important;
     max-height: 540px !important;
