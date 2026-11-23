@@ -5,7 +5,7 @@ This repository hosts the **EGX Pro Trading Platform** and REA engine at `C:\Use
 ## 1. Absolute Constraints (User Rules)
 - **Direct Desktop Path Only:** STRICTLY `C:\Users\cavo center\Desktop\REA`. Never touch or reference OneDrive.
 - **RTL Arabic Output:** All user-facing communications must be in Right-to-Left Arabic with code terms enclosed in backticks `` `code` ``.
-- **Tool Summaries:** Always write clear, descriptive Arabic summaries in `toolSummary`. Never write conversational status text (e.g. "جاري فحص...") before running tools.
+- **Tool Summaries (Pure Arabic RTL Safety):** Always write `toolSummary` and `focus` strictly in pure Arabic WITHOUT mixing ASCII/English words inside the Arabic sentence (transliterate names like `ريندر`, `جيت هاب`, `يونيت`, `حالا`, e.g. `قراءة حالة البث ومزامنة ريندر من الخادم الحي`) so Antigravity's `Ran ...` UI row never splits or reverses the RTL phrase. Never write conversational status text before running tools.
 - **Physical UI & Ergonomics Audits:** Always run `tests/ui_ergonomics_audit.js` and E2E suites after any UI/UX or styling modification.
 
 ## 2. Active AI Architecture (Latest Baseline)
