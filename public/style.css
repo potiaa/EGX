@@ -701,25 +701,24 @@ textarea:focus-visible,
   box-sizing: border-box;
 }
 
-/* طبقة العرض الشفافة المدمجة داخل الشارت مثل TradingView تماماً */
+/* طبقة العرض الشفافة المدمجة داخل الشارت مثل TradingView تماماً — ثابتة أفقياً بدون حركة عند فتح/طي شريط الأدوات */
 .tv-canvas-overlay {
   position: absolute !important;
   top: 8px !important;
-  left: 44px !important;
+  left: 58px !important;
   right: auto !important;
-  z-index: 10;
+  z-index: 25;
   display: flex !important;
   flex-direction: column !important;
   align-items: flex-start !important;
-  gap: 3px !important;
+  gap: 4px !important;
   pointer-events: none;
-  max-width: calc(100% - 90px) !important;
+  max-width: calc(100% - 126px) !important;
   direction: ltr !important;
   text-align: left !important;
-  transition: left 0.15s ease;
 }
 #chartLeftToolbar.collapsed ~ #tvCanvasOverlay {
-  left: 14px !important;
+  left: 58px !important;
 }
 .tv-canvas-overlay * {
   pointer-events: auto;
@@ -1993,9 +1992,9 @@ textarea:focus-visible,
 
   .indicators-modal-grid { grid-template-columns: 1fr; }
   .tv-canvas-overlay {
-    left: 36px !important;
-    top: 6px !important;
-    max-width: calc(100% - 75px) !important;
+    left: 10px !important;
+    top: 5px !important;
+    max-width: calc(100% - 68px) !important;
   }
   .chart-indicators-legend {
     position: static !important;
@@ -2062,43 +2061,57 @@ textarea:focus-visible,
 }
 
 /* ========================================================
-   شريط معلومات الشمعة العلوي المدمج (OHLC Canvas Overlay مثل TradingView)
+   شريط معلومات الشمعة العلوي المدمج (OHLC Canvas Overlay — سطر واحد احترافي)
    ======================================================== */
 .lw-ohlc-bar {
   display: flex !important;
   visibility: visible !important;
   opacity: 1 !important;
-  align-items: center;
-  background: rgba(10, 15, 26, 0.84);
-  padding: 4px 8px;
-  border-radius: 6px;
-  border: 1px solid rgba(56, 189, 248, 0.18);
+  align-items: center !important;
+  background: rgba(4, 8, 18, 0.82);
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(56, 189, 248, 0.16);
   backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
   font-size: 11px;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace;
+  font-family: 'Cairo', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   width: fit-content;
   max-width: 100%;
-  overflow: visible;
-  white-space: normal;
+  height: 28px;
+  min-height: 28px;
+  overflow: hidden;
+  white-space: nowrap;
   user-select: none;
-  min-height: 24px;
   z-index: 25;
 }
 .ohlc-items-wrap {
   display: flex !important;
-  flex-wrap: wrap !important;
-  align-items: center;
-  gap: 3px 8px;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  white-space: nowrap;
   direction: ltr;
+}
+.ohlc-items-wrap::-webkit-scrollbar {
+  display: none;
 }
 .ohlc-sym-badge {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  background: rgba(255, 255, 255, 0.05);
-  padding: 1px 6px 1px 3px;
-  border-radius: 9999px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+  border: none;
 }
 
 /* ==========================================================================
@@ -2108,25 +2121,26 @@ textarea:focus-visible,
   display: inline-flex !important;
   align-items: center !important;
   gap: 4px !important;
-  background: rgba(18, 24, 38, 0.8) !important;
-  backdrop-filter: blur(8px) !important;
-  -webkit-backdrop-filter: blur(8px) !important;
-  border: 1px solid rgba(245, 158, 11, 0.3) !important;
-  padding: 1px 7px 1px 5px !important;
+  flex-shrink: 0 !important;
+  height: 20px !important;
+  background: rgba(18, 24, 38, 0.85) !important;
+  border: 1px solid rgba(251, 191, 36, 0.32) !important;
+  padding: 0 7px 0 5px !important;
   border-radius: 9999px !important;
   cursor: pointer !important;
   user-select: none !important;
   font-size: 10px !important;
-  line-height: 1.4 !important;
-  transition: all 0.2s ease !important;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4) !important;
+  line-height: 1.2 !important;
+  white-space: nowrap !important;
+  transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35) !important;
 }
 
 .ohlc-dna-hud-pill:hover {
   background: rgba(30, 41, 59, 0.95) !important;
-  border-color: rgba(245, 158, 11, 0.6) !important;
+  border-color: rgba(251, 191, 36, 0.6) !important;
   transform: translateY(-1px) !important;
-  box-shadow: 0 3px 8px rgba(245, 158, 11, 0.2) !important;
+  box-shadow: 0 3px 8px rgba(251, 191, 36, 0.2) !important;
 }
 
 .dna-pill-seg {
@@ -2137,114 +2151,131 @@ textarea:focus-visible,
 }
 
 .dna-pill-shake .dna-pill-txt {
-  color: #fbbf24 !important;
+  color: var(--gold) !important;
   font-weight: 700 !important;
 }
 
 .dna-pill-win .dna-pill-txt {
-  color: #38bdf8 !important;
+  color: var(--accent) !important;
   font-weight: 700 !important;
 }
 
 .dna-pill-more {
-  color: #a78bfa !important;
+  color: var(--purple) !important;
   font-size: 11px !important;
   margin-right: 1px !important;
 }
 .ohlc-sym-avatar {
-  width: 17px;
-  height: 17px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   background: linear-gradient(135deg, #ef4444, #dc2626);
   color: #fff;
-  font-size: 10px;
+  font-size: 9px;
   font-weight: 900;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   text-transform: uppercase;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
 }
 .ohlc-sym-title {
-  color: #f8fafc;
+  color: var(--text);
   font-weight: 700;
   font-size: 11.5px;
   font-family: 'Cairo', -apple-system, sans-serif;
   letter-spacing: -0.2px;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .ohlc-sym-dot {
-  color: #64748b;
-  font-weight: 900;
+  color: var(--text-muted);
+  opacity: 0.6;
+  font-weight: 700;
   font-size: 11px;
 }
 .ohlc-sym-tf {
-  color: #38bdf8;
-  font-weight: 800;
-  font-size: 11px;
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 10.5px;
 }
 .ohlc-sym-market {
-  color: #94a3b8;
-  font-weight: 700;
-  font-size: 10px;
-  letter-spacing: 0.5px;
+  color: var(--text-muted);
+  font-weight: 600;
+  font-size: 9.5px;
+  letter-spacing: 0.4px;
 }
 .ohlc-metrics-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+  display: inline-flex !important;
+  align-items: center !important;
+  flex-wrap: nowrap !important;
+  flex-shrink: 0;
+  gap: 8px;
+  padding-left: 8px;
+  border-left: 1px solid rgba(255, 255, 255, 0.10);
   font-variant-numeric: tabular-nums;
 }
 .ohlc-seg {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 1.5px 6px;
-  border-radius: 5px;
-  background: rgba(255, 255, 255, 0.035);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  gap: 2.5px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  border: none;
   font-size: 11px;
+  line-height: 1;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 .ohlc-seg .lbl {
-  color: #94a3b8;
-  font-weight: 800;
+  color: var(--text-muted);
+  font-weight: 600;
   font-size: 10px;
+  opacity: 0.85;
 }
 .ohlc-seg .val {
-  font-weight: 800;
-  color: #f8fafc;
+  font-weight: 700;
+  color: var(--text);
+  font-size: 11px;
   letter-spacing: -0.2px;
 }
-.ohlc-seg .val-hi { color: #34d399; }
-.ohlc-seg .val-lo { color: #f87171; }
-.ohlc-up { color: #34d399 !important; font-weight: 800; }
-.ohlc-down { color: #f87171 !important; font-weight: 800; }
+.ohlc-seg .val-hi { color: var(--green); }
+.ohlc-seg .val-lo { color: var(--red); }
+.ohlc-up { color: var(--green) !important; font-weight: 700; }
+.ohlc-down { color: var(--red) !important; font-weight: 700; }
 .ohlc-pill-chg {
-  font-weight: 800;
-  padding: 1.5px 7px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 10.5px;
 }
 .ohlc-pill-chg.ohlc-up {
-  background: rgba(16, 185, 129, 0.12) !important;
-  border-color: rgba(16, 185, 129, 0.28) !important;
-  color: #34d399 !important;
+  background: var(--green-bg) !important;
+  border: 1px solid rgba(16, 185, 129, 0.28) !important;
+  color: var(--green) !important;
 }
 .ohlc-pill-chg.ohlc-down {
-  background: rgba(239, 68, 68, 0.12) !important;
-  border-color: rgba(239, 68, 68, 0.28) !important;
-  color: #f87171 !important;
+  background: var(--red-bg) !important;
+  border: 1px solid rgba(239, 68, 68, 0.28) !important;
+  color: var(--red) !important;
 }
 .ohlc-pill-v {
-  background: rgba(56, 189, 248, 0.08) !important;
-  border-color: rgba(56, 189, 248, 0.22) !important;
+  background: transparent !important;
+  border: none !important;
+  padding: 0 !important;
 }
 .ohlc-pill-v .lbl {
-  color: #38bdf8;
+  color: var(--accent);
   font-size: 10px;
-  margin-right: 2px;
+  margin-right: 1px;
 }
 .ohlc-pill-v .val {
-  color: #38bdf8;
-  font-weight: 800;
+  color: var(--accent);
+  font-weight: 700;
 }
 
 /* سهم طي وإظهار نافذة التداول بتأثير انتقال حركي ناعم */
@@ -4581,7 +4612,7 @@ body {
     font-size: 11px;
   }
   .chart-left-toolbar {
-    top: 36px;
+    top: 40px;
     left: 4px;
   }
   .clt-side-tab {
@@ -7164,11 +7195,12 @@ body {
     border-radius: 8px !important;
   }
 
-  /* Compact Top-Left OHLC Bar & Collapsible Indicators Legend on Mobile */
-  html body .tv-canvas-overlay {
-    left: 34px !important;
-    top: 4px !important;
-    max-width: calc(100% - 88px) !important;
+  /* Single-Row Fixed OHLC Bar & Collapsible Indicators Legend on Mobile */
+  html body .tv-canvas-overlay,
+  html body #chartLeftToolbar.collapsed ~ #tvCanvasOverlay {
+    left: 8px !important;
+    top: 5px !important;
+    max-width: calc(100% - 54px) !important;
     z-index: 25 !important;
   }
   html body .lw-ohlc-bar {
@@ -7176,57 +7208,96 @@ body {
     top: 0 !important;
     left: 0 !important;
     right: auto !important;
+    height: 25px !important;
+    min-height: 25px !important;
     max-width: 100% !important;
-    padding: 3px 6px !important;
+    padding: 0 5px !important;
     display: flex !important;
+    align-items: center !important;
     visibility: visible !important;
     opacity: 1 !important;
+    overflow: hidden !important;
   }
   html body .ohlc-items-wrap {
     display: flex !important;
-    flex-wrap: wrap !important;
-    gap: 2px 6px !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    gap: 3px !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+  }
+
+  html body .ohlc-sym-avatar {
+    width: 14px !important;
+    height: 14px !important;
+    font-size: 8px !important;
   }
 
   html body .ohlc-sym-title {
-    font-size: 11.5px !important;
-    max-width: 155px !important;
+    font-size: 9.5px !important;
+    max-width: 40px !important;
+    direction: rtl !important;
+    unicode-bidi: plaintext !important;
     overflow: hidden !important;
     text-overflow: ellipsis !important;
     white-space: nowrap !important;
   }
 
+  html body .ohlc-sym-dot,
+  html body .ohlc-sym-tf,
+  html body .ohlc-sym-market {
+    display: none !important;
+  }
+
+  html body .ohlc-dna-hud-pill {
+    height: 17px !important;
+    padding: 0 3px !important;
+    gap: 0 !important;
+  }
+
+  html body .ohlc-dna-hud-pill .dna-pill-shake,
+  html body .ohlc-dna-hud-pill .dna-pill-win {
+    display: none !important;
+  }
+
+  html body .ohlc-dna-hud-pill .dna-pill-more {
+    margin: 0 !important;
+    font-size: 9px !important;
+  }
+
   html body .ohlc-metrics-wrap {
     display: inline-flex !important;
     align-items: center !important;
-    flex-wrap: wrap !important;
-    font-size: 9.5px !important;
-    gap: 3px !important;
+    flex-wrap: nowrap !important;
+    font-size: 8.5px !important;
+    gap: 2.5px !important;
+    padding-left: 3px !important;
   }
 
   html body .ohlc-seg {
-    padding: 1px 4.5px !important;
-    font-size: 9.5px !important;
-    gap: 2px !important;
-    border-radius: 4px !important;
+    padding: 0 !important;
+    font-size: 8.5px !important;
+    gap: 1px !important;
+    border-radius: 0 !important;
   }
 
   html body .ohlc-seg .lbl {
-    font-size: 8.5px !important;
+    font-size: 7.5px !important;
   }
 
   html body .ohlc-seg .val {
-    font-size: 9.5px !important;
+    font-size: 8.5px !important;
   }
 
   html body .ohlc-pill-chg {
-    padding: 1px 5px !important;
-    font-size: 9px !important;
+    padding: 0.5px 3px !important;
+    border-radius: 3px !important;
+    font-size: 8px !important;
   }
 
   html body .ohlc-pill-v {
-    padding: 1px 5px !important;
-    font-size: 9px !important;
+    padding: 0 !important;
+    font-size: 8px !important;
   }
 
   html body #chartIndicatorsLegend {
@@ -8891,25 +8962,13 @@ body {
   }
 }
 
-/* 4. Transparent & Crisp OHLC Bar */
+/* 4. Single-Row Telemetry OHLC Bar Pointer Behavior */
 .lw-ohlc-bar {
-  background: transparent !important;
-  border: none !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-  box-shadow: none !important;
-  padding: 2px 4px !important;
   pointer-events: none !important;
 }
 
 .lw-ohlc-bar * {
   pointer-events: auto !important;
-}
-
-.ohlc-sym-badge {
-  background: rgba(255, 255, 255, 0.04) !important;
-  border: 1px solid rgba(255, 255, 255, 0.08) !important;
-  border-radius: 4px !important;
 }
 
 
@@ -9884,7 +9943,9 @@ body {
   .navbar .nav-actions button,
   .conn-tab-btn,
   .conn-input,
-  .conn-btn-primary {
+  .conn-btn-primary,
+  .ohlc-dna-hud-pill,
+  .chart-left-toolbar {
     transition: none !important;
   }
 }
