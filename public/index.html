@@ -21,7 +21,7 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   
-  <link rel="stylesheet" href="/style.css?v=10.8">
+  <link rel="stylesheet" href="/style.css?v=10.9">
 </head>
 <body>
 
@@ -111,11 +111,11 @@
 
   </div>
 
-  <!-- شريط التنقل العلوي -->
+  <!-- شريط التنقل العلوي المؤسسي المدمج -->
   <nav class="navbar">
-    <div class="brand-box">
+    <div class="brand-box" title="EGX PRO Terminal — Egyptian Financial Markets Intelligence">
       <div class="terminal-brand-mark">
-        <svg class="brand-mark-svg" width="32" height="32" viewBox="0 0 32 32" fill="none">
+        <svg class="brand-mark-svg" width="24" height="24" viewBox="0 0 32 32" fill="none">
           <rect width="32" height="32" rx="8" fill="url(#brandGrad)" />
           <path d="M7 23L13 15L18 20L25 9" stroke="#00F0FF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
           <circle cx="25" cy="9" r="2.5" fill="#00E676" />
@@ -133,36 +133,35 @@
           <span class="brand-pro">PRO</span>
           <span class="brand-badge-term">TERMINAL</span>
         </div>
-        <span class="brand-sub">Egyptian Financial Markets Intelligence</span>
       </div>
     </div>
 
+    <div class="navbar-telemetry-cluster">
+      <!-- مؤشر حالة السوق الرسمي (مفتوح / مغلق / مزاد) -->
+      <div class="market-status-pill" id="globalMarketStatusBadge">
+        <span class="dot-status"></span>
+        <span id="marketStatusText">جاري فحص الجلسة...</span>
+      </div>
 
-
-    <!-- مؤشر حالة السوق الرسمي (مفتوح / مغلق / مزاد) مع العداد التنازلي -->
-    <div class="market-status-pill" id="globalMarketStatusBadge">
-      <span class="dot-status"></span>
-      <span id="marketStatusText">جاري فحص الجلسة...</span>
+      <!-- شريط إحصائيات السوق المدمج -->
+      <div class="market-summary-bar">
+        <div class="stat-pill"><span class="live-dot"></span><span>مباشر</span></div>
+        <span class="nav-stat-sep"></span>
+        <div class="stat-pill"><span>الشركات</span><strong id="totalCountDisplay">0</strong></div>
+        <span class="nav-stat-sep"></span>
+        <div class="stat-pill up"><span>صاعد</span><strong id="gainersCount">0</strong></div>
+        <span class="nav-stat-sep"></span>
+        <div class="stat-pill down"><span>هابط</span><strong id="losersCount">0</strong></div>
+        <span class="nav-stat-sep"></span>
+        <div class="stat-pill neutral"><span>مستقر</span><strong id="unchangedCount">0</strong></div>
+      </div>
     </div>
-
-    <!-- شريط إحصائيات السوق السريعة -->
-    <div class="market-summary-bar">
-      <div class="stat-pill"><span class="live-dot"></span> مباشر</div>
-      <div class="stat-pill">الشركات: <strong id="totalCountDisplay">0</strong></div>
-      <div class="stat-pill up">صاعد: <strong id="gainersCount">0</strong></div>
-      <div class="stat-pill down">هابط: <strong id="losersCount">0</strong></div>
-      <div class="stat-pill neutral">مستقر: <strong id="unchangedCount">0</strong></div>
-    </div>
-
 
     <div class="nav-actions">
-      <button class="btn-refresh" onclick="fetchMarketData()" title="تحديث فوري للبيانات">⟳ <span class="nav-btn-text">تحديث فوري</span></button>
-      
-      <button class="btn-pin-lock" onclick="openPinModal()" title="إدارة الرقم السري">🔑 <span class="nav-btn-text">إدارة PIN</span></button>
-      <button class="btn-logout-lock" onclick="lockPlatformNow()" title="قفل المنصة والخروج">🔒 <span class="nav-btn-text">قفل المنصة</span></button>
+      <button type="button" class="btn-refresh" onclick="fetchMarketData()" title="تحديث فوري للبيانات"><span class="nav-btn-ico">⟳</span><span class="nav-btn-text">تحديث فوري</span></button>
+      <button type="button" class="btn-pin-lock" onclick="openPinModal()" title="إدارة الرقم السري"><span class="nav-btn-ico">🔑</span><span class="nav-btn-text">إدارة PIN</span></button>
+      <button type="button" class="btn-logout-lock" onclick="lockPlatformNow()" title="قفل المنصة والخروج"><span class="nav-btn-ico">🔒</span><span class="nav-btn-text">قفل المنصة</span></button>
     </div>
-
-
   </nav>
 
   <div class="container">
@@ -907,7 +906,6 @@
                   <button class="ai-dock-btn" onclick="openStockDnaModal()" title="بطاقة بصمة السهم التاريخية">🧬 بصمة السهم</button>
                   <button class="ai-dock-btn" onclick="openTrackRecordModal()" title="كشف حساب أداء التوصيات">📈 سجل الأداء</button>
                   <button class="ai-dock-btn" id="btnToggleTradeOverlay" onclick="toggleChartTradeSetup()" title="إظهار/إخفاء صفقة Entry/SL/TP">🎯 الصفقة</button>
-                  <button class="ai-dock-btn" onclick="openHalanTokenModal()" title="تحديث توكن حالا من المنصة">🔑 التوكن</button>
                 </div>
               </div>
 
@@ -1779,45 +1777,87 @@
     </div>
   </div>
 
-  <!-- نافذة إدارة مفاتيح وتوكن Younit API الهجين (محمية بالـ PIN) -->
+  <!-- نافذة مركز الاتصال والمفاتيح السحابية الموحدة (Younit & Halan + Render Sync) -->
   <div class="modal-backdrop hidden" id="younitTokenModal">
-    <div class="modal-box" style="max-width:520px;">
-      <div class="modal-header">
-        <div class="modal-title">⚡ إدارة البث الهجين — Younit API & Halan V39</div>
-        <button class="btn-close-sm" onclick="closeYounitModal()">✕</button>
-      </div>
-      <div class="modal-body" style="padding:16px;">
-        <div id="younitStatusBox" class="younit-status-box">
-          جاري فحص حالة الاتصال...
+    <div class="modal-box conn-modal-box">
+      <div class="modal-header conn-modal-header">
+        <div class="conn-modal-title-wrap">
+          <div class="modal-title conn-modal-title">إدارة الاتصال والمفاتيح السحابية</div>
+          <span class="conn-modal-subtitle" dir="ltr">Younit Live • Halan V39 • Render Sync</span>
         </div>
-        <div style="margin-top:12px;">
-          <label style="display:block; font-size:11.5px; color:var(--text-muted); margin-bottom:4px;">Trading ID (معرف التداول في هيرميس):</label>
-          <input type="text" id="younitTradingIdInput" class="input-ctrl" style="width:100%; padding:8px 10px; font-family:monospace; font-size:12px; margin-bottom:8px;" placeholder="a1c76a8e-...">
+        <button type="button" class="btn-close-sm" onclick="closeYounitModal()" aria-label="إغلاق">✕</button>
+      </div>
 
-          <label style="display:block; font-size:11.5px; color:var(--text-muted); margin-bottom:4px;">API Secret Key (المفتاح السري):</label>
-          <input type="password" id="younitApiKeyInput" class="input-ctrl" style="width:100%; padding:8px 10px; font-family:monospace; font-size:12px; margin-bottom:8px;" placeholder="أدخل API Key لتجديد الاتصال تلقائياً">
-
-          <label style="display:block; font-size:11.5px; color:var(--text-muted); margin-bottom:4px;">أو Access Token مباشر (اختياري):</label>
-          <textarea id="younitAccessTokenInput" class="input-ctrl" rows="2" style="width:100%; padding:8px 10px; font-family:monospace; font-size:11px;" placeholder="eyJhbGci..."></textarea>
+      <div class="modal-body conn-modal-body">
+        <div id="younitStatusBox" class="conn-status-grid">
+          <div class="conn-status-loading">جاري فحص حالة الاتصال بالخوادم...</div>
         </div>
-        <div id="younitSaveMsg" style="font-size:12px; margin-top:8px;"></div>
-        <button class="btn-confirm-download" onclick="submitYounitCredentials()" style="width:100%; justify-content:center; margin-top:12px;">حفظ وتفعيل Younit Live فوراً ⚡</button>
-      </div>
-    </div>
-  </div>
 
-  <!-- نافذة تحديث توكن حالا بأمان -->
-  <div class="modal-backdrop hidden" id="halanTokenModal">
-    <div class="modal-box" style="max-width:480px;">
-      <div class="modal-header">
-        <div class="modal-title">🔑 تحديث توكن حالا (Halan Token)</div>
-        <button class="btn-close-sm" onclick="closeHalanTokenModal()">✕</button>
-      </div>
-      <div class="modal-body" style="padding:16px;">
-        <p style="font-size:12px; color:var(--text-muted); margin-bottom:10px;">الصق قيمة <code>access_token</code> الجديدة لتحديث الاتصال فوراً في الذاكرة الحية للسيرفر:</p>
-        <textarea id="halanTokenInput" class="input-ctrl" rows="3" style="width:100%; padding:10px; font-family:monospace; font-size:11px;" placeholder="eyJhbGci..."></textarea>
-        <div id="halanTokenMsg" style="font-size:12px; margin-top:8px;"></div>
-        <button class="btn-confirm-download" onclick="submitHalanTokenUpdate()" style="width:100%; justify-content:center; margin-top:12px;">حفظ وتفعيل التوكن ✓</button>
+        <div class="conn-tabs-bar" role="tablist" aria-label="مصادر البيانات">
+          <button type="button" id="connTabYounit" class="conn-tab-btn is-active" role="tab" aria-selected="true" onclick="switchConnTab('younit')">
+            مفاتيح <span dir="ltr">Younit Live</span>
+          </button>
+          <button type="button" id="connTabHalan" class="conn-tab-btn" role="tab" aria-selected="false" onclick="switchConnTab('halan')">
+            توكن <span dir="ltr">Halan V39</span>
+          </button>
+        </div>
+
+        <!-- تبويب مفاتيح Younit Live -->
+        <div id="connPaneYounit" class="conn-tab-pane">
+          <div class="conn-field">
+            <label for="younitTradingIdInput" class="conn-label">
+              <span>معرف التداول</span>
+              <span class="conn-label-en" dir="ltr">Trading ID</span>
+            </label>
+            <input type="text" id="younitTradingIdInput" class="input-ctrl conn-input" dir="ltr" placeholder="a1c76a8e-640f-4326-b744-...">
+          </div>
+
+          <div class="conn-field">
+            <label for="younitApiKeyInput" class="conn-label">
+              <span>المفتاح السري الأسبوعي</span>
+              <span class="conn-label-en" dir="ltr">API Secret Key</span>
+            </label>
+            <div class="conn-secret-wrap">
+              <input type="password" id="younitApiKeyInput" class="input-ctrl conn-input conn-input-with-toggle" dir="ltr" placeholder="Paste weekly API Secret Key...">
+              <button type="button" id="btnToggleYounitSecret" class="conn-eye-btn" onclick="toggleYounitSecretVisibility()" title="إظهار أو إخفاء المفتاح" aria-label="إظهار أو إخفاء المفتاح">👁</button>
+            </div>
+          </div>
+
+          <div class="conn-field">
+            <label for="younitAccessTokenInput" class="conn-label">
+              <span>توكن مباشر (اختياري عند عدم استخدام المفتاح السري)</span>
+              <span class="conn-label-en" dir="ltr">Direct Access Token</span>
+            </label>
+            <textarea id="younitAccessTokenInput" class="input-ctrl conn-input conn-textarea conn-textarea-compact" dir="ltr" rows="1" placeholder="eyJhbGci..."></textarea>
+          </div>
+
+          <div id="younitSaveMsg" class="conn-feedback"></div>
+
+          <div class="conn-actions-row">
+            <button type="button" class="conn-btn-primary" onclick="submitYounitCredentials()">حفظ وتفعيل Younit + مزامنة السحابة</button>
+            <button type="button" class="conn-btn-secondary" onclick="reconnectYounitNow()" title="إعادة ربط الاتصال الحالي">إعادة اتصال</button>
+          </div>
+        </div>
+
+        <!-- تبويب توكن Halan V39 -->
+        <div id="connPaneHalan" class="conn-tab-pane hidden">
+          <div class="conn-field">
+            <label for="halanTokenInput" class="conn-label">
+              <span>توكن جلسة حالا البديل</span>
+              <span class="conn-label-en" dir="ltr">HALAN_ACCESS_TOKEN</span>
+            </label>
+            <textarea id="halanTokenInput" class="input-ctrl conn-input conn-textarea" dir="ltr" rows="3" placeholder="eyJhbGci..."></textarea>
+            <p class="conn-field-hint">يدعم التفعيل الفوري في الذاكرة الحية وحفظه في خزنة Render السحابية تلقائياً عند تفعيل الربط.</p>
+          </div>
+
+          <div id="halanTokenMsg" class="conn-feedback"></div>
+
+          <div class="conn-actions-row">
+            <button type="button" class="conn-btn-primary conn-btn-amber" onclick="submitHalanTokenUpdate()">حفظ وتفعيل Halan + مزامنة السحابة</button>
+          </div>
+        </div>
+
+        <div id="connRenderHint" class="conn-render-hint"></div>
       </div>
     </div>
   </div>

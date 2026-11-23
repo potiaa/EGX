@@ -8,7 +8,7 @@ const { exec } = require('child_process');
 const { runQuantAnalysis } = require('./engine/quant');
 const { generateAutoSignalSummary, answerCopilotQuestion, TrackRecordStore, resolveGeminiApiKey, setRuntimeGeminiKey, sendCoarenaFeedback } = require('./engine/aiAnalyst');
 const { TelegramBot, NotificationLedger } = require('./engine/telegram');
-const { YounitEngine } = require('./engine/younit');
+const { YounitEngine, parseJwtExpMs } = require('./engine/younit');
 const { runGate1Evaluation } = require('./engine/gate1');
 const { StockDnaStore } = require('./engine/stockDna');
 const { LearnerStore } = require('./engine/learner');
@@ -26,7 +26,9 @@ const {
   OrderFlowAnalyzer,
   GitHubSync,
   sendJsonResponse,
-  SelfPingManager
+  SelfPingManager,
+  getRenderSyncStatus,
+  syncRenderEnvVars
 } = require('./engine/infra');
 
 // ربط إشعارات دورة حياة التوصية (TP1 / TP2 / SL / Closed) تلقائياً مع تيليجرام بنظام منع التكرار Idempotency
@@ -4661,18 +4663,41 @@ async function evaluateStockUnified(symbol, options = {}) {
     return;
   }
 
-  // API 9.3: حالة نظام Younit API الهجين (Live Stream + Expiry Status)
+  // API 9.3: حالة نظام Younit API الهجين + حالة توكن حالا + حالة مزامنة Render
   if (pathname === '/api/younit/status') {
     try {
       const st = YounitEngine.getStatus();
-      sendJsonResponse(req, res, 200, { success: true, ...st });
+      const halanTok = HalanBrokerage.getToken();
+      const halanExpMs = halanTok ? (parseJwtExpMs(halanTok) || null) : null;
+      const halanValid = Boolean(halanTok && (!halanExpMs || halanExpMs > Date.now() + 60000));
+      let halanUpdatedAt = null;
+      try {
+        const tf = getHalanTokenFilePath();
+        if (fs.existsSync(tf)) {
+          const parsed = JSON.parse(fs.readFileSync(tf, 'utf8'));
+          if (parsed && parsed.updatedAt) halanUpdatedAt = parsed.updatedAt;
+        }
+      } catch (_) {}
+      sendJsonResponse(req, res, 200, {
+        success: true,
+        ...st,
+        halanStatus: {
+          configured: Boolean(halanTok),
+          tokenValid: halanValid,
+          expiresAtMs: halanExpMs,
+          updatedAt: halanUpdatedAt,
+          source: HalanBrokerage.runtimeTokenOverride ? 'RUNTIME' : (process.env.HALAN_ACCESS_TOKEN ? 'ENV' : 'LOCAL_FILE')
+        },
+        renderSync: getRenderSyncStatus()
+      });
     } catch (err) {
       sendJsonResponse(req, res, 200, {
         success: false,
         activeStream: 'HALAN_V39',
         tokenValid: false,
         lastError: 'تعذر قراءة حالة المحرك: ' + (err?.message || err),
-        degraded: true
+        degraded: true,
+        renderSync: getRenderSyncStatus()
       });
     }
     return;
@@ -4705,22 +4730,46 @@ async function evaluateStockUnified(symbol, options = {}) {
     return;
   }
 
-  // API 9.4: تحديث مفاتيح وتوكن Younit API من داخل المنصة المحمية بالـ PIN وحفظها
+  // API 9.4: تحديث مفاتيح وتوكن Younit API من داخل المنصة المحمية بالـ PIN + مزامنة Render تلقائياً
   if (pathname === '/api/younit/update-credentials' && req.method === 'POST') {
     if (!requirePinAuth(req, res)) return;
     try {
       const { tradingId, apiKey, accessToken } = await readJsonBody(req, 32768);
-      if (!tradingId && !apiKey && !accessToken) {
+      const cleanTid = String(tradingId || '').trim();
+      const cleanKey = String(apiKey || '').trim();
+      const cleanTok = String(accessToken || '').trim().replace(/^Bearer\s+/i, '').trim();
+      if (!cleanTid && !cleanKey && !cleanTok) {
         sendJsonResponse(req, res, 400, { success: false, error: 'يرجى إدخال Trading ID و API Key أو Access Token' });
         return;
       }
-      const status = await YounitEngine.saveCredentials({ tradingId, apiKey, accessToken }, true);
+      const status = await YounitEngine.saveCredentials({
+        tradingId: cleanTid || undefined,
+        apiKey: cleanKey || undefined,
+        accessToken: cleanTok || (cleanTid && cleanKey ? '' : undefined)
+      }, true);
+
+      const envPatch = {};
+      if (cleanTid) {
+        envPatch.YOUNIT_TRADING_ID = cleanTid;
+        if (process.env.TRADING_ID) envPatch.TRADING_ID = cleanTid;
+      }
+      if (cleanKey) {
+        envPatch.YOUNIT_API_KEY = cleanKey;
+        if (process.env.API_KEY) envPatch.API_KEY = cleanKey;
+      }
+      if (cleanTok) envPatch.YOUNIT_ACCESS_TOKEN = cleanTok;
+      const renderSync = await syncRenderEnvVars(envPatch);
+
+      const syncNote = renderSync.synced
+        ? ' وتم تثبيتها في خزنة Render السحابية تلقائياً!'
+        : (renderSync.configured ? ` (تعذرت مزامنة Render: ${renderSync.error || 'خطأ غير متوقع'})` : '');
       sendJsonResponse(req, res, 200, {
         success: true,
-        message: status.tokenValid
-          ? 'تم حفظ مفاتيح Younit وتفعيل الاتصال بنجاح!'
-          : 'تم حفظ البيانات، وفي انتظار نجاح المصادقة مع خادم هيرميس (يعمل خط Halan V39 تلقائياً)',
-        younitStatus: status
+        message: (status.tokenValid
+          ? 'تم حفظ مفاتيح Younit وتفعيل البث الحي بنجاح!'
+          : 'تم حفظ البيانات، وفي انتظار نجاح المصادقة مع خادم هيرميس') + syncNote,
+        younitStatus: status,
+        renderSync
       });
     } catch (e) {
       sendJsonResponse(req, res, e.message === 'Payload too large' ? 413 : 400, { success: false, error: e.message });
@@ -4728,25 +4777,44 @@ async function evaluateStockUnified(symbol, options = {}) {
     return;
   }
 
-  // API 9.2: تحديث توكن حالا من داخل المنصة المحمية (بدون مزامنة التوكن على GitHub)
+  // API 9.2: تحديث توكن حالا من داخل المنصة المحمية + مزامنة Render تلقائياً (بدون GitHub)
   if (pathname === '/api/ai/update-halan-token' && req.method === 'POST') {
     if (!requirePinAuth(req, res)) return;
     try {
       const { accessToken } = await readJsonBody(req, 16384);
-      const cleanTok = String(accessToken || '').trim();
+      const cleanTok = String(accessToken || '').trim().replace(/^Bearer\s+/i, '').trim();
       if (!cleanTok || cleanTok.length < 20) {
-        sendJsonResponse(req, res, 400, { success: false, error: 'التوكن غير صالح' });
+        sendJsonResponse(req, res, 400, { success: false, error: 'التوكن غير صالح أو قصير جداً' });
         return;
       }
       HalanBrokerage.runtimeTokenOverride = cleanTok;
+      const updatedAt = new Date().toISOString();
       try {
         fs.writeFileSync(
           getHalanTokenFilePath(),
-          JSON.stringify({ access_token: cleanTok, token: cleanTok, updatedAt: new Date().toISOString() }, null, 2),
+          JSON.stringify({ access_token: cleanTok, token: cleanTok, updatedAt }, null, 2),
           { encoding: 'utf8', mode: 0o600 }
         );
       } catch (e) {}
-      sendJsonResponse(req, res, 200, { success: true, message: 'تم تحديث توكن حالا في الذاكرة الحية وتأمينه محلياً بنجاح' });
+
+      const renderSync = await syncRenderEnvVars({ HALAN_ACCESS_TOKEN: cleanTok });
+      const halanExpMs = parseJwtExpMs(cleanTok) || null;
+      const syncNote = renderSync.synced
+        ? ' وتم تثبيته في خزنة Render تلقائياً!'
+        : (renderSync.configured ? ` (تعذرت مزامنة Render: ${renderSync.error || 'خطأ غير متوقع'})` : '');
+
+      sendJsonResponse(req, res, 200, {
+        success: true,
+        message: 'تم تفعيل توكن حالا في الذاكرة الحية بنجاح!' + syncNote,
+        halanStatus: {
+          configured: true,
+          tokenValid: !halanExpMs || halanExpMs > Date.now() + 60000,
+          expiresAtMs: halanExpMs,
+          updatedAt,
+          source: 'RUNTIME'
+        },
+        renderSync
+      });
     } catch (e) {
       sendJsonResponse(req, res, e.message === 'Payload too large' ? 413 : 400, { success: false, error: e.message });
     }

@@ -824,7 +824,8 @@ describe('Feature 9: DOM Duplicate IDs Fix', () => {
       'stockDnaModal',
       'alphaScannerModal',
       'trackRecordModal',
-      'halanTokenModal',
+      'younitTokenModal',
+      'halanTokenInput',
       'mandatoryPinGate'
     ];
     for (const modalId of requiredModals) {
@@ -964,8 +965,8 @@ describe('Feature 12: Repositioned Favorites Bar', () => {
   });
 
   test('F12-3: Watchlist cloud synchronization contract', () => {
-    const wlFile = path.join(PROJECT_ROOT, 'watchlist.json');
-    ok(fs.existsSync(wlFile), 'watchlist.json storage file must exist');
+    const wlFile = path.join(PROJECT_ROOT, 'data', 'watchlist.json');
+    ok(fs.existsSync(wlFile), 'data/watchlist.json storage file must exist');
     const wlContent = fs.readFileSync(wlFile, 'utf8');
     let parsed;
     try { parsed = JSON.parse(wlContent); } catch (e) { parsed = null; }

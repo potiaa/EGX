@@ -587,6 +587,118 @@ const SelfPingManager = {
   }
 };
 
+// ----------------------------------------------------------------------------
+// 7. Render Cloud Environment Auto-Sync (Optional One-Time Setup)
+// ----------------------------------------------------------------------------
+function getRenderSyncStatus() {
+  const apiKey = (process.env.RENDER_API_KEY || '').trim();
+  const serviceId = (process.env.RENDER_SERVICE_ID || '').trim();
+  const configured = Boolean(apiKey && serviceId);
+  return {
+    configured,
+    serviceIdMasked: serviceId ? `${serviceId.slice(0, 8)}...${serviceId.slice(-4)}` : null
+  };
+}
+
+function updateLocalEnvFileSafe(entries) {
+  try {
+    if (isDryRunMode() || process.env.RENDER || process.env.EGX_DATA_DIR) return false;
+    const envPath = path.join(__dirname, '..', '.env');
+    if (!fs.existsSync(envPath)) return false;
+    let lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
+    for (const [k, v] of entries) {
+      if (!k) continue;
+      let found = false;
+      lines = lines.map(line => {
+        if (new RegExp(`^\\s*${k}\\s*=`).test(line)) {
+          found = true;
+          return `${k}=${v}`;
+        }
+        return line;
+      });
+      if (!found && v) lines.push(`${k}=${v}`);
+    }
+    while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
+    fs.writeFileSync(envPath, lines.join('\n') + '\n', { encoding: 'utf8', mode: 0o600 });
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function syncRenderEnvVars(varsMap = {}) {
+  const entries = Object.entries(varsMap)
+    .map(([k, v]) => [String(k || '').trim(), String(v == null ? '' : v).trim()])
+    .filter(([k, v]) => k && v.length > 0);
+
+  if (entries.length === 0) {
+    return { ...getRenderSyncStatus(), synced: false, updatedKeys: [], failedKeys: [], reason: 'no_values' };
+  }
+
+  for (const [k, v] of entries) {
+    process.env[k] = v;
+  }
+
+  if (isDryRunMode()) {
+    return { ...getRenderSyncStatus(), dryRun: true, synced: false, updatedKeys: [], failedKeys: [], reason: 'dry_run' };
+  }
+
+  const localEnvUpdated = updateLocalEnvFileSafe(entries);
+  const apiKey = (process.env.RENDER_API_KEY || '').trim();
+  const serviceId = (process.env.RENDER_SERVICE_ID || '').trim();
+  if (!apiKey || !serviceId) {
+    return {
+      configured: false,
+      synced: false,
+      localEnvUpdated,
+      updatedKeys: [],
+      failedKeys: [],
+      reason: 'render_api_not_configured'
+    };
+  }
+
+  const updatedKeys = [];
+  const failedKeys = [];
+  let lastError = null;
+
+  for (const [key, value] of entries) {
+    try {
+      const url = `https://api.render.com/v1/services/${encodeURIComponent(serviceId)}/env-vars/${encodeURIComponent(key)}`;
+      const res = await fetch(url, {
+        method: 'PUT',
+        headers: {
+          'Authorization': `Bearer ${apiKey}`,
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+          'User-Agent': 'EGX-PRO-Server'
+        },
+        body: JSON.stringify({ value }),
+        signal: AbortSignal.timeout(8000)
+      });
+      if (res.ok) {
+        updatedKeys.push(key);
+      } else {
+        const errBody = await res.text().catch(() => '');
+        failedKeys.push(key);
+        lastError = `Render API HTTP ${res.status}${errBody ? ': ' + errBody.slice(0, 120) : ''}`;
+      }
+    } catch (e) {
+      failedKeys.push(key);
+      lastError = e?.message || 'Render API timeout';
+    }
+  }
+
+  return {
+    configured: true,
+    serviceIdMasked: `${serviceId.slice(0, 8)}...${serviceId.slice(-4)}`,
+    synced: failedKeys.length === 0 && updatedKeys.length === entries.length,
+    localEnvUpdated,
+    updatedKeys,
+    failedKeys,
+    error: lastError
+  };
+}
+
 module.exports = {
   getDataDir,
   isDryRunMode,
@@ -603,5 +715,7 @@ module.exports = {
   OrderFlowAnalyzer,
   GitHubSync,
   sendJsonResponse,
-  SelfPingManager
+  SelfPingManager,
+  getRenderSyncStatus,
+  syncRenderEnvVars
 };

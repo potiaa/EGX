@@ -55,7 +55,7 @@ function runUnitTests() {
 
   console.log('--- 3. Verifying Phase 4 DOM IDs in index.html ---');
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-  for (const id of ['aiCopilotModal', 'copilotChatLog', 'copilotInput', 'trackRecordModal', 'trackRecordBody', 'halanTokenModal', 'halanTokenInput']) {
+  for (const id of ['aiCopilotModal', 'copilotChatLog', 'copilotInput', 'trackRecordModal', 'trackRecordBody', 'younitTokenModal', 'halanTokenInput']) {
     assert.ok(html.includes(`id="${id}"`), `Missing id="${id}"`);
   }
   console.log('PASS: All Phase 4 DOM IDs present.');

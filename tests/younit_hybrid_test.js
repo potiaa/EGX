@@ -99,7 +99,7 @@ async function runTests() {
         isReady = true;
         break;
       }
-    } catch (_) {}
+    } catch (_) { }
     await new Promise(r => setTimeout(r, 200));
   }
   assert.ok(isReady, 'Server must start and respond to /api/younit/status within 15 seconds');
@@ -141,14 +141,14 @@ async function runTests() {
       if (process.platform === 'win32' && srv.pid) execSync(`taskkill /F /T /PID ${srv.pid}`, { stdio: 'ignore' });
       else srv.kill('SIGKILL');
     } catch (_) {
-      try { srv.kill(); } catch (__) {}
+      try { srv.kill(); } catch (__) { }
     }
   }
 }
 
 runTests()
   .finally(() => {
-    try { fs.rmSync(TMP_DATA_DIR, { recursive: true, force: true }); } catch (_) {}
+    try { fs.rmSync(TMP_DATA_DIR, { recursive: true, force: true }); } catch (_) { }
   })
   .then(() => { process.exit(0); })
   .catch((e) => {

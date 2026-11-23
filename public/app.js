@@ -3808,37 +3808,85 @@ function closeTrackRecordModal() {
 }
 
 function openHalanTokenModal() {
-  const modal = document.getElementById('halanTokenModal');
-  if (modal) modal.classList.remove('hidden');
+  return openYounitModal('halan');
 }
 
 function closeHalanTokenModal() {
-  const modal = document.getElementById('halanTokenModal');
-  if (modal) modal.classList.add('hidden');
+  return closeYounitModal();
+}
+
+function switchConnTab(tab = 'younit') {
+  const isHalan = tab === 'halan';
+  const tYounit = document.getElementById('connTabYounit');
+  const tHalan = document.getElementById('connTabHalan');
+  const pYounit = document.getElementById('connPaneYounit');
+  const pHalan = document.getElementById('connPaneHalan');
+  if (tYounit) {
+    tYounit.classList.toggle('is-active', !isHalan);
+    tYounit.setAttribute('aria-selected', !isHalan ? 'true' : 'false');
+  }
+  if (tHalan) {
+    tHalan.classList.toggle('is-active', isHalan);
+    tHalan.setAttribute('aria-selected', isHalan ? 'true' : 'false');
+  }
+  if (pYounit) pYounit.classList.toggle('hidden', isHalan);
+  if (pHalan) pHalan.classList.toggle('hidden', !isHalan);
+}
+
+function toggleYounitSecretVisibility() {
+  const inp = document.getElementById('younitApiKeyInput');
+  const btn = document.getElementById('btnToggleYounitSecret');
+  if (!inp) return;
+  const show = inp.type === 'password';
+  inp.type = show ? 'text' : 'password';
+  if (btn) btn.textContent = show ? '🙈' : '👁';
+}
+
+async function reconnectYounitNow() {
+  const msgEl = document.getElementById('younitSaveMsg');
+  if (msgEl) msgEl.innerHTML = '<span class="conn-msg-info">جاري إعادة الاتصال بخادم هيرميس...</span>';
+  try {
+    const res = await fetchWithTimeout('/api/younit/reconnect', {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' })
+    }, 10000).then(r => r.json());
+    if (res && res.success) {
+      updateLiveStreamUI(res);
+      if (msgEl) msgEl.innerHTML = `<span class="conn-msg-ok">${escapeHtml(res.message || 'تمت إعادة الاتصال')}</span>`;
+      const box = document.getElementById('younitStatusBox');
+      if (box) box.innerHTML = renderYounitStatusHtml(res);
+    } else {
+      if (msgEl) msgEl.innerHTML = `<span class="conn-msg-err">${escapeHtml(res?.message || 'تعذرت إعادة الاتصال')}</span>`;
+    }
+  } catch (_) {
+    if (msgEl) msgEl.innerHTML = '<span class="conn-msg-err">خطأ في الاتصال بالخادم</span>';
+  }
 }
 
 async function submitHalanTokenUpdate() {
   const inp = document.getElementById('halanTokenInput');
   const msg = document.getElementById('halanTokenMsg');
-  const tok = (inp?.value || '').trim();
-  if (!tok) {
-    if (msg) msg.innerHTML = '<span style="color:var(--red);">يرجى لصق التوكن أولاً</span>';
+  const tok = (inp?.value || '').trim().replace(/^Bearer\s+/i, '').trim();
+  if (!tok || tok.length < 20) {
+    if (msg) msg.innerHTML = '<span class="conn-msg-err">يرجى لصق التوكن الصحيح أولاً</span>';
     return;
   }
+  if (msg) msg.innerHTML = '<span class="conn-msg-info">جاري تفعيل توكن حالا ومزامنة الخزنة...</span>';
   try {
-    const res = await fetch('/api/ai/update-halan-token', {
+    const res = await fetchWithTimeout('/api/ai/update-halan-token', {
       method: 'POST',
       headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ accessToken: tok })
-    }).then(r => r.json());
+    }, 12000).then(r => r.json());
     if (res.success) {
-      if (msg) msg.innerHTML = '<span style="color:var(--green);">✓ تم تفعيل التوكن بنجاح!</span>';
+      if (msg) msg.innerHTML = `<span class="conn-msg-ok">✓ ${escapeHtml(res.message || 'تم تفعيل التوكن بنجاح!')}</span>`;
       if (inp) inp.value = '';
+      setTimeout(() => openYounitModal('halan'), 450);
     } else {
-      if (msg) msg.innerHTML = `<span style="color:var(--red);">${escapeHtml(res.error || 'فشل التحديث')}</span>`;
+      if (msg) msg.innerHTML = `<span class="conn-msg-err">${escapeHtml(res.error || 'فشل التحديث')}</span>`;
     }
   } catch (e) {
-    if (msg) msg.innerHTML = '<span style="color:var(--red);">خطأ في الاتصال بالخادم</span>';
+    if (msg) msg.innerHTML = '<span class="conn-msg-err">خطأ في الاتصال بالخادم</span>';
   }
 }
 
@@ -3851,6 +3899,9 @@ window.closeTrackRecordModal = closeTrackRecordModal;
 window.openHalanTokenModal = openHalanTokenModal;
 window.closeHalanTokenModal = closeHalanTokenModal;
 window.submitHalanTokenUpdate = submitHalanTokenUpdate;
+window.switchConnTab = switchConnTab;
+window.toggleYounitSecretVisibility = toggleYounitSecretVisibility;
+window.reconnectYounitNow = reconnectYounitNow;
 
 
 // ==========================================================================
@@ -3911,21 +3962,59 @@ let younitRetryTimer = null;
 
 function renderYounitStatusHtml(st, noticeHtml = '') {
   const isYounit = st.activeStream === 'YOUNIT_LIVE';
-  const expStr = st.expiresAtMs ? new Date(st.expiresAtMs).toLocaleString('ar-EG', { timeZone: 'Africa/Cairo' }) : 'غير محدد';
+  const yExpStr = st.expiresAtMs ? new Date(st.expiresAtMs).toLocaleString('ar-EG', { timeZone: 'Africa/Cairo' }) : 'غير محدد';
+  const halan = st.halanStatus || {};
+  const hExpStr = halan.expiresAtMs ? new Date(halan.expiresAtMs).toLocaleString('ar-EG', { timeZone: 'Africa/Cairo' }) : null;
+  const rSync = st.renderSync || {};
+
+  const renderHintEl = document.getElementById('connRenderHint');
+  if (renderHintEl) {
+    if (rSync.configured) {
+      renderHintEl.innerHTML = `<span class="conn-hint-ok">✓ مزامنة خزنة Render السحابية مفعّلة (<span dir="ltr">${escapeHtml(rSync.serviceIdMasked || '')}</span>) — أي تحديث هنا يثبت دائماً حتى بعد إعادة التشغيل.</span>`;
+    } else {
+      renderHintEl.innerHTML = `<span class="conn-hint-warn">ⓘ لتثبيت المفاتيح الأسبوعية تلقائياً على السحابة دون فتح لوحة Render: أضف <code dir="ltr">RENDER_API_KEY</code> و <code dir="ltr">RENDER_SERVICE_ID</code> مرة واحدة فقط في Render Environment.</span>`;
+    }
+  }
+
   return `
-    <div><strong>المصدر النشط الآن:</strong> <span style="color:${isYounit ? '#34d399' : '#fbbf24'}; font-weight:800;">${isYounit ? '🟢 Younit Live (0ms)' : '🟡 Halan V39 (تحويل تلقائي آمن)'}</span></div>
-    <div><strong>حالة البث اللحظي (Lightstreamer):</strong> ${escapeHtml(st.lsStatus || '--')}</div>
-    <div><strong>صلاحية التوكن:</strong> ${st.tokenValid ? ('✅ ساري (ينتهي: ' + escapeHtml(expStr) + ')') : '⚠️ غير مفعّل / منتهي'}</div>
-    ${st.lastError ? `<div style="color:#f87171;"><strong>السبب:</strong> ${escapeHtml(st.lastError)}</div>` : ''}
-    ${noticeHtml ? `<div style="margin-top:6px;">${noticeHtml}</div>` : ''}
+    <div class="conn-status-tile ${isYounit ? 'is-ok' : 'is-warn'}">
+      <div class="conn-tile-head">
+        <span class="conn-tile-label" dir="ltr">Younit Live</span>
+        <span class="conn-tile-pill ${st.tokenValid ? 'pill-ok' : 'pill-err'}">${st.tokenValid ? 'ساري' : 'غير صالح'}</span>
+      </div>
+      <div class="conn-tile-val" dir="ltr">${escapeHtml(st.lsStatus || 'DISCONNECTED')}</div>
+      <div class="conn-tile-sub">${st.tokenValid ? ('ينتهي: ' + escapeHtml(yExpStr)) : escapeHtml(st.lastError || 'بانتظار المفتاح')}</div>
+    </div>
+
+    <div class="conn-status-tile ${halan.configured ? 'is-ok' : 'is-idle'}">
+      <div class="conn-tile-head">
+        <span class="conn-tile-label" dir="ltr">Halan V39</span>
+        <span class="conn-tile-pill ${halan.configured ? (halan.tokenValid ? 'pill-ok' : 'pill-warn') : 'pill-idle'}">${halan.configured ? (halan.tokenValid ? 'مفعّل' : 'منتهي') : 'غير مهيأ'}</span>
+      </div>
+      <div class="conn-tile-val">${isYounit ? 'احتياطي جاهز' : (halan.configured ? 'نشط كبديل' : 'متوقف')}</div>
+      <div class="conn-tile-sub">${hExpStr ? ('ينتهي: ' + escapeHtml(hExpStr)) : (halan.configured ? 'توكن مهيأ' : 'الصق التوكن من التبويب')}</div>
+    </div>
+
+    <div class="conn-status-tile ${rSync.configured ? 'is-ok' : 'is-idle'}">
+      <div class="conn-tile-head">
+        <span class="conn-tile-label" dir="ltr">Render Sync</span>
+        <span class="conn-tile-pill ${rSync.configured ? 'pill-ok' : 'pill-warn'}">${rSync.configured ? 'تلقائي ✓' : 'مؤقت فقط'}</span>
+      </div>
+      <div class="conn-tile-val">${rSync.configured ? 'تثبيت دائم' : 'ذاكرة حية'}</div>
+      <div class="conn-tile-sub">${rSync.configured ? escapeHtml(rSync.serviceIdMasked || 'متصل') : 'يحتاج API Key مرة واحدة'}</div>
+    </div>
+    ${noticeHtml ? `<div class="conn-status-notice">${noticeHtml}</div>` : ''}
   `;
 }
 
-async function openYounitModal() {
+async function openYounitModal(initialTab = null) {
   const modal = document.getElementById('younitTokenModal');
   const box = document.getElementById('younitStatusBox');
   if (!modal) return;
   modal.classList.remove('hidden');
+  if (initialTab === 'halan' || initialTab === 'younit') {
+    switchConnTab(initialTab);
+  }
 
   if (younitRetryTimer) {
     clearInterval(younitRetryTimer);
@@ -3934,9 +4023,9 @@ async function openYounitModal() {
 
   // 1. تطبيق Stale-While-Revalidate: عرض آخر حالة معروفة فوراً في 0ms
   if (lastYounitStatus && box) {
-    box.innerHTML = renderYounitStatusHtml(lastYounitStatus, '<span style="color:#38bdf8; font-size:11px;">🔄 جاري التحقق من أحدث حالة...</span>');
+    box.innerHTML = renderYounitStatusHtml(lastYounitStatus, '<span class="conn-msg-info">🔄 جاري تحديث الحالة اللحظية...</span>');
   } else if (box) {
-    box.innerHTML = '<span style="color:#38bdf8;">⏳ جاري فحص حالة اتصال Younit & Halan V39...</span>';
+    box.innerHTML = '<div class="conn-status-loading">⏳ جاري فحص حالة اتصال Younit & Halan V39...</div>';
   }
 
   const backoffs = [1200, 2500, 4000, 6000];
@@ -3962,14 +4051,14 @@ async function openYounitModal() {
 
     if (attempt < 4) {
       const waitNotice = isColdStartOrNetworkErr
-        ? `<span style="color:#38bdf8;">⏳ جاري استيقاظ خادم المنصة السحابي (Render)... المحاولة (${attempt} من 4)... يرجى الانتظار بضع ثوانٍ.</span>`
-        : `<span style="color:#38bdf8;">⏳ جاري الاتصال بالسيرفر وتأكيد حالة البث (المحاولة ${attempt} من 4)...</span>`;
+        ? `<span class="conn-msg-info">⏳ جاري استيقاظ خادم المنصة السحابي (Render)... المحاولة (${attempt} من 4)...</span>`
+        : `<span class="conn-msg-info">⏳ جاري الاتصال بالسيرفر وتأكيد حالة البث (المحاولة ${attempt} من 4)...</span>`;
 
       if (box) {
         if (lastYounitStatus) {
           box.innerHTML = renderYounitStatusHtml(lastYounitStatus, waitNotice);
         } else {
-          box.innerHTML = waitNotice;
+          box.innerHTML = `<div class="conn-status-notice">${waitNotice}</div>`;
         }
       }
       await new Promise(r => setTimeout(r, backoffs[attempt - 1]));
@@ -3982,21 +4071,20 @@ async function openYounitModal() {
       box.innerHTML = renderYounitStatusHtml(st);
     }
   } else {
-    // فشل كافة المحاولات الأربعة: الحفاظ على آخر حالة معروفة إن وجدت + عد تنازلي لإعادة المحاولة (5 ثوانٍ) وزر يدوي
     let secondsLeft = 5;
     const renderFailureBox = () => {
       if (!box) return;
       const errorContent = `
-        <div style="color:#38bdf8; margin-bottom:6px; font-weight:600;">⏳ الخادم السحابي يستيقظ حالياً ويربط شاشات البث اللحظي... سيكتمل الاتصال تلقائياً.</div>
-        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:4px;">
-          <button type="button" onclick="openYounitModal()" style="background:rgba(56,189,248,0.2); border:1px solid rgba(56,189,248,0.4); color:#38bdf8; padding:4px 12px; border-radius:5px; font-size:12px; font-weight:700; cursor:pointer;">🔄 إعادة المحاولة الآن</button>
-          <span style="color:#94a3b8; font-size:11px;">إعادة المحاولة تلقائياً خلال (${secondsLeft}) ثوانٍ...</span>
+        <div class="conn-msg-info" style="margin-bottom:6px; font-weight:700;">⏳ الخادم السحابي يستيقظ حالياً ويربط شاشات البث اللحظي...</div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="conn-btn-secondary" onclick="openYounitModal()">🔄 إعادة المحاولة الآن</button>
+          <span style="color:var(--text-muted); font-size:11px;">إعادة المحاولة تلقائياً خلال (${secondsLeft}) ثوانٍ...</span>
         </div>
       `;
       if (lastYounitStatus) {
         box.innerHTML = renderYounitStatusHtml(lastYounitStatus, errorContent);
       } else {
-        box.innerHTML = errorContent;
+        box.innerHTML = `<div class="conn-status-notice">${errorContent}</div>`;
       }
     };
 
@@ -4030,25 +4118,25 @@ async function submitYounitCredentials() {
   const msgEl = document.getElementById('younitSaveMsg');
 
   if (!tradingId && !apiKey && !accessToken) {
-    if (msgEl) msgEl.innerHTML = '<span style="color:var(--red);">يرجى إدخال Trading ID و API Key أو Access Token</span>';
+    if (msgEl) msgEl.innerHTML = '<span class="conn-msg-err">يرجى إدخال Trading ID و API Key أو Access Token</span>';
     return;
   }
-  if (msgEl) msgEl.innerHTML = '<span style="color:#38bdf8;">جاري الحفظ وإعادة المصادقة مع خادم هيرميس...</span>';
+  if (msgEl) msgEl.innerHTML = '<span class="conn-msg-info">جاري الحفظ وإعادة المصادقة ومزامنة الخزنة...</span>';
   try {
     const res = await fetchWithTimeout('/api/younit/update-credentials', {
       method: 'POST',
       headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ tradingId, apiKey, accessToken })
-    }, 10000).then(r => r.json());
+    }, 12000).then(r => r.json());
     if (res && res.success) {
-      if (msgEl) msgEl.innerHTML = `<span style="color:var(--green);">✓ ${escapeHtml(res.message)}</span>`;
+      if (msgEl) msgEl.innerHTML = `<span class="conn-msg-ok">✓ ${escapeHtml(res.message)}</span>`;
       if (res.younitStatus) updateLiveStreamUI(res.younitStatus);
-      setTimeout(() => openYounitModal(), 600);
+      setTimeout(() => openYounitModal('younit'), 550);
     } else {
-      if (msgEl) msgEl.innerHTML = `<span style="color:var(--red);">${escapeHtml(res?.error || 'فشل الحفظ')}</span>`;
+      if (msgEl) msgEl.innerHTML = `<span class="conn-msg-err">${escapeHtml(res?.error || 'فشل الحفظ')}</span>`;
     }
   } catch (e) {
-    if (msgEl) msgEl.innerHTML = '<span style="color:var(--red);">خطأ في الاتصال بالخادم</span>';
+    if (msgEl) msgEl.innerHTML = '<span class="conn-msg-err">خطأ في الاتصال بالخادم</span>';
   }
 }
 
