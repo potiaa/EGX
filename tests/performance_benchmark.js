@@ -1,8 +1,13 @@
 const http = require('http');
-const { spawn } = require('child_process');
+const os = require('os');
+const { spawn, execSync } = require('child_process');
 const { performance } = require('perf_hooks');
 const fs = require('fs');
 const path = require('path');
+
+const TMP_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'egx-bench-'));
+process.env.EGX_DATA_DIR = TMP_DATA_DIR;
+process.env.EGX_DRY_RUN = '1';
 const { runQuantAnalysis, calcVWAPAndBands, calcSMC, calcTTMSqueeze } = require('../engine/quant');
 const { StockDnaStore } = require('../engine/stockDna');
 const { OrderFlowAnalyzer } = require('../engine/infra');
@@ -113,13 +118,14 @@ async function runBenchmark(label = 'baseline') {
   const quantAvgMs = (performance.now() - tQ0) / 50;
   const cpuUsed = process.cpuUsage(cpuStart);
 
-  // 2. Live HTTP Server Benchmarks (Sequential + Concurrent Stress Load)
+  // 2. Live HTTP Server Benchmarks (Isolated Sequential + Concurrent Stress Load)
   const PORT = 3588;
-  const srv = spawn('node', ['server.js'], {
-    env: { ...process.env, PORT: String(PORT), NO_OPEN_BROWSER: '1' }
+  const srv = spawn(process.execPath, ['server.js'], {
+    cwd: path.resolve(__dirname, '..'),
+    env: { ...process.env, PORT: String(PORT), EGX_DATA_DIR: TMP_DATA_DIR, EGX_DRY_RUN: '1', APP_PIN: '2210', NO_OPEN_BROWSER: '1' }
   });
 
-  await new Promise((r) => setTimeout(r, 1600));
+  await new Promise((r) => setTimeout(r, 1800));
 
   try {
     // Measure individual endpoints
@@ -186,9 +192,14 @@ async function runBenchmark(label = 'baseline') {
     };
 
     console.log(JSON.stringify(report, null, 2));
-    fs.writeFileSync(path.join(__dirname, `benchmark_${label}.json`), JSON.stringify(report, null, 2), 'utf8');
+    const outDir = process.env.WRITE_BENCHMARK === '1' ? __dirname : TMP_DATA_DIR;
+    fs.writeFileSync(path.join(outDir, `benchmark_${label}.json`), JSON.stringify(report, null, 2), 'utf8');
   } finally {
-    srv.kill();
+    try {
+      if (process.platform === 'win32' && srv.pid) execSync(`taskkill /F /T /PID ${srv.pid}`, { stdio: 'ignore' });
+      else srv.kill('SIGKILL');
+    } catch (_) {}
+    try { fs.rmSync(TMP_DATA_DIR, { recursive: true, force: true }); } catch (_) {}
   }
 }
 

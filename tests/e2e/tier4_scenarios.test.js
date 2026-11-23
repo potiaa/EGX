@@ -179,13 +179,11 @@ describe('Tier 4: Real-World Workload Scenarios', () => {
   let clientRequest = null;
 
   before(async () => {
-    // Check if a server is already actively listening on port 3000
-    const runningOn3000 = await isServerRunning(3000);
+    const runningOn3000 = process.env.USE_EXISTING_SERVER === '1' && await isServerRunning(3000);
     if (runningOn3000) {
       testPort = 3000;
       clientRequest = (p, extra) => request(p, { port: 3000, ...extra });
     } else {
-      // Find a clean, available port starting from 3456 to 3480
       let chosenPort = 3456;
       for (let p = 3456; p <= 3480; p++) {
         const inUse = await isServerRunning(p);
@@ -194,7 +192,6 @@ describe('Tier 4: Real-World Workload Scenarios', () => {
           break;
         }
       }
-      // Spawn dedicated server instance for isolated scenario execution
       serverInstance = await spawnServer({ port: chosenPort });
       testPort = serverInstance.port;
       clientRequest = serverInstance.request;
@@ -398,7 +395,7 @@ describe('Tier 4: Real-World Workload Scenarios', () => {
     }
 
     // Step 6: Stateful Signal Lifecycle & In-Chart Alert Tracking
-    const testSym = 'TMGH_TEST_' + Date.now();
+    const testSym = 'TMGH';
     TrackRecordStore.signals = TrackRecordStore.signals.filter(s => s.symbol !== testSym);
 
     const quantMock = {
@@ -417,7 +414,9 @@ describe('Tier 4: Real-World Workload Scenarios', () => {
       }
     };
 
-    const newSig = TrackRecordStore.recordSignal(quantMock, getCairoNow().dateStr);
+    const sessionNowMs = new Date('2026-11-22T09:00:00Z').getTime(); // 11:00 Cairo continuous session
+    const sessionDate = getCairoNow(sessionNowMs).dateStr;
+    const newSig = TrackRecordStore.recordSignal(quantMock, sessionDate, { nowMs: sessionNowMs });
     ok(newSig !== null, 'Signal must be actively registered in track record store');
     strictEqual(newSig.symbol, testSym);
 
@@ -425,12 +424,12 @@ describe('Tier 4: Real-World Workload Scenarios', () => {
     ok(active !== null, 'Signal must be actively queryable via getActiveSignalForSymbol');
 
     // Simulate price progression: reaches TP1 (52.50) -> triggers TP1 reached
-    TrackRecordStore.manageActiveTrades(testSym, 52.50);
+    TrackRecordStore.manageActiveTrades(testSym, 52.50, null, { nowMs: sessionNowMs + 60000 });
     strictEqual(active.lifecycleStatus, 'TP1', 'Signal must transition to TP1 state upon hitting target');
     ok(active.tp1Reached === true, 'tp1Reached flag must be set to true');
 
     // Price reaches TP2 (55.50) -> Full completion and close
-    TrackRecordStore.manageActiveTrades(testSym, 55.50);
+    TrackRecordStore.manageActiveTrades(testSym, 55.50, null, { nowMs: sessionNowMs + 120000 });
     strictEqual(active.lifecycleStatus, 'TP2', 'Signal must transition to TP2 upon hitting full target');
     ok(active.closedAt > 0, 'Signal must record closedAt timestamp');
 
@@ -492,7 +491,7 @@ describe('Tier 4: Real-World Workload Scenarios', () => {
 
     // Step 4: Active subscription cap under Render 512MB RAM constraints
     strictEqual(YounitEngine.MAX_ACTIVE_SUBS, 25, 'Active Lightstreamer subscriptions must be bounded to 25 stocks');
-    strictEqual(YounitEngine.MAX_TRADES_BUFFER, 10000, 'Per-symbol trade buffer must be strictly capped at 10,000 trades');
+    strictEqual(YounitEngine.MAX_TRADES_BUFFER, 4000, 'Per-symbol trade buffer must be strictly capped at 4,000 trades');
 
     // Cleanup
     YounitEngine.tradesBySymbol.delete(testSym);
@@ -503,10 +502,20 @@ describe('Tier 4: Real-World Workload Scenarios', () => {
   // Features Exercised: F12, F14, F15
   // ==========================================================================
   test('Scenario 5: Cross-Device Desktop to Mobile State Synchronization', async () => {
-    // Step 1: Desktop Watchlist Persistence via REST
+    // Step 1: Verify PIN gate rejects unauthenticated write, then login and persist watchlist via REST
     const desktopFavorites = ['COMI', 'FWRY', 'TMGH', 'SWDY', 'EKHO'];
+    const unauthSave = await clientRequest('/api/watchlist', {
+      method: 'POST',
+      body: desktopFavorites
+    });
+    strictEqual(unauthSave.status, 401, 'Unauthenticated POST /api/watchlist must return 401');
+
+    const authInfo = serverInstance && typeof serverInstance.loginPin === 'function'
+      ? await serverInstance.loginPin('2210')
+      : { headers: {} };
     const resSave = await clientRequest('/api/watchlist', {
       method: 'POST',
+      headers: authInfo.headers,
       body: desktopFavorites
     });
     assertHttpOk(resSave, 'Watchlist save must return 200 OK');
@@ -532,7 +541,7 @@ describe('Tier 4: Real-World Workload Scenarios', () => {
     ok(cssContent.includes('@media (max-width:') || cssContent.includes('@media screen and (max-width:'), 'CSS must contain responsive media queries for mobile viewports');
 
     // Verify horizontal overflow safety rule
-    ok(cssContent.includes('overflow-x: hidden') || cssContent.includes('overflow-x: auto'), 'CSS must prevent unwanted horizontal scroll overflow');
+    ok(cssContent.includes('overflow-x: clip') || cssContent.includes('overflow-x: hidden') || cssContent.includes('overflow-x: auto'), 'CSS must prevent unwanted horizontal scroll overflow');
 
     // Step 4: HTML Viewport & DOM Structure Integrity
     const htmlPath = path.join(PUBLIC_DIR, 'index.html');
@@ -759,10 +768,10 @@ describe('Tier 4: Real-World Workload Scenarios', () => {
       });
     }
 
-    // Step 3: Validate strict memory buffer bound (MAX_TRADES_BUFFER = 10,000)
+    // Step 3: Validate strict memory buffer bound (MAX_TRADES_BUFFER = 4,000)
     const symBuf = YounitEngine.tradesBySymbol.get(testSym);
     ok(symBuf !== undefined, 'Symbol buffer must exist');
-    ok(symBuf.trades.length <= YounitEngine.MAX_TRADES_BUFFER, 'Trade buffer must never exceed MAX_TRADES_BUFFER (10,000)');
+    ok(symBuf.trades.length <= YounitEngine.MAX_TRADES_BUFFER, 'Trade buffer must never exceed MAX_TRADES_BUFFER (4,000)');
 
     // Ingest 500 additional trades beyond capacity
     for (let i = 10000; i < 10500; i++) {
@@ -773,8 +782,8 @@ describe('Tier 4: Real-World Workload Scenarios', () => {
         type: 'BUY'
       });
     }
-    // Buffer length must strictly stay clamped at 10,000
-    strictEqual(symBuf.trades.length, 10000, 'Buffer length must remain strictly capped at 10,000 upon excess ingestion');
+    // Buffer length must strictly stay clamped at 4,000
+    strictEqual(symBuf.trades.length, 4000, 'Buffer length must remain strictly capped at 4,000 upon excess ingestion');
 
     // Step 4: Validate SessionRamStore bounded stock tracking (maxTrackedStocks = 35)
     for (let i = 0; i < 45; i++) {

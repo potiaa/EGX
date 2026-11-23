@@ -1,6 +1,11 @@
 const assert = require('assert');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
+
+const TMP_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'egx-matching-'));
+process.env.EGX_DATA_DIR = TMP_DATA_DIR;
+process.env.EGX_DRY_RUN = '1';
 
 async function runTradesMatchingSimulation() {
   console.log('--- Testing Exact EGX Order-Book Trade Matching Engine (V39 Younit-Calibrated Scenarios) ---');
@@ -9,7 +14,7 @@ async function runTradesMatchingSimulation() {
   assert.ok(serverCode.startsWith('const http ='), 'First line must start with lowercase const');
   assert.ok(serverCode.includes('V39 Dual-Layer Exact Reconstruction Engine'), 'V39 Reconstruction Engine must exist');
 
-  const { SessionRamStore, OrderFlowAnalyzer, getCairoNow } = require('../engine/infra');
+  const { SessionRamStore, OrderFlowAnalyzer, getCairoNow, getDataDir } = require('../engine/infra');
 
   const getTradesBodyMatch = serverCode.match(/async getTrades\(isin, symbol\)\s*\{([\s\S]*?)\r?\n  \}\r?\n\};/);
   assert.ok(getTradesBodyMatch, 'Could not locate getTrades method body');
@@ -18,6 +23,7 @@ async function runTradesMatchingSimulation() {
     tradesCache: {},
     mockOrders: [],
     mockQuote: {},
+    pruneMemoryCaches() {},
     async callTool(name) {
       if (name === 'get_order_book_history') {
         return { orders: this.mockOrders, nextRecSerial: 999 };
@@ -30,9 +36,9 @@ async function runTradesMatchingSimulation() {
   };
 
   const getTradesFn = new Function(
-    'getCairoNow', 'OrderFlowAnalyzer', 'SessionRamStore', 'fs', 'path', '__dirname',
+    'getCairoNow', 'OrderFlowAnalyzer', 'SessionRamStore', 'getDataDir', 'fs', 'path', '__dirname',
     `return (async function(isin, symbol) { ${getTradesBodyMatch[1]} });`
-  )(getCairoNow, OrderFlowAnalyzer, SessionRamStore, fs, path, path.join(__dirname, '..')).bind(mockBroker);
+  )(getCairoNow, OrderFlowAnalyzer, SessionRamStore, getDataDir, fs, path, path.join(__dirname, '..')).bind(mockBroker);
 
   const ts = (timeStr) => new Date(`2026-11-14T${timeStr}.000Z`).getTime();
 
@@ -64,20 +70,24 @@ async function runTradesMatchingSimulation() {
   ];
 
   const todayStr = getCairoNow().dateStr;
-  const sliceFile = path.join(__dirname, '..', `halan_live_slices_${todayStr}.json`);
-  if (fs.existsSync(sliceFile)) fs.unlinkSync(sliceFile);
-  const trades = await getTradesFn('EGS30291C016', 'SNFC');
-  if (fs.existsSync(sliceFile)) fs.unlinkSync(sliceFile);
-  const chronological = [...trades].reverse();
-  console.log('Reconstructed V39 Trades (Chronological):');
-  chronological.forEach((t, i) => {
-    console.log(`  #${i + 1}: time=${t.timeStr} | price=${t.price} | qty=${t.qty} | type=${t.type} | ord=${t.orderNumber}`);
-  });
+  const sliceFile = path.join(TMP_DATA_DIR, `halan_live_slices_${todayStr}.json`);
+  try {
+    if (fs.existsSync(sliceFile)) fs.unlinkSync(sliceFile);
+    const trades = await getTradesFn('EGS30291C016', 'SNFC');
+    if (fs.existsSync(sliceFile)) fs.unlinkSync(sliceFile);
+    const chronological = [...trades].reverse();
+    console.log('Reconstructed V39 Trades (Chronological):');
+    chronological.forEach((t, i) => {
+      console.log(`  #${i + 1}: time=${t.timeStr} | price=${t.price} | qty=${t.qty} | type=${t.type} | ord=${t.orderNumber}`);
+    });
 
-  assert.strictEqual(chronological.length, 10, `Expected 10 exact individual V39 slice tickets, got ${chronological.length}`);
-  const totalVol = chronological.reduce((s, t) => s + t.qty, 0);
-  assert.strictEqual(totalVol, 32000, `Expected total volume 32000 (expired 7000 excluded), got ${totalVol}`);
-  console.log('PASS: All 8 V39 individual execution tickets matched 100% (Total Vol = 32,000)!');
+    assert.strictEqual(chronological.length, 10, `Expected 10 exact individual V39 slice tickets, got ${chronological.length}`);
+    const totalVol = chronological.reduce((s, t) => s + t.qty, 0);
+    assert.strictEqual(totalVol, 32000, `Expected total volume 32000 (expired 7000 excluded), got ${totalVol}`);
+    console.log('PASS: All V39 individual execution tickets matched 100% (Total Vol = 32,000)!');
+  } finally {
+    try { fs.rmSync(TMP_DATA_DIR, { recursive: true, force: true }); } catch (_) {}
+  }
 }
 
 runTradesMatchingSimulation().catch(err => {

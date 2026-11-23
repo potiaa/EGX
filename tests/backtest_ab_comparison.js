@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { runQuantAnalysis, calcEMAValues, calcRSIValue, calcATR } = require('../engine/quant');
 
-const DOWNLOADS_DIR = '/working_dir/c_24ca824b9bc5ccfc/downloads';
+const DOWNLOADS_DIR = process.env.EGX_BACKTEST_DATA_DIR || path.join(__dirname, '..', 'data', 'backtest');
 const STOCKS_META = [
   { symbol: 'COMI', nameAr: 'التجاري الدولي', sector: 'بنوك', settlement: 'T0' },
   { symbol: 'TMGH', nameAr: 'طلعت مصطفى', sector: 'عقارات', settlement: 'T0' },
@@ -207,6 +207,11 @@ function simulateStock(stockInfo, useEnhanced) {
     totalRetPct: Number((equity - 100).toFixed(1)),
     maxDdPct: Number(maxDD.toFixed(1))
   };
+}
+
+if (!fs.existsSync(DOWNLOADS_DIR) || !fs.existsSync(path.join(DOWNLOADS_DIR, 'COMI.json'))) {
+  console.log(`SKIP: Backtest dataset directory not found (${DOWNLOADS_DIR}). Set EGX_BACKTEST_DATA_DIR to run A/B backtest.`);
+  process.exit(0);
 }
 
 const comparison = STOCKS_META.map(s => {

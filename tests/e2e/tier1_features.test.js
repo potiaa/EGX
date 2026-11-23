@@ -251,8 +251,8 @@ describe('Feature 3: Render Memory Bound (512MB RAM Budget)', () => {
     strictEqual(SessionRamStore.stocks.size, 35, 'SessionRamStore must prune oldest symbols to maintain at most 35');
   });
 
-  test('F3-3: YounitEngine MAX_TRADES_BUFFER is bounded to 10,000 trades per symbol', () => {
-    strictEqual(YounitEngine.MAX_TRADES_BUFFER, 10000, 'YounitEngine MAX_TRADES_BUFFER must be 10000');
+  test('F3-3: YounitEngine MAX_TRADES_BUFFER is bounded to 4,000 trades per symbol', () => {
+    strictEqual(YounitEngine.MAX_TRADES_BUFFER, 4000, 'YounitEngine MAX_TRADES_BUFFER must be 4000');
   });
 
   test('F3-4: Ring buffer high-burst trade volume does not leak memory', () => {

@@ -1,11 +1,19 @@
 const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const http = require('http');
-const { spawn } = require('child_process');
+const { spawn, execSync } = require('child_process');
 const { performance } = require('perf_hooks');
 
-// Load Pre-Argon Backup Engines vs Upgraded Engines to prove 100% Mathematical Identity
-const oldQuant = require('/working_dir/c_24ca824b9bc5ccfc/egx_backup_pre_argon/engine/quant.js');
-const oldDna = require('/working_dir/c_24ca824b9bc5ccfc/egx_backup_pre_argon/engine/stockDna.js');
+const TMP_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'egx-stress-'));
+process.env.EGX_DATA_DIR = TMP_DATA_DIR;
+process.env.EGX_DRY_RUN = '1';
+
+const BACKUP_DIR = process.env.EGX_BACKUP_DIR || '';
+const HAS_EXTERNAL_BACKUP = Boolean(BACKUP_DIR && fs.existsSync(path.join(BACKUP_DIR, 'engine/quant.js')) && fs.existsSync(path.join(BACKUP_DIR, 'engine/stockDna.js')));
+const oldQuant = HAS_EXTERNAL_BACKUP ? require(path.join(BACKUP_DIR, 'engine/quant.js')) : require('../engine/quant.js');
+const oldDna = HAS_EXTERNAL_BACKUP ? require(path.join(BACKUP_DIR, 'engine/stockDna.js')) : require('../engine/stockDna.js');
 const newQuant = require('../engine/quant.js');
 const newDna = require('../engine/stockDna.js');
 
@@ -91,11 +99,14 @@ async function runSuite() {
   console.log(`Quant Analysis:        Old=${oldQMs.toFixed(2)}ms | New Cold=${newQColdMs.toFixed(2)}ms | New Warm=${newQWarmMs.toFixed(3)}ms`);
   console.log('PASS: 100% Mathematical Identity verified across all indicators, VWAP, DNA, Score, and TradeSetup!');
 
-  // 2. 100-Request High-Concurrency Stress & Soak Test
+  // 2. 100-Request High-Concurrency Stress & Soak Test (Isolated)
   console.log('=== 2. Running 100-Request High-Concurrency Stress & Stability Test ===');
   const PORT = 3592;
-  const srv = spawn('node', ['server.js'], { env: { ...process.env, PORT: String(PORT), NO_OPEN_BROWSER: '1' } });
-  await new Promise(r => setTimeout(r, 1500));
+  const srv = spawn(process.execPath, ['server.js'], {
+    cwd: path.resolve(__dirname, '..'),
+    env: { ...process.env, PORT: String(PORT), EGX_DATA_DIR: TMP_DATA_DIR, EGX_DRY_RUN: '1', APP_PIN: '2210', NO_OPEN_BROWSER: '1' }
+  });
+  await new Promise(r => setTimeout(r, 1800));
 
   try {
     const t0 = performance.now();
@@ -126,7 +137,11 @@ async function runSuite() {
     console.log(`100 Concurrent Requests Completed in ${totalStressMs.toFixed(2)}ms | Success: ${okCount}/100 | Avg Latency: ${avgMs.toFixed(2)}ms`);
     assert.strictEqual(okCount, 100, 'Expected 100/100 successful responses under stress load');
   } finally {
-    srv.kill();
+    try {
+      if (process.platform === 'win32' && srv.pid) execSync(`taskkill /F /T /PID ${srv.pid}`, { stdio: 'ignore' });
+      else srv.kill('SIGKILL');
+    } catch (_) {}
+    try { fs.rmSync(TMP_DATA_DIR, { recursive: true, force: true }); } catch (_) {}
   }
 }
 

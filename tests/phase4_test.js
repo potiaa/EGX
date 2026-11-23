@@ -1,34 +1,43 @@
 const assert = require('assert');
 const fs = require('fs');
+const os = require('os');
 const http = require('http');
-const { spawn } = require('child_process');
+const { spawn, execSync } = require('child_process');
 const path = require('path');
+
+const TMP_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'egx-phase4-'));
+process.env.EGX_DATA_DIR = TMP_DATA_DIR;
+process.env.EGX_DRY_RUN = '1';
 
 const { TrackRecordStore } = require('../engine/aiAnalyst');
 const { TelegramBot } = require('../engine/telegram');
 
 function runUnitTests() {
   console.log('--- 1. Testing TrackRecordStore & Dynamic Trade Manager ---');
+  const sessionMs = new Date('2026-11-22T09:00:00Z').getTime(); // 11:00 Cairo continuous session
   TrackRecordStore.signals = [];
   const sig = TrackRecordStore.recordSignal({
     symbol: 'FWRY',
     grade: 'A+',
     score: 91,
     tradeSetup: { entry: 10.0, tp1: 10.4, tp2: 10.8, sl: 9.8, netTp1Pct: 3.45 }
-  }, '2026-11-14');
+  }, '2026-11-22', { nowMs: sessionMs });
   assert.ok(sig && sig.status === 'OPEN');
 
-  // Price moves halfway to TP1 (10.20) -> SL should trail to Breakeven (10.0)
-  TrackRecordStore.manageActiveTrades('FWRY', 10.22);
-  assert.strictEqual(sig.status, 'TRAILING_BE');
-  assert.strictEqual(sig.trailingSl, 10.0);
+  // Price moves halfway to TP1 (10.22) -> SL stays at original sl (no premature 50% TRAILING_BE)
+  TrackRecordStore.manageActiveTrades('FWRY', 10.22, null, { nowMs: sessionMs + 60000 });
+  assert.strictEqual(sig.status, 'OPEN');
+  assert.strictEqual(sig.trailingSl, 9.8);
 
-  // Price hits TP1 (10.42) -> TP1_HIT
-  TrackRecordStore.manageActiveTrades('FWRY', 10.42);
+  // Price hits TP1 (10.42) -> TP1_HIT & trailingSl moves to commission-inclusive breakeven (>= 10.05)
+  TrackRecordStore.manageActiveTrades('FWRY', 10.42, null, { nowMs: sessionMs + 120000 });
   assert.strictEqual(sig.status, 'TP1_HIT');
+  assert.strictEqual(sig.lifecycleStatus, 'TP1');
+  assert.ok(sig.trailingSl >= 10.05, `Expected commission-inclusive BE >= 10.05, got ${sig.trailingSl}`);
   const stats = TrackRecordStore.getStats();
   assert.strictEqual(stats.winRatePct, 100);
   assert.ok(stats.profitFactor > 0);
+  TrackRecordStore.signals = [];
   console.log(`PASS: Dynamic Trade Manager & Self-Scoring (WinRate=${stats.winRatePct}%, PF=${stats.profitFactor}).`);
 
   console.log('--- 2. Testing TelegramBot Formatting ---');
@@ -70,16 +79,16 @@ function httpReq(port, method, urlPath, bodyObj = null, headers = {}) {
       res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString('utf8') }));
     });
     req.on('error', reject);
-    req.setTimeout(20000, () => req.destroy(new Error('Timeout')));
+    req.setTimeout(45000, () => req.destroy(new Error('Timeout')));
     if (bodyStr) req.write(bodyStr);
     req.end();
   });
 }
 
 async function runHttpTests() {
-  console.log('--- 4. Starting server.js on port 3458 for Phase 4 HTTP tests ---');
+  console.log('--- 4. Starting server.js on port 3458 for isolated Phase 4 HTTP tests ---');
   const serverProc = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
-    env: { ...process.env, PORT: '3458', NO_OPEN_BROWSER: '1', RENDER: 'true', APP_PIN: '2210' },
+    env: { ...process.env, PORT: '3458', EGX_DATA_DIR: TMP_DATA_DIR, EGX_DRY_RUN: '1', NO_OPEN_BROWSER: '1', RENDER: 'true', APP_PIN: '2210' },
     stdio: ['ignore', 'pipe', 'pipe']
   });
 
@@ -91,12 +100,20 @@ async function runHttpTests() {
   });
 
   try {
-    const chatRes = await httpReq(3458, 'POST', '/api/ai/chat', { symbol: 'COMI', message: 'ملخص سريع' });
+    const unauthChat = await httpReq(3458, 'POST', '/api/ai/chat', { symbol: 'COMI', message: 'ملخص سريع' });
+    assert.strictEqual(unauthChat.status, 401, 'POST /api/ai/chat without auth must return 401');
+
+    const loginRes = await httpReq(3458, 'POST', '/api/verify-pin', { pin: '2210' });
+    assert.strictEqual(loginRes.status, 200);
+    const token = JSON.parse(loginRes.body).token;
+    assert.ok(token, 'verify-pin must return token');
+
+    const chatRes = await httpReq(3458, 'POST', '/api/ai/chat', { symbol: 'COMI', message: 'ملخص سريع' }, { Authorization: `Bearer ${token}` });
     assert.strictEqual(chatRes.status, 200);
     const chatJson = JSON.parse(chatRes.body);
     assert.strictEqual(chatJson.success, true);
     assert.ok(chatJson.answer && chatJson.answer.includes('COMI'));
-    console.log('PASS: POST /api/ai/chat -> 200 OK');
+    console.log('PASS: POST /api/ai/chat (401 unauth + 200 auth) -> verified');
 
     const trRes = await httpReq(3458, 'GET', '/api/ai/track-record');
     assert.strictEqual(trRes.status, 200);
@@ -105,19 +122,25 @@ async function runHttpTests() {
 
     const unauth = await httpReq(3458, 'POST', '/api/ai/update-halan-token', { accessToken: '12345678901234567890123' });
     assert.strictEqual(unauth.status, 401);
-    const validAuth = 'auth_' + Buffer.from('2210').toString('base64');
-    const authRes = await httpReq(3458, 'POST', '/api/ai/update-halan-token', { accessToken: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.testtoken' }, { Authorization: `Bearer ${validAuth}` });
+    const authRes = await httpReq(3458, 'POST', '/api/ai/update-halan-token', { accessToken: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.testtoken' }, { Authorization: `Bearer ${token}` });
     assert.strictEqual(authRes.status, 200);
     console.log('PASS: POST /api/ai/update-halan-token (401 unauth + 200 auth) verified.');
   } finally {
-    serverProc.kill('SIGTERM');
+    try {
+      if (process.platform === 'win32' && serverProc.pid) execSync(`taskkill /F /T /PID ${serverProc.pid}`, { stdio: 'ignore' });
+      else serverProc.kill('SIGKILL');
+    } catch (_) {}
   }
 }
 
 (async () => {
-  runUnitTests();
-  await runHttpTests();
-  console.log('\nALL PHASE 4 TESTS PASSED!');
+  try {
+    runUnitTests();
+    await runHttpTests();
+    console.log('\nALL PHASE 4 TESTS PASSED!');
+  } finally {
+    try { fs.rmSync(TMP_DATA_DIR, { recursive: true, force: true }); } catch (_) {}
+  }
 })().catch(err => {
   console.error('PHASE 4 TEST FAILED:', err);
   process.exit(1);

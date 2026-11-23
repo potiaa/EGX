@@ -381,25 +381,25 @@ describe('Feature 2: Automated Test Suites Green (F2 - Boundary & Corner Cases)'
 // FEATURE 3: Render Memory Bound (F3)
 // ============================================================================
 describe('Feature 3: Render Memory Bound (F3 - Boundary & Corner Cases)', () => {
-  test('F3.1: Exact 10,001st trade eviction in MAX_TRADES_BUFFER (10,000 cap)', () => {
+  test('F3.1: Exact 4,001st trade eviction in MAX_TRADES_BUFFER (4,000 cap)', () => {
     const MAX = YounitEngine.MAX_TRADES_BUFFER;
-    strictEqual(MAX, 10000, 'MAX_TRADES_BUFFER must be strictly 10,000 for 512MB RAM bound');
+    strictEqual(MAX, 4000, 'MAX_TRADES_BUFFER must be strictly 4,000 for 512MB RAM bound');
 
     const tradeBuffer = [];
     for (let i = 0; i < MAX; i++) {
       tradeBuffer.push({ ticket: `TK-${i}`, price: 15.0 });
     }
-    strictEqual(tradeBuffer.length, 10000);
+    strictEqual(tradeBuffer.length, 4000);
 
-    // Add 10,001st trade and enforce cap via slice/length bound
-    tradeBuffer.unshift({ ticket: 'TK-10001', price: 15.5 });
+    // Add 4,001st trade and enforce cap via slice/length bound
+    tradeBuffer.unshift({ ticket: 'TK-4001', price: 15.5 });
     if (tradeBuffer.length > MAX) {
       tradeBuffer.length = MAX;
     }
 
-    strictEqual(tradeBuffer.length, 10000, 'Length must remain clamped at 10,000');
-    strictEqual(tradeBuffer[0].ticket, 'TK-10001', 'Newest trade prepended');
-    strictEqual(tradeBuffer[9999].ticket, 'TK-9998', 'Oldest trade evicted');
+    strictEqual(tradeBuffer.length, 4000, 'Length must remain clamped at 4,000');
+    strictEqual(tradeBuffer[0].ticket, 'TK-4001', 'Newest trade prepended');
+    strictEqual(tradeBuffer[3999].ticket, 'TK-3998', 'Oldest trade evicted');
   });
 
   test('F3.2: Rapid burst of 50,000 items in MemoryRingBuffer(100)', () => {
@@ -707,18 +707,20 @@ describe('Feature 7: Gate 1 & Gate 2 Institutional Discipline (F7 - Boundary & C
   test('F7.1: Score threshold boundary (75.0 vs 80.0 minimum pass)', () => {
     const failDiscipline = evaluatePreTradeDiscipline({
       symbol: 'COMI',
+      skipSessionTimeCheck: true,
       circuitBreaker: { status: 'TRADING_ALLOWED' },
       exposure: { recommendation: 'NEW_ENTRY_ALLOWED', scoreThresholdAdjust: 0 },
-      quant: { score: 75.0, tradeSetup: { entry: 15.0, sl: 14.0, tp1: 17.0, rrRatio: 2.0 } }
+      quant: { score: 75.0, trendRegime: 'UPTREND', tradeSetup: { entry: 15.0, sl: 14.0, tp1: 17.0, rrRatio: 2.0 } }
     });
     strictEqual(failDiscipline.passed, false, 'Score 75.0 below required 78 must not pass Gate 1');
     strictEqual(failDiscipline.decision, 'NO_GO');
 
     const passDiscipline = evaluatePreTradeDiscipline({
       symbol: 'COMI',
+      skipSessionTimeCheck: true,
       circuitBreaker: { status: 'TRADING_ALLOWED' },
       exposure: { recommendation: 'NEW_ENTRY_ALLOWED', scoreThresholdAdjust: 0 },
-      quant: { score: 80.0, tradeSetup: { entry: 15.0, sl: 14.0, tp1: 17.0, rrRatio: 2.0 } }
+      quant: { score: 80.0, trendRegime: 'UPTREND', tradeSetup: { entry: 15.0, sl: 14.0, tp1: 17.0, rrRatio: 2.0 } }
     });
     strictEqual(passDiscipline.passed, true, 'Score 80.0 meets threshold');
     strictEqual(passDiscipline.decision, 'GO');

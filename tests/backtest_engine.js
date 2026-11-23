@@ -3,7 +3,7 @@ const path = require('path');
 const { runQuantAnalysis } = require('../engine/quant');
 const { StockDnaStore } = require('../engine/stockDna');
 
-const DOWNLOADS_DIR = '/working_dir/c_24ca824b9bc5ccfc/downloads';
+const DOWNLOADS_DIR = process.env.EGX_BACKTEST_DATA_DIR || path.join(__dirname, '..', 'data', 'backtest');
 const STOCKS_META = [
   { symbol: 'COMI', nameAr: 'التجاري الدولي', sector: 'بنوك', liquidityTier: 'سيولة عالية جداً (EGX30)', settlement: 'T0' },
   { symbol: 'TMGH', nameAr: 'طلعت مصطفى', sector: 'عقارات', liquidityTier: 'سيولة عالية (EGX30)', settlement: 'T0' },
@@ -280,6 +280,11 @@ function runStockBacktest(stockInfo, mode = 'ohlcv_proxy') {
     maxDrawdownPct: Number(maxPortfolioDrawdownPct.toFixed(1)),
     avgHoldDays: Number(avgHoldDays.toFixed(1))
   };
+}
+
+if (!fs.existsSync(DOWNLOADS_DIR) || !fs.existsSync(path.join(DOWNLOADS_DIR, 'COMI.json'))) {
+  console.log(`SKIP: Backtest dataset directory not found (${DOWNLOADS_DIR}). Set EGX_BACKTEST_DATA_DIR to run walk-forward backtest.`);
+  process.exit(0);
 }
 
 console.log('=== 1. Raw OHLCV-Only Audit (Without L2 Order Book / Tape) ===');

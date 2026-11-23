@@ -17,11 +17,22 @@ const assert = require('assert');
 const http = require('http');
 const https = require('https');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
-const { spawn } = require('child_process');
+const { spawn, execSync } = require('child_process');
 const net = require('net');
 const { URL } = require('url');
+
+// Enforce strict sandbox isolation before any E2E module imports engine stores
+const HARNESS_OWNED_DATA_DIR = (!process.env.EGX_DATA_DIR)
+  ? fs.mkdtempSync(path.join(os.tmpdir(), 'egx-e2e-harness-'))
+  : null;
+if (HARNESS_OWNED_DATA_DIR) {
+  process.env.EGX_DATA_DIR = HARNESS_OWNED_DATA_DIR;
+}
+if (!process.env.EGX_DRY_RUN) process.env.EGX_DRY_RUN = '1';
+if (!process.env.APP_PIN) process.env.APP_PIN = '2210';
 
 // ============================================================================
 // 1. ASSERTION UTILITIES
@@ -391,6 +402,11 @@ process.on('exit', () => {
       proc.kill('SIGKILL');
     } catch (e) {}
   }
+  if (HARNESS_OWNED_DATA_DIR) {
+    try {
+      fs.rmSync(HARNESS_OWNED_DATA_DIR, { recursive: true, force: true });
+    } catch (e) {}
+  }
 });
 
 /**
@@ -401,7 +417,7 @@ process.on('exit', () => {
  * @param {number} [options.startupTimeout=15000] - Max startup time in ms
  * @param {RegExp} [options.readyPattern] - Regex to detect readiness on stdout
  * @param {object} [options.env] - Additional environment variables
- * @returns {Promise<{proc: ChildProcess, port: number, url: string, request: function, stop: function}>}
+ * @returns {Promise<{proc: ChildProcess, port: number, url: string, dataDir: string, request: function, loginPin: function, stop: function}>}
  */
 async function spawnServer(options = {}) {
   const port = options.port || 3456;
@@ -409,10 +425,17 @@ async function spawnServer(options = {}) {
   const serverPath = path.join(projectRoot, 'server.js');
   const startupTimeout = options.startupTimeout || 15000;
   const readyPattern = options.readyPattern || /EGX PRO|منصة EGX PRO تعمل بنجاح|server\.listen/i;
+  const ownedTempDir = (!options.env || !options.env.EGX_DATA_DIR)
+    ? fs.mkdtempSync(path.join(os.tmpdir(), 'egx-e2e-srv-'))
+    : null;
+  const dataDir = (options.env && options.env.EGX_DATA_DIR) || ownedTempDir;
 
   const env = {
     ...process.env,
     PORT: String(port),
+    EGX_DATA_DIR: dataDir,
+    EGX_DRY_RUN: '1',
+    APP_PIN: '2210',
     NO_OPEN_BROWSER: '1',
     RENDER: 'true',
     ...(options.env || {})
@@ -482,41 +505,56 @@ async function spawnServer(options = {}) {
     proc,
     port,
     url: `http://127.0.0.1:${port}`,
+    dataDir,
     request: (pathOrOpts, extra) => {
       if (typeof pathOrOpts === 'string') {
         return request(pathOrOpts, { port, ...extra });
       }
       return request({ port, ...pathOrOpts });
     },
+    loginPin: async (pin = env.APP_PIN || '2210') => {
+      const res = await request('/api/verify-pin', {
+        port,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: { pin }
+      });
+      const tok = res && res.data && res.data.token ? res.data.token : '';
+      return { token: tok, headers: tok ? { Authorization: `Bearer ${tok}` } : {} };
+    },
     stop: async () => {
       activeSpawnedProcesses.delete(proc);
-      if (proc.killed || proc.exitCode !== null) return;
-      if (process.platform === 'win32' && proc.pid) {
-        try {
-          execSync(`taskkill /F /T /PID ${proc.pid}`, { stdio: 'ignore' });
-        } catch (e) {}
-        return;
-      }
-      return new Promise((resolve) => {
-        let killed = false;
-        const forceKillTimer = setTimeout(() => {
-          if (!killed) {
-            try { proc.kill('SIGKILL'); } catch (e) {}
-          }
-        }, 2000);
+      if (!proc.killed && proc.exitCode === null) {
+        if (process.platform === 'win32' && proc.pid) {
+          try {
+            execSync(`taskkill /F /T /PID ${proc.pid}`, { stdio: 'ignore' });
+          } catch (e) {}
+        } else {
+          await new Promise((resolve) => {
+            let killed = false;
+            const forceKillTimer = setTimeout(() => {
+              if (!killed) {
+                try { proc.kill('SIGKILL'); } catch (e) {}
+              }
+            }, 2000);
 
-        proc.once('exit', () => {
-          killed = true;
-          clearTimeout(forceKillTimer);
-          resolve();
-        });
+            proc.once('exit', () => {
+              killed = true;
+              clearTimeout(forceKillTimer);
+              resolve();
+            });
 
-        try {
-          proc.kill('SIGTERM');
-        } catch (e) {
-          resolve();
+            try {
+              proc.kill('SIGTERM');
+            } catch (e) {
+              resolve();
+            }
+          });
         }
-      });
+      }
+      if (ownedTempDir) {
+        try { fs.rmSync(ownedTempDir, { recursive: true, force: true }); } catch (e) {}
+      }
     }
   };
 }

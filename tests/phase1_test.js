@@ -1,8 +1,14 @@
 const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
 const http = require('http');
 const zlib = require('zlib');
-const { spawn } = require('child_process');
+const { spawn, execSync } = require('child_process');
 const path = require('path');
+
+const TMP_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'egx-phase1-'));
+process.env.EGX_DATA_DIR = TMP_DATA_DIR;
+process.env.EGX_DRY_RUN = '1';
 
 const {
   MemoryRingBuffer,
@@ -84,11 +90,14 @@ function httpGet(port, urlPath, useGzip = false) {
 }
 
 async function runIntegrationTests() {
-  console.log('--- 4. Starting server.js on port 3456 for live HTTP integration tests ---');
+  console.log('--- 4. Starting server.js on port 3456 for isolated HTTP integration tests ---');
   const serverProc = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
     env: {
       ...process.env,
       PORT: '3456',
+      EGX_DATA_DIR: TMP_DATA_DIR,
+      EGX_DRY_RUN: '1',
+      APP_PIN: '2210',
       NO_OPEN_BROWSER: '1',
       RENDER: 'true'
     },
@@ -103,9 +112,7 @@ async function runIntegrationTests() {
         resolve();
       }
     });
-    serverProc.stderr.on('data', (d) => {
-      // Ignore harmless network warnings in offline sandbox
-    });
+    serverProc.stderr.on('data', () => {});
   });
 
   try {
@@ -143,14 +150,21 @@ async function runIntegrationTests() {
     assert.ok(home.body.includes('EGX'), 'Home page HTML should load');
     console.log('PASS: GET / -> 200 OK (index.html served)');
   } finally {
-    serverProc.kill('SIGTERM');
+    try {
+      if (process.platform === 'win32' && serverProc.pid) execSync(`taskkill /F /T /PID ${serverProc.pid}`, { stdio: 'ignore' });
+      else serverProc.kill('SIGKILL');
+    } catch (_) {}
   }
 }
 
 (async () => {
-  runUnitTests();
-  await runIntegrationTests();
-  console.log('\nALL PHASE 1 TESTS PASSED!');
+  try {
+    runUnitTests();
+    await runIntegrationTests();
+    console.log('\nALL PHASE 1 TESTS PASSED!');
+  } finally {
+    try { fs.rmSync(TMP_DATA_DIR, { recursive: true, force: true }); } catch (_) {}
+  }
 })().catch((err) => {
   console.error('TEST FAILED:', err);
   process.exit(1);

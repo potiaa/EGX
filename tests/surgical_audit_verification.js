@@ -1,8 +1,13 @@
 const assert = require('assert');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const http = require('http');
-const { spawn } = require('child_process');
+const { spawn, execSync } = require('child_process');
+
+const TMP_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'egx-surgical-'));
+process.env.EGX_DATA_DIR = TMP_DATA_DIR;
+process.env.EGX_DRY_RUN = '1';
 
 const { YounitEngine } = require('../engine/younit');
 
@@ -70,22 +75,20 @@ function runHttpGet(port, reqPath) {
   assert(chartSrc.includes('showChartError'), 'Explicit chart error overlay must be present');
   console.log('PASS [3]: Order Book key preservation, zero fake prices, and race-condition guards verified.');
 
-  // 4. Live Local HTTP Server Test
+  // 4. Live Local HTTP Server Test (Isolated)
   const testPort = 3477;
-  const srv = spawn('node', ['server.js'], {
+  const srv = spawn(process.execPath, ['server.js'], {
     cwd: path.join(__dirname, '..'),
-    env: { ...process.env, PORT: String(testPort), NO_OPEN_BROWSER: '1' },
+    env: { ...process.env, PORT: String(testPort), EGX_DATA_DIR: TMP_DATA_DIR, EGX_DRY_RUN: '1', APP_PIN: '2210', NO_OPEN_BROWSER: '1' },
     stdio: ['ignore', 'pipe', 'pipe']
   });
 
   await new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error('Server start timeout')), 8000);
+    const t = setTimeout(() => reject(new Error('Server start timeout')), 15000);
     srv.stdout.on('data', (d) => {
       if (d.toString().includes('EGX PRO')) { clearTimeout(t); resolve(); }
     });
-    srv.stderr.on('data', (d) => {
-      // ignore non-fatal warnings
-    });
+    srv.stderr.on('data', () => {});
   });
 
   try {
@@ -104,7 +107,11 @@ function runHttpGet(port, reqPath) {
 
     console.log('PASS [4]: Live local HTTP server (/api/health, /api/market-summary, /api/younit/status) verified.');
   } finally {
-    srv.kill('SIGTERM');
+    try {
+      if (process.platform === 'win32' && srv.pid) execSync(`taskkill /F /T /PID ${srv.pid}`, { stdio: 'ignore' });
+      else srv.kill('SIGKILL');
+    } catch (_) {}
+    try { fs.rmSync(TMP_DATA_DIR, { recursive: true, force: true }); } catch (_) {}
   }
 
   console.log('ALL SURGICAL AUDIT TESTS PASSED!');

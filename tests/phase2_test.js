@@ -1,7 +1,13 @@
 const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
 const http = require('http');
-const { spawn } = require('child_process');
+const { spawn, execSync } = require('child_process');
 const path = require('path');
+
+const TMP_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'egx-phase2-'));
+process.env.EGX_DATA_DIR = TMP_DATA_DIR;
+process.env.EGX_DRY_RUN = '1';
 
 const {
   calcVWAPAndBands,
@@ -131,9 +137,9 @@ function httpGet(port, urlPath) {
 }
 
 async function runHttpTests() {
-  console.log('--- 5. Starting server.js on port 3457 for Phase 2 HTTP tests ---');
+  console.log('--- 5. Starting server.js on port 3457 for isolated Phase 2 HTTP tests ---');
   const serverProc = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
-    env: { ...process.env, PORT: '3457', NO_OPEN_BROWSER: '1', RENDER: 'true' },
+    env: { ...process.env, PORT: '3457', EGX_DATA_DIR: TMP_DATA_DIR, EGX_DRY_RUN: '1', APP_PIN: '2210', NO_OPEN_BROWSER: '1', RENDER: 'true' },
     stdio: ['ignore', 'pipe', 'pipe']
   });
 
@@ -162,14 +168,21 @@ async function runHttpTests() {
     assert.strictEqual(JSON.parse(sRes.body).success, true);
     console.log('PASS: GET /api/ai/alpha-scanner -> 200 OK');
   } finally {
-    serverProc.kill('SIGTERM');
+    try {
+      if (process.platform === 'win32' && serverProc.pid) execSync(`taskkill /F /T /PID ${serverProc.pid}`, { stdio: 'ignore' });
+      else serverProc.kill('SIGKILL');
+    } catch (_) {}
   }
 }
 
 (async () => {
-  runReplayUnitTests();
-  await runHttpTests();
-  console.log('\nALL PHASE 2 TESTS PASSED!');
+  try {
+    runReplayUnitTests();
+    await runHttpTests();
+    console.log('\nALL PHASE 2 TESTS PASSED!');
+  } finally {
+    try { fs.rmSync(TMP_DATA_DIR, { recursive: true, force: true }); } catch (_) {}
+  }
 })().catch(err => {
   console.error('PHASE 2 TEST FAILED:', err);
   process.exit(1);
