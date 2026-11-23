@@ -2709,6 +2709,23 @@ const CustomChartEngine = {
     // فحص جسم الرسم
     if (d.tool === 'trendline' || d.tool === 'ray' || d.tool === 'channel') {
       let dist = this.distToSegment({ x, y }, { x: coords.x1, y: coords.y1 }, { x: coords.x2, y: coords.y2 });
+      if (d.tool === 'channel') {
+        const chOff = d.channelOffset || 35;
+        const dist2 = this.distToSegment({ x, y }, { x: coords.x1, y: coords.y1 + chOff }, { x: coords.x2, y: coords.y2 + chOff });
+        dist = Math.min(dist, dist2);
+        const dx = coords.x2 - coords.x1;
+        const dy = coords.y2 - coords.y1;
+        const len2 = dx * dx + dy * dy;
+        if (len2 > 0) {
+          const t = ((x - coords.x1) * dx + (y - coords.y1) * dy) / len2;
+          if (t >= -0.05 && t <= 1.05) {
+            const lineY = coords.y1 + t * dy;
+            const minChY = Math.min(lineY, lineY + chOff) - 8;
+            const maxChY = Math.max(lineY, lineY + chOff) + 8;
+            if (y >= minChY && y <= maxChY) return 'body';
+          }
+        }
+      }
       if (d.tool === 'ray' || d.extendRight) {
         const dxLine = coords.x2 - coords.x1;
         const dyLine = coords.y2 - coords.y1;
@@ -3156,6 +3173,43 @@ const CustomChartEngine = {
       }
     }, { passive: false });
 
+    let lastTapAt = 0;
+    let lastTapPos = null;
+    let lastDblOpenAt = 0;
+
+    const openSettingsOnDrawingHit = (pos) => {
+      if (!pos || this.activeTool || this.isDrawingAiming) return false;
+      const now = Date.now();
+      if (now - lastDblOpenAt < 120) return false;
+      const hit = this.hitTestDrawing(pos.x, pos.y);
+      if (!hit || !hit.drawing) return false;
+      lastDblOpenAt = now;
+      this.selectedDrawing = hit.drawing;
+      canvas.style.pointerEvents = 'auto';
+      this.redrawCanvas();
+      if (hit.drawing.tool !== 'measure') {
+        this.openDrawingSettingsModal();
+      }
+      return true;
+    };
+
+    const wrapperEl = canvas.parentElement || document.getElementById('customChartWrapper');
+    const onDblClick = (e) => {
+      if (e.target && e.target.closest && e.target.closest('.tv-context-bar, .tv-modal-backdrop, .tv-color-picker-popup, .chart-unified-tv-header, .tv-drawing-toolbar, .tv-alert-popup')) {
+        return;
+      }
+      const pos = getCanvasPos(e);
+      if (openSettingsOnDrawingHit(pos)) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    canvas.addEventListener('dblclick', onDblClick);
+    if (wrapperEl && !wrapperEl._hasDrawingDblClick) {
+      wrapperEl._hasDrawingDblClick = true;
+      wrapperEl.addEventListener('dblclick', onDblClick);
+    }
+
     window.addEventListener('touchend', (e) => {
       if (this.isDraggingHandle && this.selectedDrawing) {
         if (e.cancelable) e.preventDefault();
@@ -3167,6 +3221,24 @@ const CustomChartEngine = {
         if (coords) {
           this.showContextBar(coords.x2, coords.y2 - 45);
         }
+        return;
+      }
+      if (e.target === canvas || (wrapperEl && wrapperEl.contains(e.target))) {
+        if (e.target && e.target.closest && e.target.closest('.tv-context-bar, .tv-modal-backdrop, .tv-color-picker-popup, .chart-unified-tv-header, .tv-drawing-toolbar, .tv-alert-popup')) {
+          return;
+        }
+        const pos = getCanvasPos(e);
+        const now = Date.now();
+        if (lastTapAt && (now - lastTapAt <= 320) && lastTapPos && Math.hypot(pos.x - lastTapPos.x, pos.y - lastTapPos.y) <= 24) {
+          if (openSettingsOnDrawingHit(pos)) {
+            if (e.cancelable) e.preventDefault();
+            lastTapAt = 0;
+            lastTapPos = null;
+            return;
+          }
+        }
+        lastTapAt = now;
+        lastTapPos = pos;
       }
     }, { passive: false });
   },
@@ -3232,9 +3304,10 @@ const CustomChartEngine = {
     return Math.hypot(p.x - (v.x + t * (w.x - v.x)), p.y - (v.y + t * (w.y - v.y)));
   },
 
-  // فحص النقر على الرسومات الهندسية على الكانفاس
+  // فحص النقر على الرسومات الهندسية على الكانفاس (من أي جزء من الرسم أو امتداده)
   hitTestDrawing(x, y) {
     if (!this.drawings || !this.drawings.length) return null;
+    const canvasW = (this._cachedCanvasSize && this._cachedCanvasSize.w) || 2000;
 
     for (let i = this.drawings.length - 1; i >= 0; i--) {
       const d = this.drawings[i];
@@ -3244,25 +3317,67 @@ const CustomChartEngine = {
       const { x1, y1, x2, y2 } = coords;
 
       if (d.tool === 'trendline' || d.tool === 'ray' || d.tool === 'channel') {
-        const dist = this.distToSegment({ x, y }, { x: x1, y: y1 }, { x: x2, y: y2 });
+        let dist = this.distToSegment({ x, y }, { x: x1, y: y1 }, { x: x2, y: y2 });
+
+        if (d.tool === 'channel') {
+          const chOff = d.channelOffset || 35;
+          const dist2 = this.distToSegment({ x, y }, { x: x1, y: y1 + chOff }, { x: x2, y: y2 + chOff });
+          dist = Math.min(dist, dist2);
+          const dx = x2 - x1;
+          const dy = y2 - y1;
+          const len2 = dx * dx + dy * dy;
+          if (len2 > 0) {
+            const t = ((x - x1) * dx + (y - y1) * dy) / len2;
+            if (t >= -0.05 && t <= 1.05) {
+              const lineY = y1 + t * dy;
+              const minChY = Math.min(lineY, lineY + chOff) - 8;
+              const maxChY = Math.max(lineY, lineY + chOff) + 8;
+              if (y >= minChY && y <= maxChY) return { drawing: d, index: i };
+            }
+          }
+        }
+
+        if (d.tool === 'ray' || d.extendRight || d.extendLeft) {
+          const dxLine = x2 - x1;
+          const dyLine = y2 - y1;
+          const lineLen = Math.hypot(dxLine, dyLine) || 1;
+          const perpDist = Math.abs(dyLine * x - dxLine * y + x2 * y1 - y2 * x1) / lineLen;
+          const dot = (x - x1) * dxLine + (y - y1) * dyLine;
+          if ((d.tool === 'ray' || d.extendRight) && dot >= 0) {
+            dist = Math.min(dist, perpDist);
+          }
+          if (d.extendLeft && dot <= 0) {
+            dist = Math.min(dist, perpDist);
+          }
+        }
+
         if (dist <= 14) return { drawing: d, index: i };
       } else if (d.tool === 'hline') {
         if (Math.abs(y - y1) <= 12) return { drawing: d, index: i };
       } else if (d.tool === 'vline') {
         if (Math.abs(x - x1) <= 12) return { drawing: d, index: i };
       } else if (d.tool === 'box' || d.tool === 'measure' || d.tool === 'circle') {
-        const minX = Math.min(x1, x2) - 8;
-        const maxX = Math.max(x1, x2) + 8;
-        const minY = Math.min(y1, y2) - 8;
-        const maxY = Math.max(y1, y2) + 8;
+        const minX = Math.min(x1, x2) - 10;
+        const maxX = Math.max(x1, x2) + 10;
+        const minY = Math.min(y1, y2) - 10;
+        const maxY = Math.max(y1, y2) + 10;
         if (x >= minX && x <= maxX && y >= minY && y <= maxY) {
           return { drawing: d, index: i };
         }
       } else if (d.tool === 'fibonacci' || d.tool === 'fib_ext') {
-        const minY = Math.min(y1, y2) - 10;
-        const maxY = Math.max(y1, y2) + 10;
         const minX = Math.min(x1, x2) - 10;
-        const maxX = Math.max(x1, x2, minX + 80) + 10;
+        const maxX = (d.fibExtendLines || d.extendRight) ? canvasW : (Math.max(x1, x2, minX + 90) + 10);
+        const minY = Math.min(y1, y2) - 12;
+        const maxY = Math.max(y1, y2) + 12;
+        const segDist = this.distToSegment({ x, y }, { x: x1, y: y1 }, { x: x2, y: y2 });
+        if (segDist <= 14 || (x >= minX && x <= maxX && y >= minY && y <= maxY)) {
+          return { drawing: d, index: i };
+        }
+      } else if (d.tool === 'text') {
+        const minX = Math.min(x1, x2) - 14;
+        const maxX = Math.max(x1 + 140, x2 + 14);
+        const minY = Math.min(y1, y2) - 22;
+        const maxY = Math.max(y1 + 22, y2 + 14);
         if (x >= minX && x <= maxX && y >= minY && y <= maxY) {
           return { drawing: d, index: i };
         }
