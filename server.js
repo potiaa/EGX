@@ -1346,6 +1346,7 @@ const HalanBrokerage = {
     cache.isFetching = true;
     cache.inFlightPromise = (async () => {
     try {
+      const liveYQ = (typeof YounitEngine !== 'undefined' && typeof YounitEngine.getLiveQuote === 'function') ? YounitEngine.getLiveQuote(symbol || isin) : null;
       const [history, quoteRes] = await Promise.all([
         this.callTool("get_order_book_history", {
           isin,
@@ -1354,7 +1355,11 @@ const HalanBrokerage = {
           console.warn(`[Halan] order book fetch failed for ${isin}:`, err.message);
           return null;
         }),
-        this.callTool("get_stock_quote", { isin }, 6000).catch(() => null)
+        liveYQ
+          ? Promise.resolve(liveYQ)
+          : (typeof this.getSharedQuote === 'function'
+              ? this.getSharedQuote(isin, 2000, 4500).catch(() => null)
+              : this.callTool("get_stock_quote", { isin }, 6000).catch(() => null))
       ]);
 
       const quote = (quoteRes && (quoteRes.quote || (quoteRes.lastTradePrice ? quoteRes : null))) || {};
@@ -1430,7 +1435,7 @@ const HalanBrokerage = {
       const flowStats = OrderFlowAnalyzer.analyze(orders);
       SessionRamStore.recordOrderFlow(symbol || isin, flowStats);
 
-      const refPrice = Number(quote.refPrice || 0);
+      const refPrice = Number(quote.refPrice || (quote.source === 'YOUNIT_LIVE' ? quote.closePrice : 0) || 0);
       const closePrice = Number(quote.closePrice || quote.lastTradePrice || refPrice || 0);
       let openPrice = Number(quote.openPrice || 0);
       const lastPrice = Number(quote.lastTradePrice || closePrice || refPrice || 0);
@@ -2162,10 +2167,10 @@ const HalanBrokerage = {
       // ترتيب تنازلي (الأحدث في الأعلى لشريط الصفقات الحية)
       fills.reverse();
       if (fills.length > 0 || !cache.trades.length) {
-        cache.trades = fills.slice(0, 2000);
+        cache.trades = fills.slice(0, 6000);
       }
-      if (cache.rawOrdersMap.size > 4000) {
-        const overflow = cache.rawOrdersMap.size - 4000;
+      if (cache.rawOrdersMap.size > 6000) {
+        const overflow = cache.rawOrdersMap.size - 6000;
         let dropped = 0;
         for (const k of cache.rawOrdersMap.keys()) {
           cache.rawOrdersMap.delete(k);
@@ -2584,27 +2589,74 @@ async function enrichCandlesWithHalanRealtime(symbol, interval, candles) {
     }
 
     // الفريمات اللحظية (1m, 5m, 15m, 60m):
-    // شموع تريدنج فيو التاريخية هي المرجع المعتمد والدقيق 100%، ولا يتم المساس بها لمنع تشوه الذيول والشموع السابقة.
-    // يتم تحديث الشمعة الحية الجارية فقط أثناء ساعات جلسة التداول الرسمية المباشرة بالسعر اللحظي من خادم حالا.
-    if (!isEgxTradingSessionNow()) {
+    // تجميع صفقات الجلسة الحية بعد آخر شمعة تاريخية (لتجاوز تأخير الـ 15 دقيقة على 1د/5د) وتحديث الشمعة الجارية لحظياً
+    if (!isEgxTradingSessionNow() || !candles || !candles.length) {
       return candles;
     }
 
+    const outCandles = candles.map((c, idx) => (idx === candles.length - 1 ? { ...c } : c));
     const intervalMinutes = (interval === '60' || interval === '1h') ? 60 : (interval === '15' ? 15 : (interval === '5' ? 5 : 1));
     const stepSec = intervalMinutes * 60;
+    const baseLastTime = Number(outCandles[outCandles.length - 1].time || 0);
 
-    if (quote && quote.lastTradePrice > 0 && candles && candles.length > 0) {
+    // 1. حقن الشموع اللحظية المبنية من سجل صفقات الجلسة الفعلية منذ آخر شمعة تاريخية
+    const yTrades = (typeof YounitEngine !== 'undefined' && YounitEngine.tradesBySymbol) ? YounitEngine.tradesBySymbol.get(clean)?.trades : null;
+    const hTrades = HalanBrokerage.tradesCache?.[isin]?.trades;
+    const sessionTrades = (Array.isArray(yTrades) && yTrades.length) ? yTrades : (Array.isArray(hTrades) ? hTrades : []);
+    if (sessionTrades.length > 0 && baseLastTime > 0) {
+      const recentTrades = [];
+      for (let i = sessionTrades.length - 1; i >= 0; i--) {
+        const tr = sessionTrades[i];
+        const tp = Number(tr.price || 0);
+        const rawT = Number(tr.time || 0);
+        if (tp <= 0 || rawT <= 0) continue;
+        const tSec = rawT > 1e11 ? Math.floor(rawT / 1000) : Math.floor(rawT);
+        if (tSec >= baseLastTime) {
+          recentTrades.push({ tSec, price: tp, qty: Number(tr.qty || 0) });
+        }
+      }
+      recentTrades.sort((a, b) => a.tSec - b.tSec);
+      const baseVol = Number(outCandles[outCandles.length - 1].volume || 0);
+      let updatedBaseVol = false;
+      for (const tr of recentTrades) {
+        const bucketSec = Math.floor(tr.tSec / stepSec) * stepSec;
+        const tail = outCandles[outCandles.length - 1];
+        if (tail.time === bucketSec) {
+          tail.close = tr.price;
+          tail.high = Math.max(Number(tail.high || tr.price), tr.price);
+          tail.low = Math.min(Number(tail.low || tr.price), tr.price);
+          if (bucketSec > baseLastTime) {
+            tail.volume = Number(tail.volume || 0) + tr.qty;
+          } else if (!updatedBaseVol && tr.qty > 0 && baseVol === 0) {
+            tail.volume = Number(tail.volume || 0) + tr.qty;
+            updatedBaseVol = true;
+          }
+        } else if (bucketSec > tail.time) {
+          outCandles.push({
+            time: bucketSec,
+            open: tr.price,
+            high: tr.price,
+            low: tr.price,
+            close: tr.price,
+            volume: tr.qty
+          });
+        }
+      }
+    }
+
+    // 2. تحديث أو فتح الشمعة اللحظية الحالية بسعر التداول الأخير من البث المباشر
+    if (quote && quote.lastTradePrice > 0) {
       const qLast = Number(quote.lastTradePrice);
       const nowSec = Math.floor(Date.now() / 1000);
       const curTs = Math.floor(nowSec / stepSec) * stepSec;
-      const lastCandle = candles[candles.length - 1];
+      const tailCandle = outCandles[outCandles.length - 1];
 
-      if (lastCandle && lastCandle.time === curTs) {
-        lastCandle.close = qLast;
-        lastCandle.high = Math.max(Number(lastCandle.high || qLast), qLast);
-        lastCandle.low = Math.min(Number(lastCandle.low || qLast), qLast);
-      } else if (nowSec - lastCandle.time <= stepSec * 2) {
-        candles.push({
+      if (tailCandle && tailCandle.time === curTs) {
+        tailCandle.close = qLast;
+        tailCandle.high = Math.max(Number(tailCandle.high || qLast), qLast);
+        tailCandle.low = Math.min(Number(tailCandle.low || qLast), qLast);
+      } else if (tailCandle && curTs > tailCandle.time && (curTs - tailCandle.time) <= Math.max(stepSec * 20, 1800)) {
+        outCandles.push({
           time: curTs,
           open: qLast,
           high: qLast,
@@ -2615,7 +2667,7 @@ async function enrichCandlesWithHalanRealtime(symbol, interval, candles) {
       }
     }
 
-    return candles;
+    return outCandles;
   } catch (e) {
     console.error('Error enriching candles with Halan realtime:', e);
     return candles;
@@ -2873,7 +2925,7 @@ const server = http.createServer(async (req, res) => {
         let liveP = d[2] || 0;
         let liveChg = d[3] || 0;
         let liveChgAbs = d[4] || 0;
-        const yLiveQ = YounitEngine.getLiveQuote(cleanSym);
+        const yLiveQ = (typeof YounitEngine !== 'undefined' && typeof YounitEngine.getLiveQuote === 'function') ? YounitEngine.getLiveQuote(cleanSym) : null;
         if (yLiveQ && yLiveQ.lastTradePrice > 0) {
           liveP = yLiveQ.lastTradePrice;
           if (yLiveQ.changePct != null) liveChg = yLiveQ.changePct;
@@ -3486,71 +3538,95 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       isin = await HalanBrokerage.resolveIsin(symbol);
-      const [orderBook, bbo] = await Promise.all([
-        HalanBrokerage.callTool('get_active_orders', { isin }, 4500).catch(() => null),
-        HalanBrokerage.getSharedBBO(isin, 1200, 3000)
-      ]);
-
-      const rawBids = (orderBook && orderBook.bids) ? orderBook.bids : [];
-      const rawAsks = (orderBook && orderBook.asks) ? orderBook.asks : [];
-
-      // إذا فشل الطلب أو تأخر وكانت الذاكرة تحتوي على عمق سابق صحيح لنفس السهم، نعيده فوراً لمنع الوميض ورجوع 50/50
-      if (!rawBids.length && !rawAsks.length && isin && HalanBrokerage.depthCache[isin]) {
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify(HalanBrokerage.depthCache[isin].data));
+      const cleanSym = HalanBrokerage.cleanSymbol(symbol);
+      const nowMs = Date.now();
+      const yLiveQ = (typeof YounitEngine !== 'undefined' && typeof YounitEngine.getLiveQuote === 'function') ? YounitEngine.getLiveQuote(cleanSym) : null;
+      const cachedDepthEntry = isin ? HalanBrokerage.depthCache[isin] : null;
+      if (cachedDepthEntry && cachedDepthEntry.data && (nowMs - cachedDepthEntry.cachedAt < 800)) {
+        const fastData = { ...cachedDepthEntry.data };
+        if (yLiveQ && yLiveQ.bestBid > 0) fastData.bestBid = yLiveQ.bestBid;
+        if (yLiveQ && yLiveQ.bestAsk > 0) fastData.bestAsk = yLiveQ.bestAsk;
+        if (fastData.bestBid && fastData.bestAsk) {
+          fastData.spread = Number((fastData.bestAsk - fastData.bestBid).toFixed(2));
+          fastData.spreadPct = fastData.bestBid > 0 ? Number(((fastData.spread / fastData.bestBid) * 100).toFixed(2)) : 0;
+        }
+        const ramFast = SessionRamStore.stocks.get(cleanSym);
+        if (ramFast && ramFast.orderFlow) fastData.orderFlow = ramFast.orderFlow;
+        sendJsonResponse(req, res, 200, fastData);
         return;
       }
 
-      rawBids.sort((a, b) => b.price - a.price);
-      rawAsks.sort((a, b) => a.price - b.price);
+      HalanBrokerage.depthInFlight = HalanBrokerage.depthInFlight || {};
+      const flightKey = isin || cleanSym;
+      if (!HalanBrokerage.depthInFlight[flightKey]) {
+        HalanBrokerage.depthInFlight[flightKey] = (async () => {
+          try {
+            const orderBook = await HalanBrokerage.callTool('get_active_orders', { isin }, 4500).catch(() => null);
+            const rawBids = (orderBook && orderBook.bids) ? [...orderBook.bids] : [];
+            const rawAsks = (orderBook && orderBook.asks) ? [...orderBook.asks] : [];
 
-      const aggBids = HalanBrokerage.aggregateOrders(rawBids, true);
-      const aggAsks = HalanBrokerage.aggregateOrders(rawAsks, false);
+            const yQNow = (typeof YounitEngine !== 'undefined' && typeof YounitEngine.getLiveQuote === 'function') ? YounitEngine.getLiveQuote(cleanSym) : null;
+            const hasBestInLiveOrBook = (yQNow && yQNow.bestBid > 0 && yQNow.bestAsk > 0) || (rawBids.length > 0 && rawAsks.length > 0);
+            const bbo = hasBestInLiveOrBook ? null : await HalanBrokerage.getSharedBBO(isin, 1200, 3000).catch(() => null);
 
-      const totalBidQty = rawBids.reduce((s, b) => s + Number(b.qty), 0);
-      const totalAskQty = rawAsks.reduce((s, a) => s + Number(a.qty), 0);
+            if (!rawBids.length && !rawAsks.length && isin && HalanBrokerage.depthCache[isin]) {
+              return HalanBrokerage.depthCache[isin].data;
+            }
 
-      const yLiveQ = YounitEngine.getLiveQuote(clean);
-      const bestBid = (yLiveQ && yLiveQ.bestBid > 0) ? yLiveQ.bestBid : ((bbo && bbo.hasBid) ? bbo.bestBid : (aggBids[0] ? aggBids[0].price : 0));
-      const bestAsk = (yLiveQ && yLiveQ.bestAsk > 0) ? yLiveQ.bestAsk : ((bbo && bbo.hasAsk) ? bbo.bestAsk : (aggAsks[0] ? aggAsks[0].price : 0));
-      const spread = (bestBid && bestAsk) ? Number((bestAsk - bestBid).toFixed(2)) : 0;
-      const spreadPct = (bestBid && spread) ? Number(((spread / bestBid) * 100).toFixed(2)) : 0;
+            rawBids.sort((a, b) => b.price - a.price);
+            rawAsks.sort((a, b) => a.price - b.price);
 
-      const iep = HalanBrokerage.calculateIEP(rawBids, rawAsks, bestBid || bestAsk);
+            const aggBids = HalanBrokerage.aggregateOrders(rawBids, true);
+            const aggAsks = HalanBrokerage.aggregateOrders(rawAsks, false);
 
-      const payload = {
-        success: true,
-        symbol: HalanBrokerage.cleanSymbol(symbol),
-        isin,
-        bestBid,
-        bestAsk,
-        spread,
-        spreadPct,
-        totalBidQty,
-        totalAskQty,
-        aggBids,
-        aggAsks,
-        rawBids: rawBids.slice(0, 100),
-        rawAsks: rawAsks.slice(0, 100),
-        iep
-      };
+            const totalBidQty = rawBids.reduce((s, b) => s + Number(b.qty), 0);
+            const totalAskQty = rawAsks.reduce((s, a) => s + Number(a.qty), 0);
 
-      const cleanSym = HalanBrokerage.cleanSymbol(symbol);
-      const ramEntry = SessionRamStore.stocks.get(cleanSym);
-      if (ramEntry && ramEntry.orderFlow) {
-        payload.orderFlow = ramEntry.orderFlow;
+            const bestBid = (yQNow && yQNow.bestBid > 0) ? yQNow.bestBid : ((bbo && bbo.hasBid) ? bbo.bestBid : (aggBids[0] ? aggBids[0].price : 0));
+            const bestAsk = (yQNow && yQNow.bestAsk > 0) ? yQNow.bestAsk : ((bbo && bbo.hasAsk) ? bbo.bestAsk : (aggAsks[0] ? aggAsks[0].price : 0));
+            const spread = (bestBid && bestAsk) ? Number((bestAsk - bestBid).toFixed(2)) : 0;
+            const spreadPct = (bestBid && spread) ? Number(((spread / bestBid) * 100).toFixed(2)) : 0;
+
+            const iep = HalanBrokerage.calculateIEP(rawBids, rawAsks, bestBid || bestAsk);
+
+            const built = {
+              success: true,
+              symbol: cleanSym,
+              isin,
+              bestBid,
+              bestAsk,
+              spread,
+              spreadPct,
+              totalBidQty,
+              totalAskQty,
+              aggBids,
+              aggAsks,
+              rawBids: rawBids.slice(0, 250),
+              rawAsks: rawAsks.slice(0, 250),
+              iep
+            };
+
+            const ramEntry = SessionRamStore.stocks.get(cleanSym);
+            if (ramEntry && ramEntry.orderFlow) {
+              built.orderFlow = ramEntry.orderFlow;
+            }
+
+            if (rawBids.length > 0 || rawAsks.length > 0) {
+              if (isin) {
+                HalanBrokerage.depthCache[isin] = { data: built, cachedAt: Date.now() };
+                HalanBrokerage.pruneMemoryCaches();
+              }
+              SessionRamStore.recordDepthSnapshot(cleanSym, built);
+            }
+            return built;
+          } finally {
+            delete HalanBrokerage.depthInFlight[flightKey];
+          }
+        })();
       }
 
-      if (rawBids.length > 0 || rawAsks.length > 0) {
-        if (isin) {
-          HalanBrokerage.depthCache[isin] = { data: payload, cachedAt: Date.now() };
-          HalanBrokerage.pruneMemoryCaches();
-        }
-        SessionRamStore.recordDepthSnapshot(HalanBrokerage.cleanSymbol(symbol), payload);
-      }
-
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify(payload));
+      const payload = await HalanBrokerage.depthInFlight[flightKey];
+      sendJsonResponse(req, res, 200, payload);
     } catch (e) {
       if (isin && HalanBrokerage.depthCache[isin]) {
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -3734,6 +3810,15 @@ const server = http.createServer(async (req, res) => {
       }
       const isin = await HalanBrokerage.resolveIsin(clean);
       const hybrid = await YounitEngine.getTradesWithFailover(clean, isin, () => HalanBrokerage.getTrades(isin, clean));
+
+      // أثناء بث Younit الحقيقي، نحدث إحصائيات تدفق الأوامر ونسبة السحب من سجل الأوامر في الخلفية بدون تأخير للاستجابة
+      if (hybrid.source === 'YOUNIT_LIVE' && isin) {
+        const ramEntry = SessionRamStore.stocks.get(clean);
+        const ofAge = ramEntry?.orderFlow?.updatedAt ? (Date.now() - ramEntry.orderFlow.updatedAt) : Infinity;
+        if (!ramEntry?.orderFlow || ofAge > 15000) {
+          HalanBrokerage.getTrades(isin, clean).catch(() => {});
+        }
+      }
 
       sendJsonResponse(req, res, 200, {
         success: true,

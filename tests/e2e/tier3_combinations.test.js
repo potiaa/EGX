@@ -947,13 +947,13 @@ describe('Tier 3 — Suite 5: Memory Bounds, Concurrency & System Integrity (F2,
     const buf = YounitEngine.tradesBySymbol.get('TEST_MEM_BURST');
     ok(buf !== undefined, 'Buffer must be initialized');
 
-    // Assert strictly bounded buffer size (MAX_TRADES_BUFFER = 4,000)
-    strictEqual(buf.trades.length, 4000, 'Buffer must cap at exactly MAX_TRADES_BUFFER (4,000)');
+    // Assert strictly bounded buffer size (MAX_TRADES_BUFFER = 6,000)
+    strictEqual(buf.trades.length, 6000, 'Buffer must cap at exactly MAX_TRADES_BUFFER (6,000)');
     strictEqual(buf.totalTradesCount, 20000, 'Total trade count must accurately record 20,000');
 
     // Assert oldest trade eviction
     strictEqual(buf.trades[0].orderNumber, 'TK-20000', 'Newest trade must be at index 0');
-    strictEqual(buf.trades[3999].orderNumber, 'TK-16001', 'Oldest preserved trade must be TK-16001');
+    strictEqual(buf.trades[5999].orderNumber, 'TK-14001', 'Oldest preserved trade must be TK-14001');
 
     // Assert memory heap delta is well within 50MB (vastly below 512MB)
     const memAfter = process.memoryUsage().heapUsed;

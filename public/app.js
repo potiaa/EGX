@@ -37,8 +37,10 @@ let prevOrdersMap = new Map();
 let prevOrdersSymbol = '';
 let symbolSwitchSeq = 0;
 
-// نظام الإلغاء الفوري للطلبات القديمة (AbortController) + الكاش اللحظي للواجهة (Zero-Lag Symbol Switch)
+// نظام الإلغاء الفوري للطلبات القديمة (AbortController) + الكاش اللحظي للواجهة (Zero-Lag Symbol & Timeframe Switch)
 let activeSymbolAbortController = null;
+let activeCandleAbortController = null;
+let _tfPrefetchTimer = null;
 let isFetchingTrades = false;
 const CLIENT_SYMBOL_CACHE = new Map(); // sym -> { candles: Map(tf->arr), depth, trades, quant, updatedAt }
 
@@ -46,11 +48,27 @@ function getSymbolSignal() {
   return activeSymbolAbortController ? activeSymbolAbortController.signal : undefined;
 }
 
+function getCandleSignal() {
+  return activeCandleAbortController ? activeCandleAbortController.signal : getSymbolSignal();
+}
+
+function resetCandleRequests() {
+  if (activeCandleAbortController) {
+    try { activeCandleAbortController.abort(); } catch (e) {}
+  }
+  activeCandleAbortController = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+}
+
 function resetSymbolRequests() {
+  if (_tfPrefetchTimer) {
+    clearTimeout(_tfPrefetchTimer);
+    _tfPrefetchTimer = null;
+  }
   if (activeSymbolAbortController) {
     try { activeSymbolAbortController.abort(); } catch (e) {}
   }
   activeSymbolAbortController = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  resetCandleRequests();
   isFetchingLiveFeed = false;
   isFetchingDepth = false;
   isFetchingTrades = false;
@@ -1284,6 +1302,7 @@ function selectStockForChart(symbol) {
 // ========================================================
 function switchTimeframe(tf) {
   currentChartInterval = tf;
+  resetCandleRequests();
   document.querySelectorAll('.tf-selector-group .tf-pill').forEach(b => b.classList.remove('active'));
   const activeBtn = document.querySelector(`.tf-selector-group .tf-pill[data-tf="${tf}"]`);
   if (activeBtn) activeBtn.classList.add('active');
@@ -1405,14 +1424,16 @@ async function loadCustomChartCandles(isUserAction = false) {
     }
 
     const reqSeq = symbolSwitchSeq;
+    const reqInterval = currentChartInterval;
+    const candleSig = getCandleSignal();
     let data = null;
     // استراتيجية التحميل المرنة ذاتية التعافي (6 محاولات تلقائية تغطي فترات استيقاظ السيرفر السحابي 502/503/504)
     const candleBackoffs = [800, 1500, 2500, 4000, 6000, 8000];
     for (let attempt = 1; attempt <= 6; attempt++) {
       try {
         const res = await fetchWithTimeout(
-          `/api/candles?symbol=${encodeURIComponent(rawSymbol)}&interval=${currentChartInterval}&count=400`,
-          { signal: getSymbolSignal() },
+          `/api/candles?symbol=${encodeURIComponent(rawSymbol)}&interval=${reqInterval}&count=400`,
+          { signal: candleSig },
           12000
         );
         if (res && res.ok) {
@@ -1426,27 +1447,38 @@ async function loadCustomChartCandles(isUserAction = false) {
         if (e && (e.name === 'AbortError' || e.message === 'Aborted')) return;
       }
       const currentCleanCheck = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '');
-      if (requestedSym !== currentCleanCheck || reqSeq !== symbolSwitchSeq) return;
+      if (requestedSym !== currentCleanCheck || reqSeq !== symbolSwitchSeq || reqInterval !== currentChartInterval) return;
       if (attempt < 6) await new Promise(r => setTimeout(r, candleBackoffs[attempt - 1]));
     }
 
     // فحص أمني لمنع Race Condition في حال قام المستخدم بتبديل السهم أو الفريم أثناء التحميل
     const currentClean = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '');
-    if (requestedSym !== currentClean || reqSeq !== symbolSwitchSeq) return;
-    if (data && data.interval && data.interval !== currentChartInterval) return;
+    if (requestedSym !== currentClean || reqSeq !== symbolSwitchSeq || reqInterval !== currentChartInterval) return;
+    if (data && data.interval && data.interval !== reqInterval) return;
 
     if (data && data.candles && data.candles.length) {
       const lastNew = data.candles[data.candles.length - 1];
       const lastOld = cachedCandles && cachedCandles.length ? cachedCandles[cachedCandles.length - 1] : null;
-      const unchanged = Boolean(lastOld && cachedCandles.length === data.candles.length && lastOld.time === lastNew.time && lastOld.close === lastNew.close && lastOld.volume === lastNew.volume);
-      cCache.candles.set(currentChartInterval, data.candles);
+      const unchanged = Boolean(
+        lastOld &&
+        cachedCandles.length === data.candles.length &&
+        lastOld.time === lastNew.time &&
+        lastOld.high === lastNew.high &&
+        lastOld.low === lastNew.low &&
+        lastOld.close === lastNew.close &&
+        lastOld.volume === lastNew.volume
+      );
+      cCache.candles.set(reqInterval, data.candles);
       if (!unchanged || !cachedCandles) {
-        CustomChartEngine.setData(data.candles, isNew && !cachedCandles, currentChartInterval, requestedSym);
+        CustomChartEngine.setData(data.candles, isNew && !cachedCandles, reqInterval, requestedSym);
       }
 
       // مزامنة ورسم خطوط التنبيهات الخاصة بهذا السهم على الشارت
       const stockAlerts = activeTargetAlerts.filter(a => a.symbol === rawSymbol && !a.triggered);
       CustomChartEngine.syncSymbolAlerts(stockAlerts);
+
+      // تحميل مسبق هادئ للفريمات الأساسية لتصفير زمن التبديل إلى 0ms لاحقاً
+      scheduleTimeframePrefetch(requestedSym, reqInterval, reqSeq);
     } else if (!cachedCandles && typeof CustomChartEngine.showChartError === 'function') {
       CustomChartEngine.showChartError(requestedSym, 'لم تتوفر شموع لهذا السهم من المصدر حالياً.');
     }
@@ -1457,6 +1489,36 @@ async function loadCustomChartCandles(isUserAction = false) {
       CustomChartEngine.showChartError(currentChartSymbol, 'تعذر الاتصال بالخادم لجلب بيانات الشارت.');
     }
   }
+}
+
+// تحميل مسبق هادئ للفريمات المتبقية لنفس السهم بعد استقرار الشارت
+function scheduleTimeframePrefetch(cleanSym, activeTf, reqSeq) {
+  if (_tfPrefetchTimer) clearTimeout(_tfPrefetchTimer);
+  if (typeof document !== 'undefined' && document.hidden) return;
+  if (currentChartEngine === 'tv') return;
+  _tfPrefetchTimer = setTimeout(async () => {
+    _tfPrefetchTimer = null;
+    if (reqSeq !== symbolSwitchSeq || currentChartEngine === 'tv') return;
+    const currentClean = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '');
+    if (currentClean !== cleanSym) return;
+    const cCache = getClientSymbolCache(cleanSym);
+    const sig = getSymbolSignal();
+    const order = ['15', '5', '1', 'D', '60', 'W'].filter(t => t !== activeTf && !cCache.candles.has(t));
+    for (const tf of order) {
+      if (reqSeq !== symbolSwitchSeq || (sig && sig.aborted)) break;
+      try {
+        const res = await fetchWithTimeout(`/api/candles?symbol=${encodeURIComponent(cleanSym)}&interval=${tf}&count=400`, { signal: sig }, 8000);
+        if (res && res.ok) {
+          const json = await res.json();
+          if (json && Array.isArray(json.candles) && json.candles.length && reqSeq === symbolSwitchSeq) {
+            cCache.candles.set(tf, json.candles);
+          }
+        }
+      } catch (e) {
+        if (e && (e.name === 'AbortError' || e.message === 'Aborted')) break;
+      }
+    }
+  }, 350);
 }
 
 // ============================================================================
@@ -3037,26 +3099,40 @@ function renderTradesTape(trades, streamSource = null, fallbackReason = null) {
 
   const visibleTrades = lastTradesList.slice(0, currentTradesLimit);
 
-  // فحص البصمة لمنع الوميض واختفاء الصفقات في حال لم تنفذ صفقات جديدة
-  const sig = visibleTrades.map(t => `${t.orderNumber}_${t.time}_${t.price}_${t.qty}_${t.type}`).join('|');
+  // بصمة O(1) سريعة تمنع بناء نصوص ضخمة عند عرض 6,000 صفقة
+  const _mkKey = (t) => t ? `${t.orderNumber || ''}_${t.time}_${t.price}_${t.qty}_${t.type}` : '';
+  const _headSig = visibleTrades.slice(0, 5).map(_mkKey).join('|');
+  const _tailSig = visibleTrades.length > 5 ? _mkKey(visibleTrades[visibleTrades.length - 1]) : '';
+  const sig = `${lastTradesList.length}:${visibleTrades.length}:${_headSig}:${_tailSig}`;
   if (sig === lastRenderedTradesSig) {
     return;
   }
   lastRenderedTradesSig = sig;
 
-  // تفعيل التحديث اللحظي صفقة بصفقة (Tick-by-Tick Prepend with Flash Highlight)
-  // بدون مسح الجدول بالكامل innerHTML wipe لتجنب اهتزاز التمرير وتأخير المعالجة
-  const existingRows = tbody.querySelectorAll('tr[data-trade-id]');
-  if (existingRows.length > 0) {
-    const existingIds = new Set();
-    existingRows.forEach(r => existingIds.add(r.getAttribute('data-trade-id')));
+  // تفعيل التحديث اللحظي صفقة بصفقة في O(k) بالاعتماد على أعلى الصفوف المعروضة دون مسح آلاف عناصر الـ DOM
+  const firstRow = tbody.firstElementChild;
+  if (firstRow && firstRow.hasAttribute('data-trade-id')) {
+    const existingRowCount = tbody.children.length;
+    const anchorIds = new Set();
+    let ptr = firstRow;
+    for (let k = 0; k < 5 && ptr; k++) {
+      const aid = ptr.getAttribute('data-trade-id');
+      if (aid) anchorIds.add(aid);
+      ptr = ptr.nextElementSibling;
+    }
     const newItems = [];
-    for (const t of visibleTrades) {
-      const tid = `${t.orderNumber || ''}_${t.time}_${t.price}_${t.qty}_${t.type}`;
-      if (existingIds.has(tid)) break;
+    let matchedAnchor = false;
+    const scanLimit = Math.min(visibleTrades.length, 60);
+    for (let i = 0; i < scanLimit; i++) {
+      const t = visibleTrades[i];
+      const tid = _mkKey(t);
+      if (anchorIds.has(tid)) {
+        matchedAnchor = true;
+        break;
+      }
       newItems.push({ trade: t, tid });
     }
-    if (newItems.length > 0 && newItems.length < visibleTrades.length) {
+    if (matchedAnchor && newItems.length > 0 && existingRowCount + newItems.length >= visibleTrades.length) {
       const fragment = document.createDocumentFragment();
       for (const { trade: t, tid } of newItems) {
         let timeStr = t.timeStr;

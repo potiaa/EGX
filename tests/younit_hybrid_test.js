@@ -18,7 +18,7 @@ function makeFakeJwt(expSec) {
 }
 
 async function runTests() {
-  console.log('=== 1. Testing Bounded Ring Buffer (12,000 High-Frequency Trades capped at MAX_TRADES_BUFFER=4,000) ===');
+  console.log('=== 1. Testing Bounded Ring Buffer (12,000 High-Frequency Trades capped at MAX_TRADES_BUFFER=6,000) ===');
   YounitEngine.tradesBySymbol.clear();
   for (let i = 1; i <= 12000; i++) {
     YounitEngine.handleTradeUpdate('ETEL', {
@@ -34,11 +34,11 @@ async function runTests() {
   }
   const etelBuf = YounitEngine.tradesBySymbol.get('ETEL');
   assert.strictEqual(etelBuf.trades.length, YounitEngine.MAX_TRADES_BUFFER, 'Buffer must match YounitEngine.MAX_TRADES_BUFFER');
-  assert.strictEqual(YounitEngine.MAX_TRADES_BUFFER, 4000, 'Buffer cap must be 4,000 for Render 512MB RAM safety');
+  assert.strictEqual(YounitEngine.MAX_TRADES_BUFFER, 6000, 'Buffer cap must be 6,000 for Render 512MB RAM safety');
   assert.strictEqual(etelBuf.totalTradesCount, 12000, 'Total trade count must still track all 12,000 executions');
   assert.strictEqual(etelBuf.buyVol, 6000000);
   assert.strictEqual(etelBuf.sellVol, 6000000);
-  console.log('PASS: 12,000 trades processed & capped at 4,000 with Zero Memory Leak.');
+  console.log('PASS: 12,000 trades processed & capped at 6,000 with Zero Memory Leak.');
 
   console.log('=== 2. Testing Seamless Failover (YOUNIT_LIVE <-> HALAN_V39) & Proactive Expiry Alerts ===');
   const futureExp = Math.floor(Date.now() / 1000) + 600; // 10 mins -> inside 15-min WARNING window

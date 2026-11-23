@@ -294,12 +294,12 @@ async function main() {
   // PILLAR 5: Render RAM Caps
   // --------------------------------------------------------------------------
   console.log('\n--- 5. Render 512MB RAM Bounds ---');
-  assert.strictEqual(YounitEngine.MAX_TRADES_BUFFER, 4000);
+  assert.strictEqual(YounitEngine.MAX_TRADES_BUFFER, 6000);
   assert.strictEqual(SessionRamStore.maxTrackedStocks, 35);
   const rb = new MemoryRingBuffer(100);
   for (let i = 0; i < 150; i++) rb.push(i);
   assert.strictEqual(rb.length, 100);
-  console.log('PASS [5]: RAM buffers strictly capped (Younit=4000, SessionRamStore=35, RingBuffer=100).');
+  console.log('PASS [5]: RAM buffers strictly capped (Younit=6000, SessionRamStore=35, RingBuffer=100).');
 
   // --------------------------------------------------------------------------
   // PILLAR 6: Frontend Static Hygiene & Secret Scan

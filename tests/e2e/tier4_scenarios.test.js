@@ -491,7 +491,7 @@ describe('Tier 4: Real-World Workload Scenarios', () => {
 
     // Step 4: Active subscription cap under Render 512MB RAM constraints
     strictEqual(YounitEngine.MAX_ACTIVE_SUBS, 25, 'Active Lightstreamer subscriptions must be bounded to 25 stocks');
-    strictEqual(YounitEngine.MAX_TRADES_BUFFER, 4000, 'Per-symbol trade buffer must be strictly capped at 4,000 trades');
+    strictEqual(YounitEngine.MAX_TRADES_BUFFER, 6000, 'Per-symbol trade buffer must be strictly capped at 6,000 trades');
 
     // Cleanup
     YounitEngine.tradesBySymbol.delete(testSym);
@@ -768,10 +768,10 @@ describe('Tier 4: Real-World Workload Scenarios', () => {
       });
     }
 
-    // Step 3: Validate strict memory buffer bound (MAX_TRADES_BUFFER = 4,000)
+    // Step 3: Validate strict memory buffer bound (MAX_TRADES_BUFFER = 6,000)
     const symBuf = YounitEngine.tradesBySymbol.get(testSym);
     ok(symBuf !== undefined, 'Symbol buffer must exist');
-    ok(symBuf.trades.length <= YounitEngine.MAX_TRADES_BUFFER, 'Trade buffer must never exceed MAX_TRADES_BUFFER (4,000)');
+    ok(symBuf.trades.length <= YounitEngine.MAX_TRADES_BUFFER, 'Trade buffer must never exceed MAX_TRADES_BUFFER (6,000)');
 
     // Ingest 500 additional trades beyond capacity
     for (let i = 10000; i < 10500; i++) {
@@ -782,8 +782,8 @@ describe('Tier 4: Real-World Workload Scenarios', () => {
         type: 'BUY'
       });
     }
-    // Buffer length must strictly stay clamped at 4,000
-    strictEqual(symBuf.trades.length, 4000, 'Buffer length must remain strictly capped at 4,000 upon excess ingestion');
+    // Buffer length must strictly stay clamped at 6,000
+    strictEqual(symBuf.trades.length, 6000, 'Buffer length must remain strictly capped at 6,000 upon excess ingestion');
 
     // Step 4: Validate SessionRamStore bounded stock tracking (maxTrackedStocks = 35)
     for (let i = 0; i < 45; i++) {

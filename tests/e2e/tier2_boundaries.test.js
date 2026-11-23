@@ -381,25 +381,25 @@ describe('Feature 2: Automated Test Suites Green (F2 - Boundary & Corner Cases)'
 // FEATURE 3: Render Memory Bound (F3)
 // ============================================================================
 describe('Feature 3: Render Memory Bound (F3 - Boundary & Corner Cases)', () => {
-  test('F3.1: Exact 4,001st trade eviction in MAX_TRADES_BUFFER (4,000 cap)', () => {
+  test('F3.1: Exact 6,001st trade eviction in MAX_TRADES_BUFFER (6,000 cap)', () => {
     const MAX = YounitEngine.MAX_TRADES_BUFFER;
-    strictEqual(MAX, 4000, 'MAX_TRADES_BUFFER must be strictly 4,000 for 512MB RAM bound');
+    strictEqual(MAX, 6000, 'MAX_TRADES_BUFFER must be strictly 6,000 for 512MB RAM bound');
 
     const tradeBuffer = [];
     for (let i = 0; i < MAX; i++) {
       tradeBuffer.push({ ticket: `TK-${i}`, price: 15.0 });
     }
-    strictEqual(tradeBuffer.length, 4000);
+    strictEqual(tradeBuffer.length, 6000);
 
-    // Add 4,001st trade and enforce cap via slice/length bound
-    tradeBuffer.unshift({ ticket: 'TK-4001', price: 15.5 });
+    // Add 6,001st trade and enforce cap via slice/length bound
+    tradeBuffer.unshift({ ticket: 'TK-6001', price: 15.5 });
     if (tradeBuffer.length > MAX) {
       tradeBuffer.length = MAX;
     }
 
-    strictEqual(tradeBuffer.length, 4000, 'Length must remain clamped at 4,000');
-    strictEqual(tradeBuffer[0].ticket, 'TK-4001', 'Newest trade prepended');
-    strictEqual(tradeBuffer[3999].ticket, 'TK-3998', 'Oldest trade evicted');
+    strictEqual(tradeBuffer.length, 6000, 'Length must remain clamped at 6,000');
+    strictEqual(tradeBuffer[0].ticket, 'TK-6001', 'Newest trade prepended');
+    strictEqual(tradeBuffer[5999].ticket, 'TK-5998', 'Oldest trade evicted');
   });
 
   test('F3.2: Rapid burst of 50,000 items in MemoryRingBuffer(100)', () => {

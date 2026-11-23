@@ -106,8 +106,8 @@ const YounitEngine = {
     egx70: { value: 0, changePct: 0, updatedAt: 0 }
   },
 
-  // Bounded Per-Symbol Live Buffers (Capped at 4,000 per stock for Render 512MB RAM safety)
-  MAX_TRADES_BUFFER: 4000,
+  // Bounded Per-Symbol Live Buffers (Capped at 6,000 per stock for Render 512MB RAM safety)
+  MAX_TRADES_BUFFER: 6000,
   tradesBySymbol: new Map(), // symbol -> { trades: [], seenTickets: Set, totalTradesCount: 0, buyVol: 0, sellVol: 0, cvd: 0, lastPrice: 0 }
   summaryBySymbol: new Map(), // symbol -> quote object
 
@@ -749,7 +749,7 @@ const YounitEngine = {
       if (ticket && buf.seenTickets.has(ticket)) return;
       if (ticket) {
         buf.seenTickets.add(ticket);
-        if (buf.seenTickets.size > 100000) {
+        if (buf.seenTickets.size > 15000) {
           const first = buf.seenTickets.values().next().value;
           if (first) buf.seenTickets.delete(first);
         }
@@ -894,6 +894,34 @@ const YounitEngine = {
     return null;
   },
 
+  _getSortedTrades(buf) {
+    if (!buf || !Array.isArray(buf.trades) || buf.trades.length === 0) return [];
+    const len = buf.trades.length;
+    const topOrder = String(buf.trades[0]?.orderNumber || '');
+    const tailOrder = String(buf.trades[len - 1]?.orderNumber || '');
+    if (
+      buf._sortedCache &&
+      buf._sortedLen === len &&
+      buf._sortedTotalCount === buf.totalTradesCount &&
+      buf._sortedTopOrder === topOrder &&
+      buf._sortedTailOrder === tailOrder
+    ) {
+      return buf._sortedCache;
+    }
+    const sorted = [...buf.trades].sort(
+      (a, b) =>
+        ((Number(b.time) || 0) - (Number(a.time) || 0)) ||
+        (Number(String(b.orderNumber || '').replace(/\D/g, '')) - Number(String(a.orderNumber || '').replace(/\D/g, ''))) ||
+        String(b.orderNumber || '').localeCompare(String(a.orderNumber || ''))
+    );
+    buf._sortedCache = sorted;
+    buf._sortedLen = len;
+    buf._sortedTotalCount = buf.totalTradesCount;
+    buf._sortedTopOrder = topOrder;
+    buf._sortedTailOrder = tailOrder;
+    return sorted;
+  },
+
   // Primary Execution Router with Seamless Fallback to Halan V39 & Continuous Session Tape
   async getTradesWithFailover(symbol, isin, halanFallbackFn) {
     const clean = String(symbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
@@ -914,7 +942,7 @@ const YounitEngine = {
       this.ensureSubscribed(clean).catch(() => false);
 
       if (buf.trades.length > 0) {
-        const sortedTrades = [...buf.trades].sort((a, b) => ((Number(b.time) || 0) - (Number(a.time) || 0)) || (Number(String(b.orderNumber || '').replace(/\D/g, '')) - Number(String(a.orderNumber || '').replace(/\D/g, ''))) || String(b.orderNumber || '').localeCompare(String(a.orderNumber || '')));
+        const sortedTrades = this._getSortedTrades(buf);
         return {
           source: 'YOUNIT_LIVE',
           latencyMs: 0,
@@ -940,13 +968,20 @@ const YounitEngine = {
           buf.totalTradesCount = Math.max(buf.totalTradesCount, buf.trades.length);
         }
       }
+      if (buf.seenTickets.size > 15000) {
+        while (buf.seenTickets.size > 15000) {
+          const first = buf.seenTickets.values().next().value;
+          if (!first) break;
+          buf.seenTickets.delete(first);
+        }
+      }
       if (buf.trades.length > this.MAX_TRADES_BUFFER) {
         buf.trades.length = this.MAX_TRADES_BUFFER;
       }
     }
 
     if (healthy && buf.trades.length > 0) {
-      const sortedTrades = [...buf.trades].sort((a, b) => ((Number(b.time) || 0) - (Number(a.time) || 0)) || (Number(String(b.orderNumber || '').replace(/\D/g, '')) - Number(String(a.orderNumber || '').replace(/\D/g, ''))) || String(b.orderNumber || '').localeCompare(String(a.orderNumber || '')));
+      const sortedTrades = this._getSortedTrades(buf);
       return {
         source: 'YOUNIT_LIVE',
         latencyMs: 0,

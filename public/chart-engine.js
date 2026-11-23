@@ -849,6 +849,9 @@ const CustomChartEngine = {
     const w = wrapper.clientWidth || (mainEl.parentElement ? mainEl.parentElement.clientWidth : 800);
     const totalH = wrapper.clientHeight || (window.innerWidth <= 768 ? 430 : 530);
     const hasSub = this.hasSubIndicators();
+    this._lastResizeW = w;
+    this._lastResizeH = totalH;
+    this._lastResizeHasSub = hasSub;
 
     if (splitter) splitter.style.display = hasSub ? 'flex' : 'none';
     if (subEl) subEl.style.display = hasSub ? 'block' : 'none';
@@ -1097,7 +1100,16 @@ const CustomChartEngine = {
     }
 
     try { this.renderAllIndicators(); } catch (e) { console.warn('Indicator render warning:', e); }
-    this.resize();
+    const _wrapEl = document.getElementById('customChartWrapper');
+    const _hasSubNow = this.hasSubIndicators();
+    if (
+      !_wrapEl ||
+      _wrapEl.clientWidth !== this._lastResizeW ||
+      _wrapEl.clientHeight !== this._lastResizeH ||
+      _hasSubNow !== this._lastResizeHasSub
+    ) {
+      this.resize();
+    }
 
     if (this.mainChart) {
       const safeBarSpacing = (Number(currentBarSpacing) >= 4 && Number(currentBarSpacing) <= 50) ? Number(currentBarSpacing) : 10;
