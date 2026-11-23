@@ -1,4 +1,4 @@
-﻿@echo off
+@echo off
 chcp 65001 >nul
 title EGX PRO - تشغيل المنصة مع رابط الموبايل المباشر
 color 0A

@@ -1,4 +1,4 @@
-﻿@echo off
+@echo off
 chcp 65001 >nul
 title EGX PRO - TradingView Live Terminal
 color 0B
