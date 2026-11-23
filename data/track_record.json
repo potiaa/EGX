@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-11-23T05:53:10.165Z",
+  "updatedAt": "2026-11-23T17:16:29.284Z",
   "signals": [
     {
       "id": "SIG_FWRY_20261119_1723",
@@ -103,20 +103,21 @@
       "tp1Label": "هدف أول (قصير الأجل)",
       "tp2Label": "هدف ممتد (Swing)",
       "t0Note": "تنبيه تسوية (T1): الصفقة قصيرة الأجل (بيع بعد التسوية أو بأسهم مبيتة)",
-      "status": "OPEN",
-      "lifecycleStatus": "Active",
+      "status": "SL_HIT",
+      "lifecycleStatus": "SL",
       "tp1Reached": false,
       "tp2Reached": false,
       "earlyExitWarning": false,
-      "pnlPct": 0,
-      "lastPrice": 162.06,
+      "pnlPct": -4.55,
+      "lastPrice": 154.95,
       "createdAt": 1794954469904,
       "tp1HitAt": null,
       "tp2HitAt": null,
-      "closedAt": null,
-      "closeReason": null,
+      "closedAt": 1795454189284,
+      "closeReason": "تحقق وقف الخسارة (SL)",
       "notifiedEvents": {},
-      "_isNew": true
+      "_isNew": true,
+      "lastTransition": "SL"
     }
   ]
 }
