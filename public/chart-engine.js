@@ -761,7 +761,7 @@ const CustomChartEngine = {
           <span class="ohlc-seg ohlc-pill-h"><span class="lbl">H</span> <span class="val val-hi">${hi.toFixed(2)}</span></span>
           <span class="ohlc-seg ohlc-pill-l"><span class="lbl">L</span> <span class="val val-lo">${lo.toFixed(2)}</span></span>
           <span class="ohlc-seg ohlc-pill-c"><span class="lbl">C</span> <span class="val ${colorClass}">${cl.toFixed(2)}</span></span>
-          <span class="ohlc-seg ohlc-pill-chg ${colorClass}"><span class="val">${sign}${chg.toFixed(2)} (${sign}${chgPct.toFixed(2)}%)</span></span>
+          <span class="ohlc-seg ohlc-pill-chg ${colorClass}"><span class="val"><span class="chg-abs">${sign}${chg.toFixed(2)} </span><span class="chg-pct">(${sign}${chgPct.toFixed(2)}%)</span></span></span>
           ${volFormatted ? `<span class="ohlc-seg ohlc-vol-seg ohlc-pill-v"><span class="lbl">V</span> <span class="val">${volFormatted}</span></span>` : ''}
         </div>
       </div>
@@ -4691,7 +4691,9 @@ const CustomChartEngine = {
     if (tfWrap && tfMenu && !tfWrap._hasHoverBound && isFinePointer) {
       tfWrap._hasHoverBound = true;
       tfWrap.addEventListener('mouseenter', () => tfMenu.classList.remove('hidden'));
-      tfWrap.addEventListener('mouseleave', () => tfMenu.classList.add('hidden'));
+      tfWrap.addEventListener('mouseleave', () => {
+        if (!tfMenu.classList.contains('force-open')) tfMenu.classList.add('hidden');
+      });
     }
 
     // 2. قائمة نوع الشموع
@@ -4700,13 +4702,24 @@ const CustomChartEngine = {
     if (cndWrap && cndMenu && !cndWrap._hasHoverBound && isFinePointer) {
       cndWrap._hasHoverBound = true;
       cndWrap.addEventListener('mouseenter', () => cndMenu.classList.remove('hidden'));
-      cndWrap.addEventListener('mouseleave', () => cndMenu.classList.add('hidden'));
+      cndWrap.addEventListener('mouseleave', () => {
+        if (!cndMenu.classList.contains('force-open')) cndMenu.classList.add('hidden');
+      });
     }
 
-    window.addEventListener('click', () => {
-      if (tfMenu) tfMenu.classList.add('hidden');
-      if (cndMenu) cndMenu.classList.add('hidden');
-    });
+    if (!window._tvHeaderDropdownClickBound) {
+      window._tvHeaderDropdownClickBound = true;
+      window.addEventListener('click', (e) => {
+        if (tfWrap && tfMenu && !tfWrap.contains(e.target)) {
+          tfMenu.classList.add('hidden');
+          tfMenu.classList.remove('force-open');
+        }
+        if (cndWrap && cndMenu && !cndWrap.contains(e.target)) {
+          cndMenu.classList.add('hidden');
+          cndMenu.classList.remove('force-open');
+        }
+      });
+    }
   },
 
   // إدارة قائمة الفريم الزمني المنسدلة المدمجة (TradingView-style Interval Dropdown)
@@ -4725,7 +4738,7 @@ const CustomChartEngine = {
     };
     if (lbl) lbl.innerText = tfMap[tf] || tf;
 
-    document.querySelectorAll('.tv-tf-menu-item').forEach(el => {
+    document.querySelectorAll('#tvTfDropdownMenu .tv-tf-menu-item').forEach(el => {
       const dataTf = el.getAttribute('data-tf');
       const isMatch = (dataTf === tf) || (tf === 'M' && dataTf === '1M') || (tf === '1M' && dataTf === 'M');
       el.classList.toggle('active', isMatch);
