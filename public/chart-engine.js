@@ -2847,6 +2847,52 @@ const CustomChartEngine = {
       this.redrawCanvas();
     };
 
+    const startHandleDrag = (pos, handleHit) => {
+      const liveCoords = this.getDrawingCoordinates(this.selectedDrawing);
+      this.draggingHandle = handleHit;
+      this.isDraggingHandle = true;
+      this.dragMoved = false;
+      this.dragStartPos = pos;
+      this.dragStartP1 = {
+        ...this.selectedDrawing.p1,
+        x: liveCoords ? liveCoords.x1 : this.selectedDrawing.p1.x,
+        y: liveCoords ? liveCoords.y1 : this.selectedDrawing.p1.y
+      };
+      this.dragStartP2 = {
+        ...this.selectedDrawing.p2,
+        x: liveCoords ? liveCoords.x2 : this.selectedDrawing.p2.x,
+        y: liveCoords ? liveCoords.y2 : this.selectedDrawing.p2.y
+      };
+    };
+
+    const stepHandleDrag = (pos) => {
+      if (!this.isDraggingHandle || !this.selectedDrawing || this.selectedDrawing.isLocked) return false;
+      const moveDist = Math.hypot(pos.x - this.dragStartPos.x, pos.y - this.dragStartPos.y);
+      if (!this.dragMoved && moveDist < 5) return true;
+      this.dragMoved = true;
+      const cur = this.getSnappedPoint(pos.x, pos.y);
+      if (this.draggingHandle === 'p1') {
+        this.selectedDrawing.p1 = { time: cur.time, price: cur.price, logical: cur.logical, x: cur.x, y: cur.y };
+      } else if (this.draggingHandle === 'p2') {
+        this.selectedDrawing.p2 = { time: cur.time, price: cur.price, logical: cur.logical, x: cur.x, y: cur.y };
+      } else if (this.draggingHandle === 'tr') {
+        this.selectedDrawing.p2 = { ...this.selectedDrawing.p2, time: cur.time, logical: cur.logical, x: cur.x };
+        this.selectedDrawing.p1 = { ...this.selectedDrawing.p1, price: cur.price, y: cur.y };
+      } else if (this.draggingHandle === 'bl') {
+        this.selectedDrawing.p1 = { ...this.selectedDrawing.p1, time: cur.time, logical: cur.logical, x: cur.x };
+        this.selectedDrawing.p2 = { ...this.selectedDrawing.p2, price: cur.price, y: cur.y };
+      } else if (this.draggingHandle === 'body') {
+        const dx = pos.x - this.dragStartPos.x;
+        const dy = pos.y - this.dragStartPos.y;
+        const snap1 = this.getSnappedPoint(this.dragStartP1.x + dx, this.dragStartP1.y + dy);
+        const snap2 = this.getSnappedPoint(this.dragStartP2.x + dx, this.dragStartP2.y + dy);
+        this.selectedDrawing.p1 = snap1;
+        this.selectedDrawing.p2 = snap2;
+      }
+      this.redrawCanvas();
+      return true;
+    };
+
     // معالجة الضغط بالماوس أو اللمس بنظام النقر المزدوج أو السحب والإفلات
     canvas.addEventListener('mousedown', (e) => {
       if (e.button !== 0) {
@@ -2870,15 +2916,22 @@ const CustomChartEngine = {
         return;
       }
 
+      // 1.5. النقر المزدوج المباشر على الرسم: يثبّت مكانه ويفتح نافذة الإعدادات فوراً دون بدء السحب
+      if (e.detail >= 2 && !this.activeTool && !this.isDrawingAiming) {
+        this.isDraggingHandle = false;
+        this.draggingHandle = null;
+        this.dragMoved = false;
+        if (openSettingsOnDrawingHit(pos)) {
+          e.preventDefault();
+          return;
+        }
+      }
+
       // 2. إذا كان هناك رسم محدد وتم النقر على أحد المقابض p1 أو p2 أو جسم الخط
       if (this.selectedDrawing && !this.activeTool) {
         const handleHit = this.hitTestHandles(pos.x, pos.y, this.selectedDrawing);
         if (handleHit) {
-          this.draggingHandle = handleHit;
-          this.isDraggingHandle = true;
-          this.dragStartPos = pos;
-          this.dragStartP1 = { ...this.selectedDrawing.p1 };
-          this.dragStartP2 = { ...this.selectedDrawing.p2 };
+          startHandleDrag(pos, handleHit);
           return;
         }
       }
@@ -2958,27 +3011,7 @@ const CustomChartEngine = {
 
       // الحالة الثانية: تعديل نقاط توجيه الرسم بسحب المقبض (p1 أو p2 أو زوايا المستطيل) أو تحريك الرسم بالكامل
       if (this.isDraggingHandle && this.selectedDrawing) {
-        if (this.selectedDrawing.isLocked) return;
-        const cur = this.getSnappedPoint(pos.x, pos.y);
-        if (this.draggingHandle === 'p1') {
-          this.selectedDrawing.p1 = { time: cur.time, price: cur.price, logical: cur.logical, x: cur.x, y: cur.y };
-        } else if (this.draggingHandle === 'p2') {
-          this.selectedDrawing.p2 = { time: cur.time, price: cur.price, logical: cur.logical, x: cur.x, y: cur.y };
-        } else if (this.draggingHandle === 'tr') {
-          this.selectedDrawing.p2 = { ...this.selectedDrawing.p2, time: cur.time, logical: cur.logical, x: cur.x };
-          this.selectedDrawing.p1 = { ...this.selectedDrawing.p1, price: cur.price, y: cur.y };
-        } else if (this.draggingHandle === 'bl') {
-          this.selectedDrawing.p1 = { ...this.selectedDrawing.p1, time: cur.time, logical: cur.logical, x: cur.x };
-          this.selectedDrawing.p2 = { ...this.selectedDrawing.p2, price: cur.price, y: cur.y };
-        } else if (this.draggingHandle === 'body') {
-          const dx = pos.x - this.dragStartPos.x;
-          const dy = pos.y - this.dragStartPos.y;
-          const snap1 = this.getSnappedPoint(this.dragStartP1.x + dx, this.dragStartP1.y + dy);
-          const snap2 = this.getSnappedPoint(this.dragStartP2.x + dx, this.dragStartP2.y + dy);
-          this.selectedDrawing.p1 = snap1;
-          this.selectedDrawing.p2 = snap2;
-        }
-        this.redrawCanvas();
+        stepHandleDrag(pos);
         return;
       }
 
@@ -3015,15 +3048,19 @@ const CustomChartEngine = {
       this.isDrawingMouseDown = false;
       this.drawingDragDistance = 0;
 
-      // إنهاء تعديل المقبض وحفظ التعديلات في التاريخ للتراجع
+      // إنهاء تعديل المقبض وحفظ التعديلات في التاريخ للتراجع فقط إذا تحرك الرسم فعلياً
       if (this.isDraggingHandle && this.selectedDrawing) {
+        const didMove = Boolean(this.dragMoved);
         this.isDraggingHandle = false;
         this.draggingHandle = null;
-        this.saveStateForUndo();
-        this.saveDrawings();
-        const coords = this.getDrawingCoordinates(this.selectedDrawing);
-        if (coords) {
-          this.showContextBar(coords.x2, coords.y2 - 45);
+        this.dragMoved = false;
+        if (didMove) {
+          this.saveStateForUndo();
+          this.saveDrawings();
+          const coords = this.getDrawingCoordinates(this.selectedDrawing);
+          if (coords) {
+            this.showContextBar(coords.x2, coords.y2 - 45);
+          }
         }
       }
     });
@@ -3080,11 +3117,7 @@ const CustomChartEngine = {
         const handleHit = this.hitTestHandles(pos.x, pos.y, this.selectedDrawing);
         if (handleHit) {
           if (e.cancelable) e.preventDefault();
-          this.draggingHandle = handleHit;
-          this.isDraggingHandle = true;
-          this.dragStartPos = pos;
-          this.dragStartP1 = { ...this.selectedDrawing.p1 };
-          this.dragStartP2 = { ...this.selectedDrawing.p2 };
+          startHandleDrag(pos, handleHit);
           return;
         }
       }
@@ -3149,27 +3182,7 @@ const CustomChartEngine = {
         this.tempDrawing.p2 = cur;
         this.redrawCanvas();
       } else if (this.isDraggingHandle && this.selectedDrawing) {
-        if (this.selectedDrawing.isLocked) return;
-        const cur = this.getSnappedPoint(pos.x, pos.y);
-        if (this.draggingHandle === 'p1') {
-          this.selectedDrawing.p1 = { time: cur.time, price: cur.price, logical: cur.logical, x: cur.x, y: cur.y };
-        } else if (this.draggingHandle === 'p2') {
-          this.selectedDrawing.p2 = { time: cur.time, price: cur.price, logical: cur.logical, x: cur.x, y: cur.y };
-        } else if (this.draggingHandle === 'tr') {
-          this.selectedDrawing.p2 = { ...this.selectedDrawing.p2, time: cur.time, logical: cur.logical, x: cur.x };
-          this.selectedDrawing.p1 = { ...this.selectedDrawing.p1, price: cur.price, y: cur.y };
-        } else if (this.draggingHandle === 'bl') {
-          this.selectedDrawing.p1 = { ...this.selectedDrawing.p1, time: cur.time, logical: cur.logical, x: cur.x };
-          this.selectedDrawing.p2 = { ...this.selectedDrawing.p2, price: cur.price, y: cur.y };
-        } else if (this.draggingHandle === 'body') {
-          const dx = pos.x - this.dragStartPos.x;
-          const dy = pos.y - this.dragStartPos.y;
-          const snap1 = this.getSnappedPoint(this.dragStartP1.x + dx, this.dragStartP1.y + dy);
-          const snap2 = this.getSnappedPoint(this.dragStartP2.x + dx, this.dragStartP2.y + dy);
-          this.selectedDrawing.p1 = snap1;
-          this.selectedDrawing.p2 = snap2;
-        }
-        this.redrawCanvas();
+        stepHandleDrag(pos);
       }
     }, { passive: false });
 
@@ -3213,15 +3226,19 @@ const CustomChartEngine = {
     window.addEventListener('touchend', (e) => {
       if (this.isDraggingHandle && this.selectedDrawing) {
         if (e.cancelable) e.preventDefault();
+        const didMove = Boolean(this.dragMoved);
         this.isDraggingHandle = false;
         this.draggingHandle = null;
-        this.saveStateForUndo();
-        this.saveDrawings();
-        const coords = this.getDrawingCoordinates(this.selectedDrawing);
-        if (coords) {
-          this.showContextBar(coords.x2, coords.y2 - 45);
+        this.dragMoved = false;
+        if (didMove) {
+          this.saveStateForUndo();
+          this.saveDrawings();
+          const coords = this.getDrawingCoordinates(this.selectedDrawing);
+          if (coords) {
+            this.showContextBar(coords.x2, coords.y2 - 45);
+          }
+          return;
         }
-        return;
       }
       if (e.target === canvas || (wrapperEl && wrapperEl.contains(e.target))) {
         if (e.target && e.target.closest && e.target.closest('.tv-context-bar, .tv-modal-backdrop, .tv-color-picker-popup, .chart-unified-tv-header, .tv-drawing-toolbar, .tv-alert-popup')) {
