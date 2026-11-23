@@ -4026,12 +4026,19 @@ const CustomChartEngine = {
     this.selectColorSwatch(curColor, false);
     this.updateOpacityValue(curOpacity);
 
-    // تموضع النافذة المنبثقة تحت الزر المضغوط مباشرة
+    // تموضع النافذة المنبثقة داخل حدود الشاشة تماماً تحت أو فوق الزر المضغوط دون أي قص
     const btn = target === 'fill' ? document.getElementById('ctxBtnFillColor') : document.getElementById('ctxBtnColor');
     if (btn) {
       const rect = btn.getBoundingClientRect();
-      popup.style.left = `${Math.max(10, rect.left - 60)}px`;
-      popup.style.top = `${rect.bottom + 8}px`;
+      const popupW = popup.offsetWidth || 270;
+      const popupH = popup.offsetHeight || 360;
+      const leftPos = Math.max(10, Math.min(rect.left - 60, window.innerWidth - popupW - 12));
+      let topPos = rect.bottom + 8;
+      if (topPos + popupH > window.innerHeight - 12) {
+        topPos = Math.max(10, rect.top - popupH - 8);
+      }
+      popup.style.left = `${Math.round(leftPos)}px`;
+      popup.style.top = `${Math.round(topPos)}px`;
     }
   },
 

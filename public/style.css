@@ -4022,14 +4022,16 @@ body {
 
 /* 4. نافذة اختيار اللون والشفافية المنبثقة (TradingView Color Picker with Opacity) */
 .tv-color-picker-popup {
-  position: absolute;
+  position: fixed;
   width: 270px;
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
   background: #1e222d;
   border: 1px solid #363a45;
   border-radius: 8px;
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.75);
   padding: 12px;
-  z-index: 150;
+  z-index: 10050;
   direction: rtl;
   user-select: none;
   font-family: inherit;
@@ -4181,7 +4183,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 200;
+  z-index: 10050;
   direction: rtl;
 }
 .tv-settings-modal-box {
