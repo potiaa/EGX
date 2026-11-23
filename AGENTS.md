@@ -6,7 +6,7 @@ This repository hosts the **EGX Pro Trading Platform** and REA engine at `C:\Use
 - **Direct Desktop Path Only:** STRICTLY `C:\Users\cavo center\Desktop\REA`. Never touch or reference OneDrive.
 - **RTL Arabic Output:** All user-facing communications must be in Right-to-Left Arabic with code terms enclosed in backticks `` `code` ``.
 - **Tool Summaries (Pure Arabic RTL Safety):** Always write `toolSummary` and `focus` strictly in pure Arabic WITHOUT mixing ASCII/English words inside the Arabic sentence (transliterate names like `ريندر`, `جيت هاب`, `يونيت`, `حالا`, e.g. `قراءة حالة البث ومزامنة ريندر من الخادم الحي`) so Antigravity's `Ran ...` UI row never splits or reverses the RTL phrase. Never write conversational status text before running tools.
-- **Physical UI & Ergonomics Audits:** Always run `tests/ui_ergonomics_audit.js` and E2E suites after any UI/UX or styling modification.
+- **Physical UI & Ergonomics Audits (Full Hallmark Workflow):** For any UI/UX design or modification, always execute the full `hallmark` skill workflow (including `references/redesign.md`, `The Floor` rules, and `sloplint --render` verification) alongside `tests/ui_ergonomics_audit.js` and E2E suites.
 
 ## 2. Active AI Architecture (Latest Baseline)
 - **Primary AI Provider:** Coarena Model API (`https://coarena.ai/api/v1`)
