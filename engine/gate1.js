@@ -9,7 +9,7 @@
 // 5. pre-trade-discipline-gate: Strict hierarchy (NO_GO > REVIEW_REQUIRED > GO) + symbol revenge guard
 // ============================================================================
 
-const { getCairoNow, getEgxMarketPhase } = require('./infra');
+const { cleanEgxSymbol, getCairoNow, getEgxMarketPhase } = require('./infra');
 
 /**
  * Skill 1: Drawdown Circuit Breaker (Verified Rules: 2% daily, 2 losses 24h cooldown, 5% weekly, 8% monthly)
@@ -289,8 +289,9 @@ function evaluatePreTradeDiscipline({
   if (hasActiveSignal) {
     noGoReasons.push('توجد توصية نشطة قائمة بالفعل لهذا السهم');
   }
+  const cleanSym = cleanEgxSymbol(symbol);
   const symLoss24h = (signalsHistory || []).some(s =>
-    s.symbol === symbol &&
+    cleanEgxSymbol(s.symbol) === cleanSym &&
     Number(s.pnlPct || 0) < 0 &&
     (nowMs - Number(s.closedAt || s.createdAt || 0)) < 24 * 3600000
   );

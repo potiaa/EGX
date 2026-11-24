@@ -2,13 +2,20 @@
 // EGX PRO — Phase 3 Web Worker (Offloads heavy chart calculations for 60fps UI)
 // ============================================================================
 
+const WORKER_CAIRO_DF = (() => {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' });
+  } catch (e) {
+    return null;
+  }
+})();
+
 function getCairoDateKeyWorker(secOrMs) {
   const ms = Number(secOrMs) > 1e11 ? Number(secOrMs) : Number(secOrMs) * 1000;
   try {
-    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
-  } catch (e) {
-    return new Date(ms).toISOString().slice(0, 10);
-  }
+    if (WORKER_CAIRO_DF) return WORKER_CAIRO_DF.format(new Date(ms));
+  } catch (e) {}
+  return new Date(ms).toISOString().slice(0, 10);
 }
 
 self.onmessage = function (e) {
@@ -157,7 +164,7 @@ self.onmessage = function (e) {
           let sumClose = 0;
           let maxHigh = -Infinity;
           let minLow = Infinity;
-          let trSum = 0;
+          let wilderAtr = 0;
           for (let j = startIdx; j <= i; j++) {
             const cj = candles[j];
             const cl = Number(cj.close);
@@ -166,10 +173,9 @@ self.onmessage = function (e) {
             sumClose += cl;
             if (hi > maxHigh) maxHigh = hi;
             if (lo < minLow) minLow = lo;
-            if (j > startIdx) {
-              const prevCl = Number(candles[j - 1].close);
-              trSum += Math.max(hi - lo, Math.abs(hi - prevCl), Math.abs(lo - prevCl));
-            }
+            const prevCl = j > 0 ? Number(candles[j - 1].close) : cl;
+            const tr = Math.max(hi - lo, Math.abs(hi - prevCl), Math.abs(lo - prevCl));
+            wilderAtr = j === startIdx ? tr : ((wilderAtr * (sqzPeriod - 1) + tr) / sqzPeriod);
           }
           const sma = sumClose / sqzPeriod;
           let variance = 0;
@@ -179,7 +185,7 @@ self.onmessage = function (e) {
           }
           variance /= sqzPeriod;
           const sd = Math.sqrt(variance);
-          const atr = sqzPeriod > 1 ? trSum / (sqzPeriod - 1) : sd;
+          const atr = sqzPeriod > 1 ? wilderAtr : sd;
           const isSqueezed = (sma + 2 * sd) < (sma + 1.5 * atr) && (sma - 2 * sd) > (sma - 1.5 * atr);
           const midHL = (maxHigh + minLow) / 2;
           const mom = Number((Number(c.close) - (midHL + sma) / 2).toFixed(3));

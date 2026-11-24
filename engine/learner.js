@@ -65,6 +65,8 @@ function extractFactorsFromSignal(sig) {
   if (rText.includes('فراغ')) factors.push('liquidityVacuum');
   if (rText.includes('EGX30')) factors.push('rs');
   if (rText.includes('النفضة')) factors.push('shakeout');
+  if (rText.includes('SMC') || rText.includes('هيكل') || rText.includes('اختراق')) factors.push('smc');
+  if (rText.includes('تنفيذ حقيقي') || Number(snap.fillRatePct || 0) >= 65) factors.push('fillRate');
   return Array.from(new Set(factors));
 }
 

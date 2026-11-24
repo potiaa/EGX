@@ -18,6 +18,8 @@ services:
         value: 3000
       - key: GEMINI_API_KEY
         sync: false
+      - key: COARENA_API_KEY
+        sync: false
       - key: HALAN_ACCESS_TOKEN
         sync: false
       - key: TELEGRAM_BOT_TOKEN

@@ -25,18 +25,18 @@ if (fs.existsSync(envPath)) {
       const parts = line.split('=');
       if (parts.length >= 2) {
         const k = parts[0].trim();
-        const v = parts.slice(1).join('=').trim();
+        const v = parts.slice(1).join('=').trim().replace(/^["']|["']$/g, '');
         if (k && !process.env[k]) process.env[k] = v;
       }
     });
   } catch {}
 }
 
-const TRADING_ID = (process.env.TRADING_ID || '').trim();
-const API_KEY = (process.env.API_KEY || '').trim();
+const TRADING_ID = (process.env.YOUNIT_TRADING_ID || process.env.TRADING_ID || '').trim();
+const API_KEY = (process.env.YOUNIT_API_KEY || process.env.API_KEY || '').trim();
 
 if (!TRADING_ID || !API_KEY) {
-  console.error('❌ خطأ أمني: لم يتم العثور على TRADING_ID أو API_KEY في متغيرات البيئة (GitHub Secrets أو ملف .env محلي).');
+  console.error('❌ خطأ أمني: لم يتم العثور على YOUNIT_TRADING_ID / TRADING_ID أو YOUNIT_API_KEY / API_KEY في متغيرات البيئة.');
   process.exit(1);
 }
 const AUTH_URL = 'https://tradingapis.efghermesone.com/api/public-keys/token';

@@ -284,12 +284,15 @@ const TelegramBot = {
     const msg = this.formatSignalMessage(quant, aiSummaryText, signalObj);
     if (!msg) return { skipped: true };
 
-    NotificationLedger.markSent(idempKey);
-    if (signalObj) {
-      if (!signalObj.notifiedEvents) signalObj.notifiedEvents = {};
-      signalObj.notifiedEvents.ISSUED = Date.now();
+    const sendRes = await this.sendMessage(msg);
+    if (sendRes && (sendRes.success || sendRes.ok || sendRes.dryRun)) {
+      NotificationLedger.markSent(idempKey);
+      if (signalObj) {
+        if (!signalObj.notifiedEvents) signalObj.notifiedEvents = {};
+        signalObj.notifiedEvents.ISSUED = Date.now();
+      }
     }
-    return this.sendMessage(msg);
+    return sendRes;
   },
 
   async sendLifecycleAlert(sig, eventType, currentPrice) {
@@ -301,10 +304,13 @@ const TelegramBot = {
     const msg = this.formatLifecycleMessage(sig, eventType, currentPrice);
     if (!msg) return { skipped: true };
 
-    NotificationLedger.markSent(idempKey);
-    if (!sig.notifiedEvents) sig.notifiedEvents = {};
-    sig.notifiedEvents[eventType] = Date.now();
-    return this.sendMessage(msg);
+    const sendRes = await this.sendMessage(msg);
+    if (sendRes && (sendRes.success || sendRes.ok || sendRes.dryRun)) {
+      NotificationLedger.markSent(idempKey);
+      if (!sig.notifiedEvents) sig.notifiedEvents = {};
+      sig.notifiedEvents[eventType] = Date.now();
+    }
+    return sendRes;
   },
 
   async sendTokenHealthAlert(errorMsg) {
@@ -313,7 +319,6 @@ const TelegramBot = {
     if (NotificationLedger.hasSent(dayKey)) {
       return { skipped: true, reason: 'already_notified_today' };
     }
-    NotificationLedger.markSent(dayKey);
     const cairoTime = getCairoNow().timeStr;
     const msg = [
       `⚠️ <b>تنبيه تقني — انتهت صلاحية توكن حالا (Halan)</b>`,
@@ -327,7 +332,11 @@ const TelegramBot = {
       `📝 سبب الفشل: <code>${escapeHtml(String(errorMsg || 'Token expired').slice(0, 140))}</code>`,
       `🕒 توقيت القاهرة: ${cairoTime}`
     ].join('\n');
-    return this.sendMessage(msg);
+    const sendRes = await this.sendMessage(msg);
+    if (sendRes && (sendRes.success || sendRes.ok || sendRes.dryRun)) {
+      NotificationLedger.markSent(dayKey);
+    }
+    return sendRes;
   },
 
   async sendYounitHealthAlert(kind, errorMsg) {
@@ -337,7 +346,6 @@ const TelegramBot = {
     if (NotificationLedger.hasSent(dayKey)) {
       return { skipped: true, reason: 'already_notified_today' };
     }
-    NotificationLedger.markSent(dayKey);
     const cairoTime = getCairoNow().timeStr;
     const msg = [
       `⚠️ <b>تنبيه تقني — تعطل بث يونيت اللحظي (Younit)</b>`,
@@ -351,7 +359,11 @@ const TelegramBot = {
       `📝 تفاصيل الخطأ: <code>${escapeHtml(String(errorMsg || 'Connection interrupted').slice(0, 140))}</code>`,
       `🕒 توقيت القاهرة: ${cairoTime}`
     ].join('\n');
-    return this.sendMessage(msg);
+    const sendRes = await this.sendMessage(msg);
+    if (sendRes && (sendRes.success || sendRes.ok || sendRes.dryRun)) {
+      NotificationLedger.markSent(dayKey);
+    }
+    return sendRes;
   },
 
   formatPreWindowAlert(symbol, windowStr, rvol = 1, buyPct = 50, meta = {}) {
@@ -384,9 +396,12 @@ const TelegramBot = {
     if (NotificationLedger.hasSent(idempKey)) {
       return { skipped: true, reason: 'already_sent_today' };
     }
-    NotificationLedger.markSent(idempKey);
     const msg = this.formatPreWindowAlert(cleanSym, windowStr, rvol, buyPct, meta);
-    return this.sendMessage(msg);
+    const sendRes = await this.sendMessage(msg);
+    if (sendRes && (sendRes.success || sendRes.ok || sendRes.dryRun)) {
+      NotificationLedger.markSent(idempKey);
+    }
+    return sendRes;
   },
 
   formatPostSessionDigest(data = {}) {
@@ -443,9 +458,12 @@ const TelegramBot = {
     if (NotificationLedger.hasSent(idempKey)) {
       return { skipped: true, reason: 'already_sent_today' };
     }
-    NotificationLedger.markSent(idempKey);
     const msg = this.formatPostSessionDigest(digestData);
-    return this.sendMessage(msg);
+    const sendRes = await this.sendMessage(msg);
+    if (sendRes && (sendRes.success || sendRes.ok || sendRes.dryRun)) {
+      NotificationLedger.markSent(idempKey);
+    }
+    return sendRes;
   }
 };
 

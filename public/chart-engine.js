@@ -806,11 +806,11 @@ const CustomChartEngine = {
         </div>
         ${dnaBadgeHtml}
         <div class="ohlc-metrics-wrap">
-          <span class="ohlc-seg ohlc-pill-o"><span class="lbl">O</span> <span class="val">${op.toFixed(2)}</span></span>
-          <span class="ohlc-seg ohlc-pill-h"><span class="lbl">H</span> <span class="val val-hi">${hi.toFixed(2)}</span></span>
-          <span class="ohlc-seg ohlc-pill-l"><span class="lbl">L</span> <span class="val val-lo">${lo.toFixed(2)}</span></span>
-          <span class="ohlc-seg ohlc-pill-c"><span class="lbl">C</span> <span class="val ${colorClass}">${cl.toFixed(2)}</span></span>
-          <span class="ohlc-seg ohlc-pill-chg ${colorClass}"><span class="val"><span class="chg-abs">${sign}${chg.toFixed(2)} </span><span class="chg-pct">(${sign}${chgPct.toFixed(2)}%)</span></span></span>
+          <span class="ohlc-seg ohlc-pill-o"><span class="lbl">O</span> <span class="val">${op.toFixed(op > 0 && op < 2 ? 3 : 2)}</span></span>
+          <span class="ohlc-seg ohlc-pill-h"><span class="lbl">H</span> <span class="val val-hi">${hi.toFixed(hi > 0 && hi < 2 ? 3 : 2)}</span></span>
+          <span class="ohlc-seg ohlc-pill-l"><span class="lbl">L</span> <span class="val val-lo">${lo.toFixed(lo > 0 && lo < 2 ? 3 : 2)}</span></span>
+          <span class="ohlc-seg ohlc-pill-c"><span class="lbl">C</span> <span class="val ${colorClass}">${cl.toFixed(cl > 0 && cl < 2 ? 3 : 2)}</span></span>
+          <span class="ohlc-seg ohlc-pill-chg ${colorClass}"><span class="val"><span class="chg-abs">${sign}${chg.toFixed(Math.abs(cl) > 0 && Math.abs(cl) < 2 ? 3 : 2)} </span><span class="chg-pct">(${sign}${chgPct.toFixed(2)}%)</span></span></span>
           ${volFormatted ? `<span class="ohlc-seg ohlc-vol-seg ohlc-pill-v"><span class="lbl">V</span> <span class="val">${volFormatted}</span></span>` : ''}
         </div>
       </div>

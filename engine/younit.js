@@ -85,10 +85,22 @@ const YounitEngine = {
   lsConnected: false,
   lsStatus: 'DISCONNECTED',
   lsLastError: null,
+  mkSub: null,
+  ixSub: null,
+  currentSessionDate: null,
   subscriptions: new Map(), // symbol -> { secId, tsSub, sySub, lastUsedAt }
   quoteOnlySubs: new Map(), // symbol -> { secId, sySub } lightweight MERGE quotes for market movers
   MAX_ACTIVE_SUBS: 25, // Bounded for Render 512MB Free Tier
   MAX_QUOTE_ONLY_SUBS: 110,
+  _resetIfNewCairoSession(nowMs = Date.now()) {
+    try {
+      const todayStr = fastCairoParts(nowMs).dateStr;
+      if (this.currentSessionDate && this.currentSessionDate !== todayStr) {
+        this.tradesBySymbol.clear();
+      }
+      this.currentSessionDate = todayStr;
+    } catch (_) {}
+  },
 
   // Market-Wide Live Statistics (from mk1)
   marketStats: {
@@ -626,6 +638,13 @@ const YounitEngine = {
     }
     const qSymbols = Array.from(this.quoteOnlySubs.keys());
     if (qSymbols.length) {
+      const staleSubs = new Set();
+      for (const info of this.quoteOnlySubs.values()) {
+        if (info && info.sySub) staleSubs.add(info.sySub);
+      }
+      for (const oldSub of staleSubs) {
+        try { this.lsClient.unsubscribe(oldSub); } catch (_) {}
+      }
       this.quoteOnlySubs.clear();
       this.subscribeMarketQuotes(qSymbols);
     }
@@ -663,7 +682,8 @@ const YounitEngine = {
         onItemUpdate: (update) => {
           const item = update.getItemName();
           const mapped = itemToSym.get(item);
-          const sym = mapped ? mapped.clean : this.secIdToSymbol.get(String(item || '').replace(/^sy/, ''));
+          const rawSecId = String(item || '').replace(/^sy/, '');
+          const sym = mapped ? mapped.clean : (this.secIdToSymbol.get(Number(rawSecId)) || this.secIdToSymbol.get(rawSecId));
           if (sym) this.handleSummaryUpdate(sym, update);
         }
       });
@@ -683,6 +703,14 @@ const YounitEngine = {
     if (!LightstreamerPkg || !this.lsClient || !this.lsConnected) return;
     try {
       const { Subscription } = LightstreamerPkg;
+      if (this.mkSub) {
+        try { this.lsClient.unsubscribe(this.mkSub); } catch (_) {}
+        this.mkSub = null;
+      }
+      if (this.ixSub) {
+        try { this.lsClient.unsubscribe(this.ixSub); } catch (_) {}
+        this.ixSub = null;
+      }
 
       // 1. بث السوق المصري الشامل (mk1)
       const mkSub = new Subscription('MERGE', ['mk1'], [
@@ -709,6 +737,7 @@ const YounitEngine = {
         }
       });
       this.lsClient.subscribe(mkSub);
+      this.mkSub = mkSub;
 
       // 2. بث مؤشرات السوق الحية (ix70, ix3)
       const ixSub = new Subscription('MERGE', ['ix70', 'ix3'], [
@@ -732,6 +761,7 @@ const YounitEngine = {
         }
       });
       this.lsClient.subscribe(ixSub);
+      this.ixSub = ixSub;
     } catch (e) {}
   },
 
@@ -763,7 +793,7 @@ const YounitEngine = {
     }
 
     // Enforce bounded active subscriptions for Render 512MB RAM
-    if (this.subscriptions.size >= this.MAX_ACTIVE_SUBS) {
+    if (!existing && this.subscriptions.size >= this.MAX_ACTIVE_SUBS) {
       let oldestSym = null;
       let oldestAt = Infinity;
       for (const [k, v] of this.subscriptions.entries()) {
@@ -780,6 +810,9 @@ const YounitEngine = {
         } catch (e) {}
         this.subscriptions.delete(oldestSym);
       }
+    }
+    if (this.quoteOnlySubs.has(clean)) {
+      this.quoteOnlySubs.delete(clean);
     }
 
     try {
@@ -828,6 +861,7 @@ const YounitEngine = {
 
   handleTradeUpdate(symbol, update) {
     try {
+      this._resetIfNewCairoSession();
       this.lastDataReceivedAt = Date.now();
       const cmd = String(update.getValue('command') || 'ADD').toUpperCase();
       if (cmd === 'DELETE') return;
@@ -1043,6 +1077,7 @@ const YounitEngine = {
       return { source: 'HALAN_V39', latencyMs: null, trades: [], totalTrades: 0, fallbackReason: 'رمز السهم غير محدد' };
     }
 
+    this._resetIfNewCairoSession();
     let buf = this.tradesBySymbol.get(clean);
     if (!buf) {
       buf = { trades: [], seenTickets: new Set(), totalTradesCount: 0, buyVol: 0, sellVol: 0, cvd: 0, lastPrice: 0 };
@@ -1072,15 +1107,30 @@ const YounitEngine = {
 
     // بناء وتلقيح شريط الصفقات الموحد (Unified Continuous Session Tape) مع منع التكرار
     if (Array.isArray(halanTrades) && halanTrades.length > 0) {
-      for (const ht of halanTrades) {
-        if (!ht.time) ht.time = Date.now();
-        if (!ht.orderNumber && ht.ticket) ht.orderNumber = ht.ticket;
+      const nowMs = Date.now();
+      let insertedAny = false;
+      for (let i = halanTrades.length - 1; i >= 0; i--) {
+        const rawHt = halanTrades[i];
+        if (!rawHt) continue;
+        let normTime = Number(rawHt.time || 0) || nowMs;
+        if (rawHt.source !== 'YOUNIT_LIVE' && normTime > nowMs + 1800000 && normTime < nowMs + 5 * 3600000) {
+          normTime -= getCairoOffsetSec(normTime) * 1000;
+        }
+        const ht = {
+          ...rawHt,
+          time: normTime,
+          orderNumber: rawHt.orderNumber || rawHt.ticket
+        };
         const tKey = String(ht.orderNumber || ht.ticket || `${ht.timeStr || ''}_${ht.price}_${ht.qty}_${ht.type}`);
         if (!buf.seenTickets.has(tKey)) {
           buf.seenTickets.add(tKey);
-          buf.trades.unshift(ht);
+          buf.trades.push(ht);
+          insertedAny = true;
           buf.totalTradesCount = Math.max(buf.totalTradesCount, buf.trades.length);
         }
+      }
+      if (insertedAny && buf.trades.length > 1) {
+        buf.trades = this._getSortedTrades(buf);
       }
       if (buf.seenTickets.size > 15000) {
         while (buf.seenTickets.size > 15000) {

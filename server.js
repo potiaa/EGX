@@ -511,11 +511,11 @@ function isGlobalOrForexSymbol(sym) {
 // بث مباشر مستمر فائق السرعة عبر WebSocket تريدنج فيو للمؤشرات العامة وأسعار الذهب والدولار
 const TVLiveStream = {
   quotes: {
-    'EGX:EGX30': { price: 52023.4, changePct: -0.91, changeAbs: -477.1, volume: 174905000, updatedAt: Date.now() },
-    'EGX:EGX70EWI': { price: 18527.4, changePct: 0.43, changeAbs: 80.2, volume: 856559000, updatedAt: Date.now() },
-    'EGX:EGX100EWI': { price: 24494.0, changePct: 0.14, changeAbs: 34.1, volume: 1031460000, updatedAt: Date.now() },
-    'TVC:GOLD': { price: 4116.5, changePct: -0.57, changeAbs: -23.5, volume: 0, updatedAt: Date.now() },
-    'FX_IDC:USDEGP': { price: 53.83, changePct: -0.17, changeAbs: -0.09, volume: 0, updatedAt: Date.now() }
+    'EGX:EGX30': { price: 0, changePct: 0, changeAbs: 0, volume: 0, updatedAt: 0 },
+    'EGX:EGX70EWI': { price: 0, changePct: 0, changeAbs: 0, volume: 0, updatedAt: 0 },
+    'EGX:EGX100EWI': { price: 0, changePct: 0, changeAbs: 0, volume: 0, updatedAt: 0 },
+    'TVC:GOLD': { price: 0, changePct: 0, changeAbs: 0, volume: 0, updatedAt: 0 },
+    'FX_IDC:USDEGP': { price: 0, changePct: 0, changeAbs: 0, volume: 0, updatedAt: 0 }
   },
   ws: null,
   reconnectTimer: null,
@@ -525,7 +525,7 @@ const TVLiveStream = {
     this.pollRealTimeIndices();
     setInterval(() => this.pollRealTimeIndices(), 8000);
     setInterval(() => {
-      if (!this.ws || this.ws.readyState !== 1) {
+      if (!this.ws || (this.ws.readyState !== 1 && this.ws.readyState !== 0)) {
         this.connect();
       }
     }, 15000);
@@ -1108,6 +1108,9 @@ const HalanBrokerage = {
   },
 
   async callTool(name, args = {}, timeoutMs = 6000) {
+    if (String(process.env.EGX_DRY_RUN || '') === '1') {
+      return null;
+    }
     const token = this.getToken();
     if (!token) throw new Error('خادم حالا غير متصل (يرجى تسجيل الدخول أولاً)');
 
@@ -1130,7 +1133,6 @@ const HalanBrokerage = {
           params: { name, arguments: args }
         })
       });
-      clearTimeout(timer);
 
       if (res.status === 401 || res.status === 403) {
         if (isEgxMarketActiveNow() && TelegramBot.isConfigured()) {
@@ -1154,9 +1156,8 @@ const HalanBrokerage = {
         return parsedRpc.result;
       }
       return JSON.parse(rawText);
-    } catch (err) {
+    } finally {
       clearTimeout(timer);
-      throw err;
     }
   },
 
@@ -1489,7 +1490,17 @@ const HalanBrokerage = {
 
       if (slicesUpdated) {
         try {
-          let allDiskSlices = {};
+          if (this._diskSlicesDate !== todayStr) {
+            this._diskSlicesDate = todayStr;
+            this._diskSlicesCache = null;
+            fs.promises.readdir(getDataDir()).then(files => {
+              for (const f of files) {
+                if (f.startsWith('halan_live_slices_') && f.endsWith('.json') && f !== `halan_live_slices_${todayStr}.json`) {
+                  fs.promises.unlink(path.join(getDataDir(), f)).catch(() => {});
+                }
+              }
+            }).catch(() => {});
+          }
           if (!this._diskSlicesCache) {
             this._diskSlicesCache = fs.existsSync(slicesPersistFile) ? (JSON.parse(fs.readFileSync(slicesPersistFile, "utf8")) || {}) : {};
           }
@@ -2602,7 +2613,8 @@ async function enrichCandlesWithHalanRealtime(symbol, interval, candles) {
               lastCandle.low = Math.min(pLow, Number(quote.price));
               if (quote.volume > 0) lastCandle.volume = Number(quote.volume);
             } else if (isEgxTradingSessionNow()) {
-              const todayStartSec = Math.floor(new Date(cairoDateStr + 'T10:00:00+02:00').getTime() / 1000);
+              const [cY, cM, cD] = cairoDateStr.split('-').map(Number);
+              const todayStartSec = Math.floor(Date.UTC(cY, cM - 1, cD, 10, 0, 0) / 1000) - getCairoOffsetSec(nowSec);
               candles.push({
                 time: todayStartSec,
                 dateStr: cairoDateStr + ' 10:00:00',
@@ -2686,7 +2698,8 @@ async function enrichCandlesWithHalanRealtime(symbol, interval, candles) {
           if (quote.cumVolume > 0) lastCandle.volume = Number(quote.cumVolume);
         } else if (isEgxTradingSessionNow() && quote.cumVolume > 0) {
           // إضافة شمعة للأسهم فقط إذا كان هناك تداول فعلي وحجم تداول في جلسة عمل رسمية
-          const todayStartSec = Math.floor(new Date(cairoDateStr + 'T10:00:00+02:00').getTime() / 1000);
+          const [cY, cM, cD] = cairoDateStr.split('-').map(Number);
+          const todayStartSec = Math.floor(Date.UTC(cY, cM - 1, cD, 10, 0, 0) / 1000) - getCairoOffsetSec(now);
           candles.push({
             time: todayStartSec,
             dateStr: cairoDateStr + ' 10:00:00',
@@ -2729,7 +2742,10 @@ async function enrichCandlesWithHalanRealtime(symbol, interval, candles) {
         const tp = Number(tr.price || 0);
         const rawT = Number(tr.time || 0);
         if (tp <= 0 || rawT <= 0) continue;
-        const tSec = rawT > 1e11 ? Math.floor(rawT / 1000) : Math.floor(rawT);
+        let tSec = rawT > 1e11 ? Math.floor(rawT / 1000) : Math.floor(rawT);
+        if (tr.source !== 'YOUNIT_LIVE') {
+          tSec -= getCairoOffsetSec(tSec);
+        }
         if (tSec >= baseLastTime) {
           recentTrades.push({ tSec, price: tp, qty: Number(tr.qty || 0) });
         }
@@ -3024,6 +3040,9 @@ function refreshStocksPayloadRealtime(payload) {
         const recomputed = computeMarketLeadersAndSectors(payload.stocks);
         payload.top10 = recomputed.top10;
         payload.sectors = recomputed.sectors;
+        if (payload.highlightCards && recomputed.outsideEgx100) {
+          payload.highlightCards.outsideEgx100 = recomputed.outsideEgx100;
+        }
       }
     }
     payload.marketLiquidity = MarketLiquidityTracker.getLiquidity() || payload.marketLiquidity || 0;
@@ -3073,7 +3092,8 @@ function buildYounitFallbackRows() {
         fund?.dividendYieldPct ?? null,
         fund?.dividendYieldPct ?? null,
         fund?.pbRatio ?? null,
-        null
+        null,
+        isin || meta.isin || ''
       ]
     });
   }
@@ -3274,8 +3294,12 @@ const server = http.createServer(async (req, res) => {
       const wsGold = TVLiveStream.getQuote('TVC:GOLD');
       const wsUsd = TVLiveStream.getQuote('FX_IDC:USDEGP');
 
-      let egx30 = wsEgx30 && wsEgx30.price > 0 ? { price: wsEgx30.price, change: wsEgx30.changePct || 0, changeAbs: wsEgx30.changeAbs || 0 } : { price: 0, change: 0, changeAbs: 0 };
-      let egx70 = wsEgx70 && wsEgx70.price > 0 ? { price: wsEgx70.price, change: wsEgx70.changePct || 0, changeAbs: wsEgx70.changeAbs || 0 } : { price: 0, change: 0, changeAbs: 0 };
+      let egx30 = wsEgx30 && wsEgx30.price > 0
+        ? { price: wsEgx30.price, change: wsEgx30.changePct || 0, changeAbs: wsEgx30.changeAbs || 0 }
+        : (yIdx30 && yIdx30.value > 0 ? { price: yIdx30.value, change: yIdx30.changePct || 0, changeAbs: yIdx30.changeAbs || 0 } : { price: 0, change: 0, changeAbs: 0 });
+      let egx70 = wsEgx70 && wsEgx70.price > 0
+        ? { price: wsEgx70.price, change: wsEgx70.changePct || 0, changeAbs: wsEgx70.changeAbs || 0 }
+        : (yIdx70 && yIdx70.value > 0 ? { price: yIdx70.value, change: yIdx70.changePct || 0, changeAbs: yIdx70.changeAbs || 0 } : { price: 0, change: 0, changeAbs: 0 });
       let egx100 = wsEgx100 && wsEgx100.price > 0 ? { price: wsEgx100.price, change: wsEgx100.changePct || 0, changeAbs: wsEgx100.changeAbs || 0 } : { price: 0, change: 0, changeAbs: 0 };
 
       (indicesRes.data || []).forEach(row => {
@@ -3424,6 +3448,9 @@ const server = http.createServer(async (req, res) => {
 
         const descStr = d[1] ? String(d[1]).trim() : '';
         const descIsAr = /[\u0600-\u06FF]/.test(descStr);
+        if (descIsAr && yMeta && !yMeta.nameAr) {
+          yMeta.nameAr = descStr;
+        }
         const nameAr = descIsAr ? descStr : ((yMeta && yMeta.nameAr) ? String(yMeta.nameAr).trim() : null);
         const nameEn = (!descIsAr && descStr) ? descStr : ((yMeta && yMeta.nameEn) ? String(yMeta.nameEn).trim() : cleanSym);
         const displayName = nameAr || nameEn || cleanSym;
@@ -4506,8 +4533,12 @@ async function evaluateStockUnified(symbol, options = {}) {
   const isin = options.isin !== undefined ? options.isin : await HalanBrokerage.resolveIsin(clean).catch(() => null);
   const ramEntry = SessionRamStore.stocks.get(clean);
   const depthData = options.depthData !== undefined ? options.depthData : ((isin && HalanBrokerage.depthCache[isin]?.data) || null);
-  const trades = options.trades !== undefined ? options.trades : ((isin && HalanBrokerage.tradesCache[isin]?.trades) || []);
+  const yTrades = (typeof YounitEngine !== 'undefined' && YounitEngine.tradesBySymbol) ? YounitEngine.tradesBySymbol.get(clean)?.trades : null;
+  const trades = options.trades !== undefined
+    ? options.trades
+    : ((Array.isArray(yTrades) && yTrades.length > 0) ? yTrades : ((isin && HalanBrokerage.tradesCache[isin]?.trades) || []));
   const wq = isin ? HalanBrokerage.watchlistQuotesCache[isin]?.data : null;
+  const yQuote = (typeof YounitEngine !== 'undefined' && typeof YounitEngine.getLiveQuote === 'function') ? YounitEngine.getLiveQuote(clean) : null;
 
   let candlesIntraday = [];
   let candlesDaily = [];
@@ -4543,9 +4574,9 @@ async function evaluateStockUnified(symbol, options = {}) {
   const analysis = runQuantAnalysis({
     symbol: clean,
     stockMeta: {
-      price: (isin && HalanBrokerage.lastKnownPrice[isin]) || (trades[0]?.price) || (wq?.price) || (lastD ? lastD.close : 0),
-      volume: (wq && wq.volume) || (lastD ? lastD.volume : 0),
-      change: (wq && wq.changePct != null) ? wq.changePct : fallbackChg,
+      price: (yQuote && yQuote.lastTradePrice) || (isin && HalanBrokerage.lastKnownPrice[isin]) || (trades[0]?.price) || (wq?.price) || (lastD ? lastD.close : 0),
+      volume: (yQuote && yQuote.cumVolume) || (wq && wq.volume) || (lastD ? lastD.volume : 0),
+      change: (yQuote && yQuote.changePct != null) ? yQuote.changePct : ((wq && wq.changePct != null) ? wq.changePct : fallbackChg),
       settlement,
       maxPrice
     },
@@ -4761,16 +4792,19 @@ async function evaluateStockUnified(symbol, options = {}) {
     const alertsTriggered = [];
     const mktCtx = getLiveMarketContext();
 
-    if (HalanBrokerage.getToken() && isEgxContinuousTradingNow()) {
+    const hasHalanToken = Boolean(HalanBrokerage.getToken());
+    if ((YounitEngine.isStreamHealthy() || hasHalanToken) && isEgxContinuousTradingNow()) {
       await runBoundedConcurrency(prioritySymbols, 4, async (sym) => {
-        const isin = await HalanBrokerage.resolveIsin(sym);
-        if (!isin) return;
+        const isin = await HalanBrokerage.resolveIsin(sym).catch(() => null);
+        if (!isin && !YounitEngine.isStreamHealthy()) return;
         const [trades, orderBook] = await Promise.all([
-          HalanBrokerage.getTrades(isin, sym).catch(() => []),
-          HalanBrokerage.callTool('get_active_orders', { isin }, 4000).catch(() => null)
+          YounitEngine.getTradesWithFailover(sym, isin, () => (hasHalanToken && isin) ? HalanBrokerage.getTrades(isin, sym) : Promise.resolve([]))
+            .then(r => (r && Array.isArray(r.trades)) ? r.trades : [])
+            .catch(() => []),
+          (hasHalanToken && isin) ? HalanBrokerage.callTool('get_active_orders', { isin }, 4000).catch(() => null) : Promise.resolve(null)
         ]);
 
-        let depthPayload = HalanBrokerage.depthCache[isin]?.data || null;
+        let depthPayload = (isin && HalanBrokerage.depthCache[isin]?.data) || null;
         if (orderBook && (orderBook.bids || orderBook.asks)) {
           const rawBids = (orderBook.bids || []).sort((a, b) => b.price - a.price);
           const rawAsks = (orderBook.asks || []).sort((a, b) => a.price - b.price);
@@ -5241,17 +5275,19 @@ async function evaluateStockUnified(symbol, options = {}) {
 
   // API 9.05: تقييم ردود الذكاء الاصطناعي وإرسالها إلى Coarena Feedback API (POST https://coarena.ai/api/v1/feedback)
   if (pathname === '/api/ai/feedback' && req.method === 'POST') {
-    let body = '';
-    req.on('data', chunk => body += chunk);
-    req.on('end', async () => {
-      try {
-        const { requestId, rating = 'up', note = null } = JSON.parse(body || '{}');
-        const resFb = await sendCoarenaFeedback(requestId, rating, note);
-        sendJsonResponse(req, res, resFb.ok ? 200 : 400, resFb);
-      } catch (e) {
-        sendJsonResponse(req, res, 500, { success: false, error: e.message });
-      }
-    });
+    const rl = checkApiRateLimit(getClientIp(req), 'ai_feedback', 20, 60000);
+    if (rl.blocked) {
+      sendJsonResponse(req, res, 429, { success: false, error: `تم تجاوز حد الطلبات — حاول بعد ${rl.remainingSec} ثانية` });
+      return;
+    }
+    if (!requirePinAuth(req, res)) return;
+    try {
+      const { requestId, rating = 'up', note = null } = await readJsonBody(req, 16384);
+      const resFb = await sendCoarenaFeedback(requestId, rating, note);
+      sendJsonResponse(req, res, resFb.ok ? 200 : 400, resFb);
+    } catch (e) {
+      sendJsonResponse(req, res, e.message === 'Payload too large' ? 413 : 400, { success: false, error: e.message });
+    }
     return;
   }
 
@@ -5542,11 +5578,26 @@ const memoryGuardTimer = setInterval(() => {
         const dc = HalanBrokerage.depthCache[isin];
         if (dc && (now - dc.cachedAt > 180000)) delete HalanBrokerage.depthCache[isin];
       }
-      if (TV_CANDLES_CACHE.size > 15) TV_CANDLES_CACHE.clear();
-      while (YounitEngine.tradesBySymbol.size > 10) {
-        const firstSym = YounitEngine.tradesBySymbol.keys().next().value;
-        if (!firstSym) break;
-        YounitEngine.tradesBySymbol.delete(firstSym);
+      if (TV_CANDLES_CACHE.size > 15) {
+        const dropCount = Math.ceil(TV_CANDLES_CACHE.size / 2);
+        let dropped = 0;
+        for (const k of TV_CANDLES_CACHE.keys()) {
+          TV_CANDLES_CACHE.delete(k);
+          if (++dropped >= dropCount) break;
+        }
+      }
+      if (YounitEngine.tradesBySymbol.size > 25) {
+        for (const symKey of Array.from(YounitEngine.tradesBySymbol.keys())) {
+          if (YounitEngine.tradesBySymbol.size <= 25) break;
+          if (!YounitEngine.subscriptions.has(symKey)) {
+            YounitEngine.tradesBySymbol.delete(symKey);
+          }
+        }
+        while (YounitEngine.tradesBySymbol.size > 25) {
+          const firstSym = YounitEngine.tradesBySymbol.keys().next().value;
+          if (!firstSym) break;
+          YounitEngine.tradesBySymbol.delete(firstSym);
+        }
       }
       for (const buf of YounitEngine.tradesBySymbol.values()) {
         if (buf && Array.isArray(buf.trades) && buf.trades.length > 2500) {

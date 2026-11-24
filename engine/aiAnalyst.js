@@ -326,7 +326,13 @@ async function generateAutoSignalSummary(quant, dna, egx30Quote) {
 
   if (res.ok && res.text) {
     const out = { text: res.text, model: res.model, provider: res.provider || 'coarena', requestId: res.requestId || null, createdAt: now, score: quant.score };
+    if (aiSummaryCache.has(quant.symbol)) aiSummaryCache.delete(quant.symbol);
     aiSummaryCache.set(quant.symbol, out);
+    while (aiSummaryCache.size > 100) {
+      const oldestKey = aiSummaryCache.keys().next().value;
+      if (!oldestKey) break;
+      aiSummaryCache.delete(oldestKey);
+    }
     return out;
   }
   return null;
@@ -435,7 +441,7 @@ function buildDeepAnalyticalReport(question, quant, dna, egx30Quote, diagInfo = 
   }
 
   if (diagInfo.keyMissing) {
-    lines.push(`\nℹ️ *(تنبيه: لم يتم العثور على مفتاح \`GEMINI_API_KEY\` في بيئة السيرفر الحالية؛ تم توليد هذا التحليل مباشرة من محرك البيانات الكمية اللحظي للمنصة).*`);
+    lines.push(`\nℹ️ *(تنبيه: لم يتم العثور على مفتاح \`COARENA_API_KEY\` أو \`GEMINI_API_KEY\` في بيئة السيرفر الحالية؛ تم توليد هذا التحليل مباشرة من محرك البيانات الكمية اللحظي للمنصة).*`);
   } else if (diagInfo.error) {
     lines.push(`\n⚠️ *(حالة اتصال Gemini API: تعذر الوصول للنموذج الخارجي حالياً [${diagInfo.error.slice(0, 140)}] — تم عرض التحليل الكمي الكامل من بيانات السهم الحية).*`);
   }

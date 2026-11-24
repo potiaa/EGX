@@ -301,7 +301,8 @@
     "isAuctionStock": false,
     "sector": "موارد أساسية",
     "nameEn": "Ezz Steel",
-    "tvSymbol": "EGX:ESRS"
+    "tvSymbol": "EGX:ESRS",
+    "nameAr": "حديد عز"
   },
   {
     "symbol": "ORWE",
@@ -551,7 +552,8 @@
     "isAuctionStock": false,
     "sector": "اتصالات وإعلام وتكنولوجيا المعلومات",
     "nameEn": "B VENTURES FOR RESEARCH AND TECHNICAL SERVICES",
-    "tvSymbol": "EGX:B VENTURES FOR RESE"
+    "tvSymbol": "EGX:B VENTURES FOR RESE",
+    "nameAr": "بي فينشرز للأبحاث والخدمات الفنية"
   },
   {
     "symbol": "ARPI",
@@ -567,7 +569,8 @@
     "isAuctionStock": false,
     "sector": "خدمات ومنتجات صناعية وسيارات",
     "nameEn": "SOKHOR for Plastic Industries",
-    "tvSymbol": "EGX:ARPI"
+    "tvSymbol": "EGX:ARPI",
+    "nameAr": "الصخور للصناعات البلاستيكية"
   },
   {
     "symbol": "6TH OF OCTOBER FOR MARKETING",
@@ -583,7 +586,8 @@
     "isAuctionStock": false,
     "sector": "تجارة وموزعون",
     "nameEn": "6th of October for Marketing and Exhibitions",
-    "tvSymbol": "EGX:6TH OF OCTOBER FOR MARKETING"
+    "tvSymbol": "EGX:6TH OF OCTOBER FOR MARKETING",
+    "nameAr": "6 أكتوبر للتسويق وتنظيم المعارض"
   },
   {
     "symbol": "ACAP",
@@ -617,7 +621,8 @@
     "isAuctionStock": false,
     "sector": "موارد أساسية",
     "nameEn": "Abji for Chemical Industries and Polymers1",
-    "tvSymbol": "EGX:ABJI FOR CHEMICAL IN"
+    "tvSymbol": "EGX:ABJI FOR CHEMICAL IN",
+    "nameAr": "أبجي للصناعات الكيماوية والبوليمرات"
   },
   {
     "symbol": "ABU DHABI COMMERCIAL BANK - EGYPT",
@@ -633,7 +638,8 @@
     "isAuctionStock": false,
     "sector": "بنوك",
     "nameEn": "Abu Dhabi Commercial Bank - Egypt",
-    "tvSymbol": "EGX:ABU DHABI COMMERCIAL BANK - EGYPT"
+    "tvSymbol": "EGX:ABU DHABI COMMERCIAL BANK - EGYPT",
+    "nameAr": "بنك أبوظبي التجاري - مصر"
   },
   {
     "symbol": "ADIB",
@@ -667,7 +673,8 @@
     "isAuctionStock": false,
     "sector": "سياحة وترفيه",
     "nameEn": "ACOR FOR HOTEL",
-    "tvSymbol": "EGX:ACOR FOR HOTEL"
+    "tvSymbol": "EGX:ACOR FOR HOTEL",
+    "nameAr": "أكور للفنادق"
   },
   {
     "symbol": "ACRO",
@@ -737,7 +744,8 @@
     "isAuctionStock": false,
     "sector": "رعاية صحية وأدوية",
     "nameEn": "ADWIA",
-    "tvSymbol": "EGX:ADWIA - EGP"
+    "tvSymbol": "EGX:ADWIA - EGP",
+    "nameAr": "أدوية (جنيه مصري)"
   },
   {
     "symbol": "AEGIS INTEGRATED SEC",
@@ -753,7 +761,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Aegis Integrated Security Solutions and Services",
-    "tvSymbol": "EGX:AEGIS INTEGRATED SEC"
+    "tvSymbol": "EGX:AEGIS INTEGRATED SEC",
+    "nameAr": "إيجيس للحلول والخدمات الأمنية المتكاملة"
   },
   {
     "symbol": "AIRTEL GB00BKDRYJ4.7",
@@ -769,7 +778,8 @@
     "isAuctionStock": false,
     "sector": "اتصالات وإعلام وتكنولوجيا المعلومات",
     "nameEn": "AIRTEL AFRICA ORD",
-    "tvSymbol": "EGX:AIRTEL GB00BKDRYJ4.7"
+    "tvSymbol": "EGX:AIRTEL GB00BKDRYJ4.7",
+    "nameAr": "إيرتل أفريقيا (إيداعات)"
   },
   {
     "symbol": "AJWA",
@@ -803,7 +813,8 @@
     "isAuctionStock": false,
     "sector": "بنوك",
     "nameEn": "Al Ahli Bank of Kuwait - Egypt - Dollars",
-    "tvSymbol": "EGX:AL AHLI BANK OF KUWAIT - EGYPT - DOLLARS"
+    "tvSymbol": "EGX:AL AHLI BANK OF KUWAIT - EGYPT - DOLLARS",
+    "nameAr": "البنك الأهلي الكويتي - مصر (دولار)"
   },
   {
     "symbol": "AALR",
@@ -855,7 +866,8 @@
     "isAuctionStock": false,
     "sector": "طاقة وخدمات مساندة",
     "nameEn": "Al Karm for Electric Vehicle Charging1",
-    "tvSymbol": "EGX:AL KARM FOR ELECTRIC"
+    "tvSymbol": "EGX:AL KARM FOR ELECTRIC",
+    "nameAr": "الكرم لشحن السيارات الكهربائية 1"
   },
   {
     "symbol": "NARE",
@@ -943,7 +955,8 @@
     "isAuctionStock": false,
     "sector": "خدمات النقل والشحن",
     "nameEn": "Al Saar German Railways and its Accessories RCS",
-    "tvSymbol": "EGX:AL SAAR GERMAN RAILW"
+    "tvSymbol": "EGX:AL SAAR GERMAN RAILW",
+    "nameAr": "السار الألمانية للسكك الحديدية ومستلزماتها"
   },
   {
     "symbol": "ATLC",
@@ -977,7 +990,8 @@
     "isAuctionStock": false,
     "sector": "عقارات",
     "nameEn": "Al Tayseer Real Estate Finance",
-    "tvSymbol": "EGX:AL TAYSEER REAL ESTATE"
+    "tvSymbol": "EGX:AL TAYSEER REAL ESTATE",
+    "nameAr": "التيسير للتمويل العقاري"
   },
   {
     "symbol": "AL WADI AL GADID FOR",
@@ -993,7 +1007,8 @@
     "isAuctionStock": false,
     "sector": "طاقة وخدمات مساندة",
     "nameEn": "Al Wadi AL Gadid for mineral wealth, oil shale, and Adico",
-    "tvSymbol": "EGX:AL WADI AL GADID FOR"
+    "tvSymbol": "EGX:AL WADI AL GADID FOR",
+    "nameAr": "الوادي الجديد للثروة المعدنية والطفلة الزيتية"
   },
   {
     "symbol": "AL-AHLIYA FOR AGRICU",
@@ -1009,7 +1024,8 @@
     "isAuctionStock": false,
     "sector": "أغذية ومشروبات وتبغ",
     "nameEn": "Al-Ahliya for Agricultural Supplies and Agricultural Products",
-    "tvSymbol": "EGX:AL-AHLIYA FOR AGRICU"
+    "tvSymbol": "EGX:AL-AHLIYA FOR AGRICU",
+    "nameAr": "الأهلية للمستلزمات والمنتجات الزراعية"
   },
   {
     "symbol": "AAGR",
@@ -1025,7 +1041,8 @@
     "isAuctionStock": false,
     "sector": "أغذية ومشروبات وتبغ",
     "nameEn": "AL-Ahly Group for Modern Agriculture Issue 1",
-    "tvSymbol": "EGX:AAGR"
+    "tvSymbol": "EGX:AAGR",
+    "nameAr": "الأهلي للزراعة الحديثة - إصدار 1"
   },
   {
     "symbol": "AL-ASDIQA FOR THE MA",
@@ -1041,7 +1058,8 @@
     "isAuctionStock": false,
     "sector": "أغذية ومشروبات وتبغ",
     "nameEn": "Al-Asdiqa for the Manufacturing and Trading of Dairy Products",
-    "tvSymbol": "EGX:AL-ASDIQA FOR THE MA"
+    "tvSymbol": "EGX:AL-ASDIQA FOR THE MA",
+    "nameAr": "الأصدقاء لتصنيع وتجارة منتجات الألبان"
   },
   {
     "symbol": "AL-BITASH SPORTS CLU",
@@ -1057,7 +1075,8 @@
     "isAuctionStock": false,
     "sector": "سياحة وترفيه",
     "nameEn": "Al-Bitash Sports Club",
-    "tvSymbol": "EGX:AL-BITASH SPORTS CLU"
+    "tvSymbol": "EGX:AL-BITASH SPORTS CLU",
+    "nameAr": "نادي البيطاش الرياضي"
   },
   {
     "symbol": "AMES",
@@ -1091,7 +1110,8 @@
     "isAuctionStock": false,
     "sector": "بنوك",
     "nameEn": "ALEXANDRIA BANK",
-    "tvSymbol": "EGX:ALEXANDRIA BANK."
+    "tvSymbol": "EGX:ALEXANDRIA BANK.",
+    "nameAr": "بنك الإسكندرية"
   },
   {
     "symbol": "AXPH",
@@ -1161,7 +1181,8 @@
     "isAuctionStock": false,
     "sector": "موارد أساسية",
     "nameEn": "Alexandria for Chemicals Trading and Storage",
-    "tvSymbol": "EGX:ALEXANDRIA FOR CHEMI"
+    "tvSymbol": "EGX:ALEXANDRIA FOR CHEMI",
+    "nameAr": "الإسكندرية لتجارة وتخزين الكيماويات"
   },
   {
     "symbol": "ALXD",
@@ -1212,7 +1233,8 @@
     "isAuctionStock": false,
     "sector": "رعاية صحية وأدوية",
     "nameEn": "Alexandria Medical Services New Medical Center Subscription Rights 2",
-    "tvSymbol": "EGX:AMES_R2"
+    "tvSymbol": "EGX:AMES_R2",
+    "nameAr": "حق اكتتاب الإسكندرية للخدمات الطبية - 2"
   },
   {
     "symbol": "PETROMONT",
@@ -1228,7 +1250,8 @@
     "isAuctionStock": false,
     "sector": "طاقة وخدمات مساندة",
     "nameEn": "Alexandria Petroleum Maintenance - Petromont",
-    "tvSymbol": "EGX:PETROMONT"
+    "tvSymbol": "EGX:PETROMONT",
+    "nameAr": "الإسكندرية للصيانة البترولية - بترومنت"
   },
   {
     "symbol": "ALEX",
@@ -1280,7 +1303,8 @@
     "isAuctionStock": false,
     "sector": "خدمات النقل والشحن",
     "nameEn": "Alexandria Supply Chains",
-    "tvSymbol": "EGX:ALEXANDRIA SUPPLY CH"
+    "tvSymbol": "EGX:ALEXANDRIA SUPPLY CH",
+    "nameAr": "الإسكندرية لسلاسل الإمداد"
   },
   {
     "symbol": "AL-JAMAL MILLS COMPA",
@@ -1296,7 +1320,8 @@
     "isAuctionStock": false,
     "sector": "أغذية ومشروبات وتبغ",
     "nameEn": "Al-Jamal Mills Company for Food Industries and Premium Flour",
-    "tvSymbol": "EGX:AL-JAMAL MILLS COMPA"
+    "tvSymbol": "EGX:AL-JAMAL MILLS COMPA",
+    "nameAr": "مطاحن الجمل للصناعات الغذائية والدقيق الفاخر"
   },
   {
     "symbol": "AL-KARAM ELECTRIC VE",
@@ -1312,7 +1337,8 @@
     "isAuctionStock": false,
     "sector": "طاقة وخدمات مساندة",
     "nameEn": "Al-Karam Electric Vehicle Charging – issue2",
-    "tvSymbol": "EGX:AL-KARAM ELECTRIC VE"
+    "tvSymbol": "EGX:AL-KARAM ELECTRIC VE",
+    "nameAr": "الكرم لشحن السيارات الكهربائية - إصدار 2"
   },
   {
     "symbol": "AL-MAAMOURA FOR DEVE",
@@ -1328,7 +1354,8 @@
     "isAuctionStock": false,
     "sector": "سياحة وترفيه",
     "nameEn": "Al-Maamoura for Development and Tourism Development",
-    "tvSymbol": "EGX:MMHC"
+    "tvSymbol": "EGX:MMHC",
+    "nameAr": "المعمورة للتعمير والتنمية السياحية"
   },
   {
     "symbol": "AL-MUSTAQBAL PHARMAC",
@@ -1344,7 +1371,8 @@
     "isAuctionStock": false,
     "sector": "رعاية صحية وأدوية",
     "nameEn": "Al-Mustaqbal Pharmaceutical Industries",
-    "tvSymbol": "EGX:AL-MUSTAQBAL PHARMAC"
+    "tvSymbol": "EGX:AL-MUSTAQBAL PHARMAC",
+    "nameAr": "المستقبل للصناعات الدوائية"
   },
   {
     "symbol": "ANCC",
@@ -1466,7 +1494,8 @@
     "isAuctionStock": false,
     "sector": "مواد البناء",
     "nameEn": "Anter Cairo for Alamuniem Indust",
-    "tvSymbol": "EGX:ICAL"
+    "tvSymbol": "EGX:ICAL",
+    "nameAr": "عنتر كايرو لصناعة الألومنيوم"
   },
   {
     "symbol": "AQUA FOR TOURIST HOT",
@@ -1482,7 +1511,8 @@
     "isAuctionStock": false,
     "sector": "سياحة وترفيه",
     "nameEn": "Aqua for Tourist Hotels Issue 2",
-    "tvSymbol": "EGX:AQUA FOR TOURIST HOT"
+    "tvSymbol": "EGX:AQUA FOR TOURIST HOT",
+    "nameAr": "أكوا للفنادق السياحية - إصدار 2"
   },
   {
     "symbol": "ALUM",
@@ -1660,7 +1690,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Arab Gulf Investment",
-    "tvSymbol": "EGX:AGIN"
+    "tvSymbol": "EGX:AGIN",
+    "nameAr": "الخليج العربي للاستثمار"
   },
   {
     "symbol": "APSW",
@@ -1802,7 +1833,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Aspire Capital Holding for Financial Investments - 3 Subscription Rights",
-    "tvSymbol": "EGX:ASPI_R3"
+    "tvSymbol": "EGX:ASPI_R3",
+    "nameAr": "حق اكتتاب أسباير كابيتال القابضة للاستثمارات المالية - 3"
   },
   {
     "symbol": "AITG",
@@ -1818,7 +1850,8 @@
     "isAuctionStock": false,
     "sector": "تجارة وموزعون",
     "nameEn": "Assiut Islamic Trading",
-    "tvSymbol": "EGX:AITG"
+    "tvSymbol": "EGX:AITG",
+    "nameAr": "أسيوط الإسلامية للتجارة الوطنية"
   },
   {
     "symbol": "ATHEEL CONTACT CENTER",
@@ -1834,7 +1867,8 @@
     "isAuctionStock": false,
     "sector": "اتصالات وإعلام وتكنولوجيا المعلومات",
     "nameEn": "Atheel Contact Center",
-    "tvSymbol": "EGX:ATHEEL CONTACT CENTER"
+    "tvSymbol": "EGX:ATHEEL CONTACT CENTER",
+    "nameAr": "أثيل لخدمات مراكز الاتصال"
   },
   {
     "symbol": "AIFI",
@@ -1868,7 +1902,8 @@
     "isAuctionStock": false,
     "sector": "أغذية ومشروبات وتبغ",
     "nameEn": "Atlas Investment and Food Industries Subscription Rights 1",
-    "tvSymbol": "EGX:AIFI_R1"
+    "tvSymbol": "EGX:AIFI_R1",
+    "nameAr": "حق اكتتاب أطلس للاستثمار والصناعات الغذائية - 1"
   },
   {
     "symbol": "ATQAN FOR INQUIRIES",
@@ -1884,7 +1919,8 @@
     "isAuctionStock": false,
     "sector": "تجارة وموزعون",
     "nameEn": "Atqan For inquiries, collection and commercial operations",
-    "tvSymbol": "EGX:ATQAN FOR INQUIRIES"
+    "tvSymbol": "EGX:ATQAN FOR INQUIRIES",
+    "nameAr": "إتقان للاستعلام والتحصيل والعمليات التجارية"
   },
   {
     "symbol": "AUTO D COMPANY FOR I",
@@ -1900,7 +1936,8 @@
     "isAuctionStock": false,
     "sector": "تجارة وموزعون",
     "nameEn": "Auto D Company for Industry, Trade and Supplies",
-    "tvSymbol": "EGX:AUTO D COMPANY FOR I"
+    "tvSymbol": "EGX:AUTO D COMPANY FOR I",
+    "nameAr": "أوتو دي للصناعة والتجارة والتوريدات"
   },
   {
     "symbol": "AVIA PARTNER MERCHAN",
@@ -1916,7 +1953,8 @@
     "isAuctionStock": false,
     "sector": "خدمات النقل والشحن",
     "nameEn": "Avia Partner Merchant Services",
-    "tvSymbol": "EGX:AVIA PARTNER MERCHAN"
+    "tvSymbol": "EGX:AVIA PARTNER MERCHAN",
+    "nameAr": "أفيا بارتنر لخدمات التجار"
   },
   {
     "symbol": "AYULAY GREEN CITY FO",
@@ -1932,7 +1970,8 @@
     "isAuctionStock": false,
     "sector": "سياحة وترفيه",
     "nameEn": "Ayulay Green City for Trading and Land Transport",
-    "tvSymbol": "EGX:AYULAY GREEN CITY FO"
+    "tvSymbol": "EGX:AYULAY GREEN CITY FO",
+    "nameAr": "أيولاي جرين سيتي للتجارة والنقل البري"
   },
   {
     "symbol": "BINV",
@@ -1966,7 +2005,8 @@
     "isAuctionStock": false,
     "sector": "مقاولات وإنشاءات هندسية",
     "nameEn": "Bahna International Engineering",
-    "tvSymbol": "EGX:BAHNA INTERNATIONAL"
+    "tvSymbol": "EGX:BAHNA INTERNATIONAL",
+    "nameAr": "بهنا الدولية للهندسة"
   },
   {
     "symbol": "BALAD TECHNOLOGIES",
@@ -1982,7 +2022,8 @@
     "isAuctionStock": false,
     "sector": "اتصالات وإعلام وتكنولوجيا المعلومات",
     "nameEn": "BALAD TECHNOLOGIES",
-    "tvSymbol": "EGX:BALAD TECHNOLOGIES"
+    "tvSymbol": "EGX:BALAD TECHNOLOGIES",
+    "nameAr": "بلد تكنولوجيز"
   },
   {
     "symbol": "BQDC",
@@ -2015,7 +2056,8 @@
     "isAuctionStock": false,
     "sector": "عقارات",
     "nameEn": "Bedaya Real Estate Finance",
-    "tvSymbol": "EGX:BEDAYA REAL ESTATE FINANCE..."
+    "tvSymbol": "EGX:BEDAYA REAL ESTATE FINANCE...",
+    "nameAr": "بداية للتمويل العقاري"
   },
   {
     "symbol": "BEIT FOR SHIPPING",
@@ -2031,7 +2073,8 @@
     "isAuctionStock": false,
     "sector": "خدمات النقل والشحن",
     "nameEn": "BEIT FOR SHIPPING AND LOGISTICS",
-    "tvSymbol": "EGX:BEIT FOR SHIPPING"
+    "tvSymbol": "EGX:BEIT FOR SHIPPING",
+    "nameAr": "بيت للشحن واللوجستيات"
   },
   {
     "symbol": "BTFH",
@@ -2065,7 +2108,8 @@
     "isAuctionStock": false,
     "sector": "خدمات ومنتجات صناعية وسيارات",
     "nameEn": "BME Battery Manufacturing",
-    "tvSymbol": "EGX:BME BATTERY MANUFACT"
+    "tvSymbol": "EGX:BME BATTERY MANUFACT",
+    "nameAr": "بي إم إي لتصنيع البطاريات"
   },
   {
     "symbol": "BONY",
@@ -2099,7 +2143,8 @@
     "isAuctionStock": false,
     "sector": "سياحة وترفيه",
     "nameEn": "B-URN Burn Sports",
-    "tvSymbol": "EGX:B-URN BURN SPORTS"
+    "tvSymbol": "EGX:B-URN BURN SPORTS",
+    "nameAr": "بي إيرن للخدمات الرياضية"
   },
   {
     "symbol": "CAIRO CAPITAL FINANCIAL INVESTMENTS",
@@ -2115,7 +2160,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Cairo Capital For Financial Investments",
-    "tvSymbol": "EGX:CAIRO CAPITAL FINANCIAL INVESTMENTS"
+    "tvSymbol": "EGX:CAIRO CAPITAL FINANCIAL INVESTMENTS",
+    "nameAr": "كايرو كابيتال للاستثمارات المالية"
   },
   {
     "symbol": "CAIRO CAPITAL",
@@ -2131,7 +2177,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Cairo Capital for Securities Brokerage",
-    "tvSymbol": "EGX:CAIRO CAPITAL"
+    "tvSymbol": "EGX:CAIRO CAPITAL",
+    "nameAr": "كايرو كابيتال لتداول الأوراق المالية"
   },
   {
     "symbol": "CIRF",
@@ -2147,7 +2194,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Cairo Development and Investment",
-    "tvSymbol": "EGX:CIRF"
+    "tvSymbol": "EGX:CIRF",
+    "nameAr": "القاهرة للتنمية والاستثمار"
   },
   {
     "symbol": "CAED",
@@ -2271,7 +2319,8 @@
     "isAuctionStock": false,
     "sector": "عقارات",
     "nameEn": "Canadian gulf real estate investment co subscription right-1",
-    "tvSymbol": "EGX:CCRS_R1"
+    "tvSymbol": "EGX:CCRS_R1",
+    "nameAr": "حق اكتتاب الخليجية الكندية للاستثمار العقاري العربي - 1"
   },
   {
     "symbol": "CSAG",
@@ -2323,7 +2372,8 @@
     "isAuctionStock": false,
     "sector": "موارد أساسية",
     "nameEn": "Chemical Industries Development - Sid",
-    "tvSymbol": "EGX:CID"
+    "tvSymbol": "EGX:CID",
+    "nameAr": "تنمية الصناعات الكيماوية - سيد"
   },
   {
     "symbol": "CCAP2",
@@ -2339,7 +2389,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Citadel Capital For Financial Consults - 2",
-    "tvSymbol": "EGX:CCAP2"
+    "tvSymbol": "EGX:CCAP2",
+    "nameAr": "القلعة للاستشارات المالية - إصدار 2"
   },
   {
     "symbol": "CITY CLUB FOR SPORTS",
@@ -2355,7 +2406,8 @@
     "isAuctionStock": false,
     "sector": "سياحة وترفيه",
     "nameEn": "City Club for Sports Facilities Management",
-    "tvSymbol": "EGX:CITY CLUB FOR SPORTS"
+    "tvSymbol": "EGX:CITY CLUB FOR SPORTS",
+    "nameAr": "سيتي كلوب لإدارة المنشآت الرياضية"
   },
   {
     "symbol": "COMMERCIAL INTERNATIONAL BANK FUTURES-SEPTEMBER 20",
@@ -2371,7 +2423,8 @@
     "isAuctionStock": false,
     "sector": "بنوك",
     "nameEn": "Commercial International Bank Futures - September 2026.",
-    "tvSymbol": "EGX:COMMERCIAL INTERNATIONAL BANK FUTURES-SEPTEMBER 20"
+    "tvSymbol": "EGX:COMMERCIAL INTERNATIONAL BANK FUTURES-SEPTEMBER 20",
+    "nameAr": "عقود مستقبلية للبنك التجاري الدولي - سبتمبر 2026"
   },
   {
     "symbol": "CONCRETE FASHION GROUP EGP",
@@ -2387,7 +2440,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Concrete Fashion Group for Investments and Industrial Co., Ltd",
-    "tvSymbol": "EGX:CONCRETE FASHION GROUP EGP"
+    "tvSymbol": "EGX:CONCRETE FASHION GROUP EGP",
+    "nameAr": "كونكريت فاشون جروب للاستثمارات التجارية والصناعية"
   },
   {
     "symbol": "CFGH",
@@ -2457,7 +2511,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Cooper Investment and Cooperative Company Subscription Rights-2",
-    "tvSymbol": "EGX:COPR_R2"
+    "tvSymbol": "EGX:COPR_R2",
+    "nameAr": "حق اكتتاب كوبر للاستثمار التجاري والتطوير العقاري - 2"
   },
   {
     "symbol": "CRST",
@@ -2563,7 +2618,8 @@
     "isAuctionStock": false,
     "sector": "سياحة وترفيه",
     "nameEn": "Desert for Tourism-Mexico",
-    "tvSymbol": "EGX:DESERT FOR TOURISM-M"
+    "tvSymbol": "EGX:DESERT FOR TOURISM-M",
+    "nameAr": "ديزرت للسياحة - المكسيك"
   },
   {
     "symbol": "DAPH",
@@ -2597,7 +2653,8 @@
     "isAuctionStock": false,
     "sector": "اتصالات وإعلام وتكنولوجيا المعلومات",
     "nameEn": "DIAMOND FOR ELECTRONIC.",
-    "tvSymbol": "EGX:DIAMOND FOR ELECTRONIC."
+    "tvSymbol": "EGX:DIAMOND FOR ELECTRONIC.",
+    "nameAr": "دايموند للأنظمة الإلكترونية"
   },
   {
     "symbol": "DSCW",
@@ -2649,7 +2706,8 @@
     "isAuctionStock": false,
     "sector": "تجارة وموزعون",
     "nameEn": "Dina For the retail trading",
-    "tvSymbol": "EGX:DINA FOR THE RETAIL"
+    "tvSymbol": "EGX:DINA FOR THE RETAIL",
+    "nameAr": "دينا لتجارة التجزئة"
   },
   {
     "symbol": "DPK PHARMA",
@@ -2665,7 +2723,8 @@
     "isAuctionStock": false,
     "sector": "رعاية صحية وأدوية",
     "nameEn": "DPK Pharma",
-    "tvSymbol": "EGX:DPK PHARMA"
+    "tvSymbol": "EGX:DPK PHARMA",
+    "nameAr": "دي بي كيه فارما للأدوية"
   },
   {
     "symbol": "EFIH",
@@ -2717,7 +2776,8 @@
     "isAuctionStock": false,
     "sector": "عقارات",
     "nameEn": "East Land for Urban and",
-    "tvSymbol": "EGX:EAST LAND FOR URBAN"
+    "tvSymbol": "EGX:EAST LAND FOR URBAN",
+    "nameAr": "إيست لاند للتنمية العمرانية"
   },
   {
     "symbol": "ECO CONSULTING AND T",
@@ -2733,7 +2793,8 @@
     "isAuctionStock": false,
     "sector": "خدمات ومنتجات صناعية وسيارات",
     "nameEn": "Eco Consulting and Training",
-    "tvSymbol": "EGX:ECO CONSULTING AND T"
+    "tvSymbol": "EGX:ECO CONSULTING AND T",
+    "nameAr": "إيكو للاستشارات والتدريب"
   },
   {
     "symbol": "ECO VILLA TRADING",
@@ -2749,7 +2810,8 @@
     "isAuctionStock": false,
     "sector": "تجارة وموزعون",
     "nameEn": "Eco Villa Trading",
-    "tvSymbol": "EGX:ECO VILLA TRADING"
+    "tvSymbol": "EGX:ECO VILLA TRADING",
+    "nameAr": "إيكو فيلا للتجارة"
   },
   {
     "symbol": "EDGE EXCLUSIVE",
@@ -2765,7 +2827,8 @@
     "isAuctionStock": false,
     "sector": "عقارات",
     "nameEn": "Edge Exclusive for Real Estate Brokerage and Consulting",
-    "tvSymbol": "EGX:EDGE EXCLUSIVE"
+    "tvSymbol": "EGX:EDGE EXCLUSIVE",
+    "nameAr": "إيدج إكسكلوسيف للوساطة والاستشارات العقارية"
   },
   {
     "symbol": "EDITA FROZEN FOOD",
@@ -2781,7 +2844,8 @@
     "isAuctionStock": false,
     "sector": "أغذية ومشروبات وتبغ",
     "nameEn": "Edita Frozen Food Industries",
-    "tvSymbol": "EGX:EDITA FROZEN FOOD"
+    "tvSymbol": "EGX:EDITA FROZEN FOOD",
+    "nameAr": "إيديتا للصناعات الغذائية المجمدة"
   },
   {
     "symbol": "EFG SECURITIZATION BONDS P2-B5-S1A",
@@ -2797,7 +2861,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "EFG Securitization Bonds - P2-B5-S1A-767130000 EGP Fixed 22.20",
-    "tvSymbol": "EGX:EFG SECURITIZATION BONDS P2-B5-S1A"
+    "tvSymbol": "EGX:EFG SECURITIZATION BONDS P2-B5-S1A",
+    "nameAr": "سندات توريق إي إف جي - الإصدار P2-B5-S1A"
   },
   {
     "symbol": "EGX30ETF",
@@ -2813,7 +2878,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "EGX 30 INDEX ETF",
-    "tvSymbol": "EGX:EGX30ETF"
+    "tvSymbol": "EGX:EGX30ETF",
+    "nameAr": "صندوق مؤشر EGX 30 المتداول"
   },
   {
     "symbol": "EGAL",
@@ -2900,7 +2966,8 @@
     "isAuctionStock": false,
     "sector": "مقاولات وإنشاءات هندسية",
     "nameEn": "Egypt Italy for Construction and Development issue1",
-    "tvSymbol": "EGX:EGYPT ITALY FOR CONSTRUCTION AND DEVELOPMENT"
+    "tvSymbol": "EGX:EGYPT ITALY FOR CONSTRUCTION AND DEVELOPMENT",
+    "nameAr": "مصر إيطاليا للإنشاء والتعمير - إصدار 1"
   },
   {
     "symbol": "EGYPT ITALY FOR ITAL",
@@ -2916,7 +2983,8 @@
     "isAuctionStock": false,
     "sector": "خدمات ومنتجات صناعية وسيارات",
     "nameEn": "Egypt Italy for Italian Furniture and Decoration, Issue 1",
-    "tvSymbol": "EGX:EGYPT ITALY FOR ITAL"
+    "tvSymbol": "EGX:EGYPT ITALY FOR ITAL",
+    "nameAr": "مصر إيطاليا للأثاث والديكور - إصدار 1"
   },
   {
     "symbol": "EGYPT ITALY FOR URBAN DEVELOPMENT",
@@ -2932,7 +3000,8 @@
     "isAuctionStock": false,
     "sector": "عقارات",
     "nameEn": "Egypt Italy for Urban Development",
-    "tvSymbol": "EGX:EGYPT ITALY FOR URBAN DEVELOPMENT"
+    "tvSymbol": "EGX:EGYPT ITALY FOR URBAN DEVELOPMENT",
+    "nameAr": "مصر إيطاليا للتنمية العمرانية"
   },
   {
     "symbol": "EGYPT ITALY REAL EST",
@@ -2948,7 +3017,8 @@
     "isAuctionStock": false,
     "sector": "عقارات",
     "nameEn": "Egypt Italy Real Estate Investment Issue 2",
-    "tvSymbol": "EGX:EGYPT ITALY REAL EST"
+    "tvSymbol": "EGX:EGYPT ITALY REAL EST",
+    "nameAr": "مصر إيطاليا للاستثمار العقاري - إصدار 2"
   },
   {
     "symbol": "EGYPT ITALY RED SEA",
@@ -2964,7 +3034,8 @@
     "isAuctionStock": false,
     "sector": "سياحة وترفيه",
     "nameEn": "Egypt Italy Red Sea Tourism Projects",
-    "tvSymbol": "EGX:EGYPT ITALY RED SEA"
+    "tvSymbol": "EGX:EGYPT ITALY RED SEA",
+    "nameAr": "مصر إيطاليا للمشروعات السياحية بالبحر الأحمر"
   },
   {
     "symbol": "EGYPT OF THE FUTURE",
@@ -2980,7 +3051,8 @@
     "isAuctionStock": false,
     "sector": "اتصالات وإعلام وتكنولوجيا المعلومات",
     "nameEn": "Egypt of the Future for Integrated Digital Solutions",
-    "tvSymbol": "EGX:EGYPT OF THE FUTURE"
+    "tvSymbol": "EGX:EGYPT OF THE FUTURE",
+    "nameAr": "مصر المستقبل للحلول الرقمية المتكاملة"
   },
   {
     "symbol": "RMTV",
@@ -3015,7 +3087,8 @@
     "sector": "خدمات تعليمية",
     "nameEn": "Egypt platform for education",
     "tvSymbol": "EGX:EEP",
-    "logoid": "egypt-education-platform-eep"
+    "logoid": "egypt-education-platform-eep",
+    "nameAr": "المنصة المصرية للتعليم"
   },
   {
     "symbol": "ESAC",
@@ -3049,7 +3122,8 @@
     "isAuctionStock": false,
     "sector": "خدمات تعليمية",
     "nameEn": "Egypt-Africa Education Systems Project - Issuance 2",
-    "tvSymbol": "EGX:EGYPT-AFRICA EDUCATI"
+    "tvSymbol": "EGX:EGYPT-AFRICA EDUCATI",
+    "nameAr": "مصر أفريقيا لنظم التعليم - إصدار 2"
   },
   {
     "symbol": "EASB",
@@ -3137,7 +3211,8 @@
     "isAuctionStock": false,
     "sector": "طاقة وخدمات مساندة",
     "nameEn": "Egyptian drilling E.D.C",
-    "tvSymbol": "EGX:EGYPTIAN DRILLING"
+    "tvSymbol": "EGX:EGYPTIAN DRILLING",
+    "nameAr": "الحفر المصرية (E.D.C)"
   },
   {
     "symbol": "ELEC",
@@ -3189,7 +3264,8 @@
     "isAuctionStock": false,
     "sector": "مقاولات وإنشاءات هندسية",
     "nameEn": "Egyptian for Engineering and Contracting",
-    "tvSymbol": "EGX:EGYPTIAN FOR ENGINEE"
+    "tvSymbol": "EGX:EGYPTIAN FOR ENGINEE",
+    "nameAr": "المصرية للهندسة والمقاولات"
   },
   {
     "symbol": "EFAC",
@@ -3223,7 +3299,8 @@
     "isAuctionStock": false,
     "sector": "سياحة وترفيه",
     "nameEn": "Egyptian General Company for Tourism and Hotels - EGOTH",
-    "tvSymbol": "EGX:EGOTH"
+    "tvSymbol": "EGX:EGOTH",
+    "nameAr": "المصرية العامة للسياحة والفنادق - إيجوث"
   },
   {
     "symbol": "EGBE",
@@ -3347,7 +3424,8 @@
     "isAuctionStock": false,
     "sector": "تجارة وموزعون",
     "nameEn": "Egyptian Markets Company",
-    "tvSymbol": "EGX:EGY MARKETS"
+    "tvSymbol": "EGX:EGY MARKETS",
+    "nameAr": "الأسواق المصرية (EGY Markets)"
   },
   {
     "symbol": "MPRC",
@@ -3435,7 +3513,8 @@
     "isAuctionStock": false,
     "sector": "عقارات",
     "nameEn": "Egyptian Real Estate Group Bearer Shares",
-    "tvSymbol": "EGX:AREHA"
+    "tvSymbol": "EGX:AREHA",
+    "nameAr": "المجموعة العقارية المصرية (لحامله)"
   },
   {
     "symbol": "ESGI",
@@ -3451,7 +3530,8 @@
     "isAuctionStock": false,
     "sector": "خدمات ومنتجات صناعية وسيارات",
     "nameEn": "Egyptian Starch & Glucose Manufacturing Company",
-    "tvSymbol": "EGX:ESGI"
+    "tvSymbol": "EGX:ESGI",
+    "nameAr": "المصرية لصناعة النشا والجلوكوز"
   },
   {
     "symbol": "EGYPTIANS FOR HEALTHCARE SERVICES.",
@@ -3467,7 +3547,8 @@
     "isAuctionStock": false,
     "sector": "رعاية صحية وأدوية",
     "nameEn": "Egyptians for healthcare services",
-    "tvSymbol": "EGX:EGYPTIANS FOR HEALTHCARE SERVICES."
+    "tvSymbol": "EGX:EGYPTIANS FOR HEALTHCARE SERVICES.",
+    "nameAr": "المصريون لخدمات الرعاية الصحية"
   },
   {
     "symbol": "EHDR",
@@ -3501,7 +3582,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Egypt-Italy Holding Group for Financial Investments",
-    "tvSymbol": "EGX:EGYPT-ITALY HOLDING"
+    "tvSymbol": "EGX:EGYPT-ITALY HOLDING",
+    "nameAr": "مصر إيطاليا القابضة للاستثمارات المالية"
   },
   {
     "symbol": "AFDI",
@@ -3553,7 +3635,8 @@
     "isAuctionStock": false,
     "sector": "خدمات النقل والشحن",
     "nameEn": "El Alamein for Ports and Yachts Management",
-    "tvSymbol": "EGX:EL ALAMEIN FOR PORTS AND YACHTS MANAGEMENT"
+    "tvSymbol": "EGX:EL ALAMEIN FOR PORTS AND YACHTS MANAGEMENT",
+    "nameAr": "العلمين لإدارة الموانئ واليخوت"
   },
   {
     "symbol": "APPF",
@@ -3658,7 +3741,8 @@
     "isAuctionStock": false,
     "sector": "خدمات ومنتجات صناعية وسيارات",
     "nameEn": "El Nasr Transformers El Maco",
-    "tvSymbol": "EGX:NASR"
+    "tvSymbol": "EGX:NASR",
+    "nameAr": "النصر لصناعة المحولات - الماكو"
   },
   {
     "symbol": "OBRI",
@@ -3692,7 +3776,8 @@
     "isAuctionStock": false,
     "sector": "سياحة وترفيه",
     "nameEn": "El Sewedy Wings For Hotel - 1",
-    "tvSymbol": "EGX:EL SEWEDY WINGS FOR HOTEL - 1"
+    "tvSymbol": "EGX:EL SEWEDY WINGS FOR HOTEL - 1",
+    "nameAr": "السويدي وينجز للفنادق - 1"
   },
   {
     "symbol": "EL SEWEDY WINGS FOR HOTEL - 2",
@@ -3708,7 +3793,8 @@
     "isAuctionStock": false,
     "sector": "سياحة وترفيه",
     "nameEn": "El Sewedy Wings For Hotel - 2",
-    "tvSymbol": "EGX:EL SEWEDY WINGS FOR HOTEL - 2"
+    "tvSymbol": "EGX:EL SEWEDY WINGS FOR HOTEL - 2",
+    "nameAr": "السويدي وينجز للفنادق - 2"
   },
   {
     "symbol": "SPHT",
@@ -3777,7 +3863,8 @@
     "isAuctionStock": false,
     "sector": "طاقة وخدمات مساندة",
     "nameEn": "Electricity Sales and Distribution Division",
-    "tvSymbol": "EGX:ELECTRICITY SALES AN"
+    "tvSymbol": "EGX:ELECTRICITY SALES AN",
+    "nameAr": "قطاع مبيعات وتوزيع الكهرباء"
   },
   {
     "symbol": "ECAP",
@@ -3811,7 +3898,8 @@
     "isAuctionStock": false,
     "sector": "مواد البناء",
     "nameEn": "EL-Khawmia For Cement Company",
-    "tvSymbol": "EGX:NCEM"
+    "tvSymbol": "EGX:NCEM",
+    "nameAr": "القومية للأسمنت"
   },
   {
     "symbol": "EOSB",
@@ -3863,7 +3951,8 @@
     "isAuctionStock": false,
     "sector": "عقارات",
     "nameEn": "Emerald for Real Estate Investment",
-    "tvSymbol": "EGX:EMRI"
+    "tvSymbol": "EGX:EMRI",
+    "nameAr": "إميرالد للاستثمار العقاري"
   },
   {
     "symbol": "ENERGIA SPECIALIZED",
@@ -3879,7 +3968,8 @@
     "isAuctionStock": false,
     "sector": "خدمات ومنتجات صناعية وسيارات",
     "nameEn": "Energia Specialized Cables El Sewedy - 1",
-    "tvSymbol": "EGX:ENERGIA SPECIALIZED"
+    "tvSymbol": "EGX:ENERGIA SPECIALIZED",
+    "nameAr": "إنيرجيا للكابلات المتخصصة - السويدي 1"
   },
   {
     "symbol": "ENGINEERING COMPANY FOR INDUSTRY.",
@@ -3895,7 +3985,8 @@
     "isAuctionStock": false,
     "sector": "مقاولات وإنشاءات هندسية",
     "nameEn": "Engineering Company for Industry",
-    "tvSymbol": "EGX:ENGINEERING COMPANY FOR INDUSTRY."
+    "tvSymbol": "EGX:ENGINEERING COMPANY FOR INDUSTRY.",
+    "nameAr": "الشركة الهندسية للصناعة"
   },
   {
     "symbol": "ENPPI",
@@ -3911,7 +4002,8 @@
     "isAuctionStock": false,
     "sector": "مقاولات وإنشاءات هندسية",
     "nameEn": "Engineering for Petroleum and Chemical Industries - Enppi",
-    "tvSymbol": "EGX:ENPI"
+    "tvSymbol": "EGX:ENPI",
+    "nameAr": "الهندسية للصناعات البترولية والكيماوية - إنبي"
   },
   {
     "symbol": "ENGC",
@@ -3999,7 +4091,8 @@
     "isAuctionStock": false,
     "sector": "رعاية صحية وأدوية",
     "nameEn": "Farko Bee International",
-    "tvSymbol": "EGX:FARKO BEE INTERNATIO"
+    "tvSymbol": "EGX:FARKO BEE INTERNATIO",
+    "nameAr": "فاركو بي الدولية"
   },
   {
     "symbol": "FAWRY FOR BUSINESS T",
@@ -4015,7 +4108,8 @@
     "isAuctionStock": false,
     "sector": "اتصالات وإعلام وتكنولوجيا المعلومات",
     "nameEn": "Fawry for Business Transaction Technology",
-    "tvSymbol": "EGX:FAWRY FOR BUSINESS T"
+    "tvSymbol": "EGX:FAWRY FOR BUSINESS T",
+    "nameAr": "فوري لتكنولوجيا معاملات الأعمال"
   },
   {
     "symbol": "FAWRY FOR CLASSIFICA",
@@ -4031,7 +4125,8 @@
     "isAuctionStock": false,
     "sector": "اتصالات وإعلام وتكنولوجيا المعلومات",
     "nameEn": "Fawry for Classification and Andanalysis",
-    "tvSymbol": "EGX:FAWRY FOR CLASSIFICA"
+    "tvSymbol": "EGX:FAWRY FOR CLASSIFICA",
+    "nameAr": "فوري للتصنيف والتحليل"
   },
   {
     "symbol": "FAWRY FOR INTEGRATED SYSTEM",
@@ -4047,7 +4142,8 @@
     "isAuctionStock": false,
     "sector": "اتصالات وإعلام وتكنولوجيا المعلومات",
     "nameEn": "Fawry For integrated systems",
-    "tvSymbol": "EGX:FAWRY FOR INTEGRATED SYSTEM"
+    "tvSymbol": "EGX:FAWRY FOR INTEGRATED SYSTEM",
+    "nameAr": "فوري للأنظمة المتكاملة"
   },
   {
     "symbol": "FAWRY HOLDING COMPAN",
@@ -4063,7 +4159,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Fawry Holding Company for Financial Investments",
-    "tvSymbol": "EGX:FAWRY HOLDING COMPAN"
+    "tvSymbol": "EGX:FAWRY HOLDING COMPAN",
+    "nameAr": "فوري القابضة للاستثمارات المالية"
   },
   {
     "symbol": "FELIX PRINT FOR PRIN",
@@ -4079,7 +4176,8 @@
     "isAuctionStock": false,
     "sector": "ورق ومواد تعبئة وتغليف",
     "nameEn": "Felix Print for Printing",
-    "tvSymbol": "EGX:FELIX PRINT FOR PRIN"
+    "tvSymbol": "EGX:FELIX PRINT FOR PRIN",
+    "nameAr": "فيليكس برينت للطباعة"
   },
   {
     "symbol": "FERC",
@@ -4113,7 +4211,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Fixed Rate Bond Semi-Annual Issue date: 17/02/2026 Maturity date: 17/02/2029",
-    "tvSymbol": "EGX:FBD-S17022029"
+    "tvSymbol": "EGX:FBD-S17022029",
+    "nameAr": "سندات خزانة بعائد ثابت (استحقاق 17/02/2029)"
   },
   {
     "symbol": "FCMD",
@@ -4183,7 +4282,8 @@
     "isAuctionStock": false,
     "sector": "سياحة وترفيه",
     "nameEn": "geneyal tours",
-    "tvSymbol": "EGX:GETO"
+    "tvSymbol": "EGX:GETO",
+    "nameAr": "جينيال تورز للسياحة"
   },
   {
     "symbol": "GIHD",
@@ -4217,7 +4317,8 @@
     "isAuctionStock": false,
     "sector": "سياحة وترفيه",
     "nameEn": "Ghazl El Mahalla for Football",
-    "tvSymbol": "EGX:GHAZL EL MAHALLA"
+    "tvSymbol": "EGX:GHAZL EL MAHALLA",
+    "nameAr": "غزل المحلة لكرة القدم"
   },
   {
     "symbol": "GTEX",
@@ -4251,7 +4352,8 @@
     "isAuctionStock": false,
     "sector": "اتصالات وإعلام وتكنولوجيا المعلومات",
     "nameEn": "Giza For Systems Issue 3",
-    "tvSymbol": "EGX:GIZA FOR SYSTEMS"
+    "tvSymbol": "EGX:GIZA FOR SYSTEMS",
+    "nameAr": "جيزة للأنظمة - إصدار 3"
   },
   {
     "symbol": "GGCC",
@@ -4285,7 +4387,8 @@
     "isAuctionStock": false,
     "sector": "اتصالات وإعلام وتكنولوجيا المعلومات",
     "nameEn": "GIZA SYSTEMS Issue 1",
-    "tvSymbol": "EGX:GIZA SYSTEM"
+    "tvSymbol": "EGX:GIZA SYSTEM",
+    "nameAr": "جيزة للأنظمة - إصدار 1"
   },
   {
     "symbol": "BIOC",
@@ -4319,7 +4422,8 @@
     "isAuctionStock": false,
     "sector": "ورق ومواد تعبئة وتغليف",
     "nameEn": "Global printing and packaging materials",
-    "tvSymbol": "EGX:IPPM"
+    "tvSymbol": "EGX:IPPM",
+    "nameAr": "العالمية للطباعة ومواد التغليف"
   },
   {
     "symbol": "GTHE",
@@ -4389,7 +4493,8 @@
     "isAuctionStock": false,
     "sector": "سياحة وترفيه",
     "nameEn": "Golden Coast Sokhna Tourism Investment CO",
-    "tvSymbol": "EGX:GOCO"
+    "tvSymbol": "EGX:GOCO",
+    "nameAr": "جولدن كوست السخنة للاستثمار السياحي"
   },
   {
     "symbol": "GPPL",
@@ -4477,7 +4582,8 @@
     "isAuctionStock": false,
     "sector": "منسوجات وسلع معمرة",
     "nameEn": "GRAMS TEXTILE",
-    "tvSymbol": "EGX:GRAMS"
+    "tvSymbol": "EGX:GRAMS",
+    "nameAr": "جرامز للمنسوجات"
   },
   {
     "symbol": "GRCA",
@@ -4511,7 +4617,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Granite Holding for Financial Investments",
-    "tvSymbol": "EGX:GRANITE"
+    "tvSymbol": "EGX:GRANITE",
+    "nameAr": "جرانيت القابضة للاستثمارات المالية"
   },
   {
     "symbol": "GROV",
@@ -4545,7 +4652,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Guardian Eagle Security",
-    "tvSymbol": "EGX:GUARDIAN EAGLE SECURITY"
+    "tvSymbol": "EGX:GUARDIAN EAGLE SECURITY",
+    "nameAr": "جارديان إيجل للأمن والحراسة"
   },
   {
     "symbol": "H ALLAM",
@@ -4561,7 +4669,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Hassan Allam Holding",
-    "tvSymbol": "EGX:H ALLAM"
+    "tvSymbol": "EGX:H ALLAM",
+    "nameAr": "حسن علام القابضة"
   },
   {
     "symbol": "HAWK INVESTMENT AND",
@@ -4577,7 +4686,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Hawk Investment and Development-ISSUE2",
-    "tvSymbol": "EGX:HAWK INVESTMENT AND"
+    "tvSymbol": "EGX:HAWK INVESTMENT AND",
+    "nameAr": "هوك للاستثمار والتطوير - إصدار 2"
   },
   {
     "symbol": "SUCE",
@@ -4611,7 +4721,8 @@
     "isAuctionStock": false,
     "sector": "مواد البناء",
     "nameEn": "Heidelberg Materials-Suez Cement-Right 1",
-    "tvSymbol": "EGX:SUCE_R1"
+    "tvSymbol": "EGX:SUCE_R1",
+    "nameAr": "حق اكتتاب السويس للأسمنت - 1"
   },
   {
     "symbol": "HOOK FOUR FOR FERTIL",
@@ -4627,7 +4738,8 @@
     "isAuctionStock": false,
     "sector": "موارد أساسية",
     "nameEn": "Hook Four for Fertilizers, Chemicals and Agricultural Products",
-    "tvSymbol": "EGX:HOOK FOUR FOR FERTIL"
+    "tvSymbol": "EGX:HOOK FOUR FOR FERTIL",
+    "nameAr": "هوك فور للأسمدة والكيماويات والمنتجات الزراعية"
   },
   {
     "symbol": "HDBK",
@@ -4679,7 +4791,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Integrated Diagnostics Holdings PLC",
-    "tvSymbol": "EGX:IDHC"
+    "tvSymbol": "EGX:IDHC",
+    "nameAr": "التشخيص المتكاملة القابضة (IDHC)"
   },
   {
     "symbol": "IFAP",
@@ -4713,7 +4826,8 @@
     "isAuctionStock": false,
     "sector": "أغذية ومشروبات وتبغ",
     "nameEn": "International Agriculture Subscription Right 2",
-    "tvSymbol": "EGX:IFAP_R2"
+    "tvSymbol": "EGX:IFAP_R2",
+    "nameAr": "حق اكتتاب الدولية للمحاصيل الزراعية - 2"
   },
   {
     "symbol": "ICID",
@@ -4801,7 +4915,8 @@
     "isAuctionStock": false,
     "sector": "اتصالات وإعلام وتكنولوجيا المعلومات",
     "nameEn": "Invident Digital Solutions Egypt",
-    "tvSymbol": "EGX:INVIDENT DIGITAL SOL"
+    "tvSymbol": "EGX:INVIDENT DIGITAL SOL",
+    "nameAr": "إنفيدنت للحلول الرقمية - مصر"
   },
   {
     "symbol": "ISMQ",
@@ -4871,7 +4986,8 @@
     "isAuctionStock": false,
     "sector": "سياحة وترفيه",
     "nameEn": "ISMALIAA FOR TOURIST",
-    "tvSymbol": "EGX:ISMALIAA FOR TOURIST"
+    "tvSymbol": "EGX:ISMALIAA FOR TOURIST",
+    "nameAr": "الإسماعيلية للاستثمار السياحي"
   },
   {
     "symbol": "ITALIAN AL GOUM FOR",
@@ -4887,7 +5003,8 @@
     "isAuctionStock": false,
     "sector": "سياحة وترفيه",
     "nameEn": "Italian Al Goum for Hotel Management",
-    "tvSymbol": "EGX:ITALIAN AL GOUM FOR"
+    "tvSymbol": "EGX:ITALIAN AL GOUM FOR",
+    "nameAr": "الإيطالية القومية لإدارة الفنادق"
   },
   {
     "symbol": "AZM FOR TRADING AND  DISTRIBUTION",
@@ -4903,7 +5020,8 @@
     "isAuctionStock": false,
     "sector": "تجارة وموزعون",
     "nameEn": "IZM For Trading and  Distribution",
-    "tvSymbol": "EGX:AZM FOR TRADING AND  DISTRIBUTION"
+    "tvSymbol": "EGX:AZM FOR TRADING AND  DISTRIBUTION",
+    "nameAr": "أزم للتجارة والتوزيع"
   },
   {
     "symbol": "GDWA",
@@ -4991,7 +5109,8 @@
     "isAuctionStock": false,
     "sector": "خدمات تعليمية",
     "nameEn": "Kent College Egypt for Schools",
-    "tvSymbol": "EGX:KENT COLLEGE EGYPT F"
+    "tvSymbol": "EGX:KENT COLLEGE EGYPT F",
+    "nameAr": "كينت كوليدج مصر للمدارس"
   },
   {
     "symbol": "KORA",
@@ -5025,7 +5144,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Kurtk security systems",
-    "tvSymbol": "EGX:KURTK SECURITY SYSTEMS"
+    "tvSymbol": "EGX:KURTK SECURITY SYSTEMS",
+    "nameAr": "كورتك للأنظمة الأمنية"
   },
   {
     "symbol": "LCSW",
@@ -5059,7 +5179,8 @@
     "isAuctionStock": false,
     "sector": "أغذية ومشروبات وتبغ",
     "nameEn": "Lotus Agricultural Development and Investment Subscription Right 1",
-    "tvSymbol": "EGX:LUTS_R1"
+    "tvSymbol": "EGX:LUTS_R1",
+    "nameAr": "حق اكتتاب لوتس للتنمية والاستثمار الزراعي - 1"
   },
   {
     "symbol": "LOTUS COMPANY",
@@ -5075,7 +5196,8 @@
     "isAuctionStock": false,
     "sector": "عقارات",
     "nameEn": "Lotus Company for Contracting and Real Estate Investments",
-    "tvSymbol": "EGX:LOTUS COMPANY"
+    "tvSymbol": "EGX:LOTUS COMPANY",
+    "nameAr": "لوتس للمقاولات والاستثمارات العقارية"
   },
   {
     "symbol": "LUTS",
@@ -5127,7 +5249,8 @@
     "isAuctionStock": false,
     "sector": "أغذية ومشروبات وتبغ",
     "nameEn": "M&M Food Industries",
-    "tvSymbol": "EGX:M&M FOOD INDUSTRIES"
+    "tvSymbol": "EGX:M&M FOOD INDUSTRIES",
+    "nameAr": "إم آند إم للصناعات الغذائية"
   },
   {
     "symbol": "M",
@@ -5143,7 +5266,8 @@
     "isAuctionStock": false,
     "sector": "سياحة وترفيه",
     "nameEn": "M.C. Travel Moussa Coast",
-    "tvSymbol": "EGX:M"
+    "tvSymbol": "EGX:M",
+    "nameAr": "إم سي ترافيل موسى كوست"
   },
   {
     "symbol": "MAC FOR MOBILITY MAN",
@@ -5159,7 +5283,8 @@
     "isAuctionStock": false,
     "sector": "خدمات ومنتجات صناعية وسيارات",
     "nameEn": "MAC For Mobility Manufacturing",
-    "tvSymbol": "EGX:MAC FOR MOBILITY MAN"
+    "tvSymbol": "EGX:MAC FOR MOBILITY MAN",
+    "nameAr": "ماك لتصنيع وسائل النقل"
   },
   {
     "symbol": "MAC INTERNATIONAL",
@@ -5175,7 +5300,8 @@
     "isAuctionStock": false,
     "sector": "تجارة وموزعون",
     "nameEn": "Mac International for Import and Export",
-    "tvSymbol": "EGX:MAC INTERNATIONAL"
+    "tvSymbol": "EGX:MAC INTERNATIONAL",
+    "nameAr": "ماك الدولية للاستيراد والتصدير"
   },
   {
     "symbol": "MCRO",
@@ -5209,7 +5335,8 @@
     "isAuctionStock": false,
     "sector": "عقارات",
     "nameEn": "Manaj for Real Estate Development",
-    "tvSymbol": "EGX:MANAJ FOR REAL ESTAT"
+    "tvSymbol": "EGX:MANAJ FOR REAL ESTAT",
+    "nameAr": "ماناج للتطوير العقاري"
   },
   {
     "symbol": "MANDRIM MOTORS",
@@ -5225,7 +5352,8 @@
     "isAuctionStock": false,
     "sector": "تجارة وموزعون",
     "nameEn": "Mandrim Motors for Car Import and Trade",
-    "tvSymbol": "EGX:MANDRIM MOTORS"
+    "tvSymbol": "EGX:MANDRIM MOTORS",
+    "nameAr": "ماندريم موتورز لاستيراد وتجارة السيارات"
   },
   {
     "symbol": "MPCO",
@@ -5259,7 +5387,8 @@
     "isAuctionStock": false,
     "sector": "أغذية ومشروبات وتبغ",
     "nameEn": "Manutti Foods Industries",
-    "tvSymbol": "EGX:MANUTTI FOODS INDUST"
+    "tvSymbol": "EGX:MANUTTI FOODS INDUST",
+    "nameAr": "مانوتي للصناعات الغذائية"
   },
   {
     "symbol": "MOIL",
@@ -5329,7 +5458,8 @@
     "isAuctionStock": false,
     "sector": "اتصالات وإعلام وتكنولوجيا المعلومات",
     "nameEn": "MDP Digital Payments .",
-    "tvSymbol": "EGX:MDP DIGITAL PAYMENTS"
+    "tvSymbol": "EGX:MDP DIGITAL PAYMENTS",
+    "nameAr": "إم دي بي للمدفوعات الرقمية"
   },
   {
     "symbol": "MEPA",
@@ -5363,7 +5493,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Mediterranean Securities Trading",
-    "tvSymbol": "EGX:MEDITERRANEAN SECURI"
+    "tvSymbol": "EGX:MEDITERRANEAN SECURI",
+    "nameAr": "البحر المتوسط لتداول الأوراق المالية"
   },
   {
     "symbol": "MPCI",
@@ -5433,7 +5564,8 @@
     "isAuctionStock": false,
     "sector": "سياحة وترفيه",
     "nameEn": "Middle East Ras Al Hikma for Tourism Investment",
-    "tvSymbol": "EGX:MIDDLE EAST RAS AL H"
+    "tvSymbol": "EGX:MIDDLE EAST RAS AL H",
+    "nameAr": "الشرق الأوسط رأس الحكمة للاستثمار السياحي"
   },
   {
     "symbol": "CEFM",
@@ -5557,7 +5689,8 @@
     "isAuctionStock": false,
     "sector": "خدمات ومنتجات صناعية وسيارات",
     "nameEn": "Misr Conditioning Miraco",
-    "tvSymbol": "EGX:MRCO"
+    "tvSymbol": "EGX:MRCO",
+    "nameAr": "مصر لصناعة التبريد والتكييف - ميراكو"
   },
   {
     "symbol": "MFSC",
@@ -5591,7 +5724,8 @@
     "isAuctionStock": false,
     "sector": "مقاولات وإنشاءات هندسية",
     "nameEn": "Misr for construction and building equipments",
-    "tvSymbol": "EGX:MISR FOR CONSTRUCTION AND BUILDING EQUIPMENTS"
+    "tvSymbol": "EGX:MISR FOR CONSTRUCTION AND BUILDING EQUIPMENTS",
+    "nameAr": "مصر للإنشاءات ومعدات البناء"
   },
   {
     "symbol": "MFPC",
@@ -5643,7 +5777,8 @@
     "isAuctionStock": false,
     "sector": "سياحة وترفيه",
     "nameEn": "Misr Italia for Tourism Development – ​​Mousa Coast",
-    "tvSymbol": "EGX:MISR ITALIA FOR TOUR"
+    "tvSymbol": "EGX:MISR ITALIA FOR TOUR",
+    "nameAr": "مصر إيطاليا للتنمية السياحية - موسى كوست"
   },
   {
     "symbol": "MKIT",
@@ -5695,7 +5830,8 @@
     "isAuctionStock": false,
     "sector": "موارد أساسية",
     "nameEn": "Mitad Helwan Rolling metals",
-    "tvSymbol": "EGX:MITAD"
+    "tvSymbol": "EGX:MITAD",
+    "nameAr": "ميتاد حلوان لدرفلة المعادن"
   },
   {
     "symbol": "HALN",
@@ -5711,7 +5847,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "MNT HALAN  Tech Holding",
-    "tvSymbol": "EGX:HALN"
+    "tvSymbol": "EGX:HALN",
+    "nameAr": "إم إن تي حالا القابضة للتكنولوجيا"
   },
   {
     "symbol": "WATP",
@@ -5763,7 +5900,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Musanada  for Security Services",
-    "tvSymbol": "EGX:MUSANADA  FOR SECURI"
+    "tvSymbol": "EGX:MUSANADA  FOR SECURI",
+    "nameAr": "مساندة للخدمات الأمنية"
   },
   {
     "symbol": "NAHO",
@@ -5797,7 +5935,8 @@
     "isAuctionStock": false,
     "sector": "خدمات النقل والشحن",
     "nameEn": "Nafith Egypt",
-    "tvSymbol": "EGX:NAFITH EGYPT"
+    "tvSymbol": "EGX:NAFITH EGYPT",
+    "nameAr": "نافذ مصر للخدمات اللوجستية"
   },
   {
     "symbol": "KRDI",
@@ -5849,7 +5988,8 @@
     "isAuctionStock": false,
     "sector": "أغذية ومشروبات وتبغ",
     "nameEn": "National Co. for maize products",
-    "tvSymbol": "EGX:NCMP"
+    "tvSymbol": "EGX:NCMP",
+    "nameAr": "الوطنية لمنتجات الذرة"
   },
   {
     "symbol": "NDRL",
@@ -5937,7 +6077,8 @@
     "isAuctionStock": false,
     "sector": "خدمات النقل والشحن",
     "nameEn": "National Shipping Company Subscription Rights 1",
-    "tvSymbol": "EGX:NANA_R1"
+    "tvSymbol": "EGX:NANA_R1",
+    "nameAr": "حق اكتتاب الوطنية للشحن والتفريغ - 1"
   },
   {
     "symbol": "IDRE",
@@ -5971,7 +6112,8 @@
     "isAuctionStock": false,
     "sector": "خدمات ومنتجات صناعية وسيارات",
     "nameEn": "New Mac",
-    "tvSymbol": "EGX:NEW MAC"
+    "tvSymbol": "EGX:NEW MAC",
+    "nameAr": "نيو ماك للصناعة"
   },
   {
     "symbol": "NCGC",
@@ -6005,7 +6147,8 @@
     "isAuctionStock": false,
     "sector": "عقارات",
     "nameEn": "Nile Development",
-    "tvSymbol": "EGX:NILE DEVELOPMENT"
+    "tvSymbol": "EGX:NILE DEVELOPMENT",
+    "nameAr": "النيل للتطوير العقاري"
   },
   {
     "symbol": "NIPH_R2",
@@ -6021,7 +6164,8 @@
     "isAuctionStock": false,
     "sector": "رعاية صحية وأدوية",
     "nameEn": "Nile Pharmaceuticals and Chemical Industries Subscription Rights - Nile - 2",
-    "tvSymbol": "EGX:NIPH_R2"
+    "tvSymbol": "EGX:NIPH_R2",
+    "nameAr": "حق اكتتاب النيل للأدوية والصناعات الكيماوية - 2"
   },
   {
     "symbol": "EGSA",
@@ -6055,7 +6199,8 @@
     "isAuctionStock": false,
     "sector": "عقارات",
     "nameEn": "North Africa For Real Estate Investment",
-    "tvSymbol": "EGX:NOAF"
+    "tvSymbol": "EGX:NOAF",
+    "nameAr": "شمال أفريقيا للاستثمار العقاري"
   },
   {
     "symbol": "MILS",
@@ -6107,7 +6252,8 @@
     "isAuctionStock": false,
     "sector": "سياحة وترفيه",
     "nameEn": "NOS Nations of Skay",
-    "tvSymbol": "EGX:NOS NATIONS OF SKAY"
+    "tvSymbol": "EGX:NOS NATIONS OF SKAY",
+    "nameAr": "نوشنز أوف سكاي للسياحة"
   },
   {
     "symbol": "NINH",
@@ -6176,7 +6322,8 @@
     "isAuctionStock": false,
     "sector": "طاقة وخدمات مساندة",
     "nameEn": "Obelisk Solar Power.",
-    "tvSymbol": "EGX:OBELISK SOLAR POWER."
+    "tvSymbol": "EGX:OBELISK SOLAR POWER.",
+    "nameAr": "أوبيليسك للطاقة الشمسية"
   },
   {
     "symbol": "OLFI",
@@ -6210,7 +6357,8 @@
     "isAuctionStock": false,
     "sector": "عقارات",
     "nameEn": "Obour subscription right for real estate investment 3",
-    "tvSymbol": "EGX:OBRI_R3"
+    "tvSymbol": "EGX:OBRI_R3",
+    "nameAr": "حق اكتتاب العبور للاستثمار العقاري - 3"
   },
   {
     "symbol": "OCPH",
@@ -6262,7 +6410,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Oden For investment and development",
-    "tvSymbol": "EGX:ODID"
+    "tvSymbol": "EGX:ODID",
+    "nameAr": "أودن للاستثمار والتنمية"
   },
   {
     "symbol": "KASABF",
@@ -6278,7 +6427,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Oden Investment Fund  - Kasab",
-    "tvSymbol": "EGX:KASABF"
+    "tvSymbol": "EGX:KASABF",
+    "nameAr": "صندوق استثمار أودن - كسب"
   },
   {
     "symbol": "OFFSHORE PETROLEUM SERVICES-",
@@ -6294,7 +6444,8 @@
     "isAuctionStock": false,
     "sector": "طاقة وخدمات مساندة",
     "nameEn": "Offshore petroleum services",
-    "tvSymbol": "EGX:PMSC"
+    "tvSymbol": "EGX:PMSC",
+    "nameAr": "خدمات البترول البحرية"
   },
   {
     "symbol": "ODHN",
@@ -6310,7 +6461,8 @@
     "isAuctionStock": false,
     "sector": "عقارات",
     "nameEn": "OHDN ADR",
-    "tvSymbol": "EGX:ODHN"
+    "tvSymbol": "EGX:ODHN",
+    "nameAr": "أوراسكوم للتنمية القابضة (إيداعات)"
   },
   {
     "symbol": "ONSITE CONTRACTING",
@@ -6326,7 +6478,8 @@
     "isAuctionStock": false,
     "sector": "مقاولات وإنشاءات هندسية",
     "nameEn": "Onsite Contracting and Engineering Consulting",
-    "tvSymbol": "EGX:ONSITE CONTRACTING"
+    "tvSymbol": "EGX:ONSITE CONTRACTING",
+    "nameAr": "أون سايت للمقاولات والاستشارات الهندسية"
   },
   {
     "symbol": "OPTION TRAVEL",
@@ -6342,7 +6495,8 @@
     "isAuctionStock": false,
     "sector": "سياحة وترفيه",
     "nameEn": "Option Travel",
-    "tvSymbol": "EGX:OPTION TRAVEL"
+    "tvSymbol": "EGX:OPTION TRAVEL",
+    "nameAr": "أوبشن ترافيل للسياحة"
   },
   {
     "symbol": "ORAS",
@@ -6394,7 +6548,8 @@
     "isAuctionStock": false,
     "sector": "سياحة وترفيه",
     "nameEn": "P.K.L For Restaurants - Issuance 2",
-    "tvSymbol": "EGX:P"
+    "tvSymbol": "EGX:P",
+    "nameAr": "بي كيه إل للمطاعم - إصدار 2"
   },
   {
     "symbol": "PACH",
@@ -6428,7 +6583,8 @@
     "isAuctionStock": false,
     "sector": "عقارات",
     "nameEn": "People and Places Real Estate Development",
-    "tvSymbol": "EGX:PEOPLE AND PLACES"
+    "tvSymbol": "EGX:PEOPLE AND PLACES",
+    "nameAr": "بيبل آند بليسيز للتطوير العقاري"
   },
   {
     "symbol": "PETROJET-",
@@ -6444,7 +6600,8 @@
     "isAuctionStock": false,
     "sector": "طاقة وخدمات مساندة",
     "nameEn": "Petroleum Projects and Technical Consulting - Petrojet",
-    "tvSymbol": "EGX:PETROJET-"
+    "tvSymbol": "EGX:PETROJET-",
+    "nameAr": "المشروعات البترولية والاستشارات الفنية - بتروجت"
   },
   {
     "symbol": "PTCC",
@@ -6460,7 +6617,8 @@
     "isAuctionStock": false,
     "sector": "اتصالات وإعلام وتكنولوجيا المعلومات",
     "nameEn": "PHARAOH TECK",
-    "tvSymbol": "EGX:PTCC"
+    "tvSymbol": "EGX:PTCC",
+    "nameAr": "فارو تيك للاتصالات وتكنولوجيا المعلومات"
   },
   {
     "symbol": "PRDC",
@@ -6512,7 +6670,8 @@
     "isAuctionStock": false,
     "sector": "رعاية صحية وأدوية",
     "nameEn": "Premium Healthcare Group 1 Subscription Right",
-    "tvSymbol": "EGX:PHGC_R1"
+    "tvSymbol": "EGX:PHGC_R1",
+    "nameAr": "حق اكتتاب بريميم هيلثكير جروب - 1"
   },
   {
     "symbol": "PRMH",
@@ -6546,7 +6705,8 @@
     "isAuctionStock": false,
     "sector": "أغذية ومشروبات وتبغ",
     "nameEn": "Pures Food, Beverage and Water Industries",
-    "tvSymbol": "EGX:PURES FOOD, BEVERAGE"
+    "tvSymbol": "EGX:PURES FOOD, BEVERAGE",
+    "nameAr": "بيورز لصناعة الأغذية والمشروبات والمياه"
   },
   {
     "symbol": "PHTV",
@@ -6598,7 +6758,8 @@
     "isAuctionStock": false,
     "sector": "أغذية ومشروبات وتبغ",
     "nameEn": "Quality Foods for Trade and Industry ISS1",
-    "tvSymbol": "EGX:QUALITY FOODS----"
+    "tvSymbol": "EGX:QUALITY FOODS----",
+    "nameAr": "كواليتي فودز للتجارة والصناعة - إصدار 1"
   },
   {
     "symbol": "QUALITY FOODS ISSUE",
@@ -6614,7 +6775,8 @@
     "isAuctionStock": false,
     "sector": "أغذية ومشروبات وتبغ",
     "nameEn": "Quality Foods for Trade and Industry, Issue 2",
-    "tvSymbol": "EGX:QUALITY FOODS ISSUE"
+    "tvSymbol": "EGX:QUALITY FOODS ISSUE",
+    "nameAr": "كواليتي فودز للتجارة والصناعة - إصدار 2"
   },
   {
     "symbol": "QUATTRO FOR ENGINEER",
@@ -6630,7 +6792,8 @@
     "isAuctionStock": false,
     "sector": "مقاولات وإنشاءات هندسية",
     "nameEn": "quattro for engineering and tech",
-    "tvSymbol": "EGX:QUATTRO FOR ENGINEER"
+    "tvSymbol": "EGX:QUATTRO FOR ENGINEER",
+    "nameAr": "كواترو للهندسة والتكنولوجيا"
   },
   {
     "symbol": "QUICK FUEL",
@@ -6646,7 +6809,8 @@
     "isAuctionStock": false,
     "sector": "طاقة وخدمات مساندة",
     "nameEn": "Quick Fuel for Trading and Distribution of Petroleum Products",
-    "tvSymbol": "EGX:QUICK FUEL"
+    "tvSymbol": "EGX:QUICK FUEL",
+    "nameAr": "كويك فيول لتجارة وتوزيع المنتجات البترولية"
   },
   {
     "symbol": "RTVC",
@@ -6734,7 +6898,8 @@
     "isAuctionStock": false,
     "sector": "مقاولات وإنشاءات هندسية",
     "nameEn": "Redcon Construction – 5th Edition",
-    "tvSymbol": "EGX:REDCON CONSTRUCTION"
+    "tvSymbol": "EGX:REDCON CONSTRUCTION",
+    "nameAr": "ريدكون للتعمير - الإصدار الخامس"
   },
   {
     "symbol": "REDCON STEEL FOR MET",
@@ -6750,7 +6915,8 @@
     "isAuctionStock": false,
     "sector": "موارد أساسية",
     "nameEn": "Redcon Steel for Metal Industries - Issuance 2",
-    "tvSymbol": "EGX:REDCON STEEL FOR MET"
+    "tvSymbol": "EGX:REDCON STEEL FOR MET",
+    "nameAr": "ريدكون ستيل للصناعات المعدنية - إصدار 2"
   },
   {
     "symbol": "REDWOOD FOR REAL ESTATE.",
@@ -6766,7 +6932,8 @@
     "isAuctionStock": false,
     "sector": "عقارات",
     "nameEn": "Redwood For Real Estate Consulting",
-    "tvSymbol": "EGX:REDWOOD FOR REAL ESTATE."
+    "tvSymbol": "EGX:REDWOOD FOR REAL ESTATE.",
+    "nameAr": "ريدوود للاستشارات العقارية"
   },
   {
     "symbol": "EDBM_1R",
@@ -6782,7 +6949,8 @@
     "isAuctionStock": false,
     "sector": "مواد البناء",
     "nameEn": "Righ Egyptian for Developing Building Materials Lift Slab",
-    "tvSymbol": "EGX:EDBM_1R"
+    "tvSymbol": "EGX:EDBM_1R",
+    "nameAr": "حق اكتتاب المصرية لتطوير صناعة البناء - ليفت سلاب 1"
   },
   {
     "symbol": "EDBM_R2",
@@ -6798,7 +6966,8 @@
     "isAuctionStock": false,
     "sector": "مواد البناء",
     "nameEn": "Righ Egyptian for Developing Building Materials Lift Slab 2",
-    "tvSymbol": "EGX:EDBM_R2"
+    "tvSymbol": "EGX:EDBM_R2",
+    "nameAr": "حق اكتتاب المصرية لتطوير صناعة البناء - ليفت سلاب 2"
   },
   {
     "symbol": "EDBM_R3",
@@ -6814,7 +6983,8 @@
     "isAuctionStock": false,
     "sector": "مواد البناء",
     "nameEn": "Righ Egyptian for Developing Building Materials Lift Slab -3",
-    "tvSymbol": "EGX:EDBM_R3"
+    "tvSymbol": "EGX:EDBM_R3",
+    "nameAr": "حق اكتتاب المصرية لتطوير صناعة البناء - ليفت سلاب 3"
   },
   {
     "symbol": "ESAC_R1",
@@ -6830,7 +7000,8 @@
     "isAuctionStock": false,
     "sector": "اتصالات وإعلام وتكنولوجيا المعلومات",
     "nameEn": "Right Egypt South Africa Telecom/delisted on13/02/2017",
-    "tvSymbol": "EGX:ESAC_R1"
+    "tvSymbol": "EGX:ESAC_R1",
+    "nameAr": "حق اكتتاب مصر جنوب أفريقيا للاتصالات - 1"
   },
   {
     "symbol": "ELEC_1R",
@@ -6846,7 +7017,8 @@
     "isAuctionStock": false,
     "sector": "طاقة وخدمات مساندة",
     "nameEn": "Right Egyptian Electric Cables Company",
-    "tvSymbol": "EGX:ELEC_1R"
+    "tvSymbol": "EGX:ELEC_1R",
+    "nameAr": "حق اكتتاب الكابلات الكهربائية المصرية - 1"
   },
   {
     "symbol": "EDBM_R4",
@@ -6862,7 +7034,8 @@
     "isAuctionStock": false,
     "sector": "مواد البناء",
     "nameEn": "Right Egyptian for Developing Building Materials Lift Slap4",
-    "tvSymbol": "EGX:EDBM_R4"
+    "tvSymbol": "EGX:EDBM_R4",
+    "nameAr": "حق اكتتاب المصرية لتطوير صناعة البناء - ليفت سلاب 4"
   },
   {
     "symbol": "NCCW_R1",
@@ -6878,7 +7051,8 @@
     "isAuctionStock": false,
     "sector": "مقاولات وإنشاءات هندسية",
     "nameEn": "Right for Al-Nasr Company for Civil Works -1",
-    "tvSymbol": "EGX:NCCW_R1"
+    "tvSymbol": "EGX:NCCW_R1",
+    "nameAr": "حق اكتتاب النصر للأعمال المدنية - 1"
   },
   {
     "symbol": "KORA_R1",
@@ -6894,7 +7068,8 @@
     "isAuctionStock": false,
     "sector": "طاقة وخدمات مساندة",
     "nameEn": "Right for Korra Energy and Investment Projects -1",
-    "tvSymbol": "EGX:KORA_R1"
+    "tvSymbol": "EGX:KORA_R1",
+    "nameAr": "حق اكتتاب قرة لمشروعات الطاقة والاستثمار - 1"
   },
   {
     "symbol": "KZPC_R1",
@@ -6910,7 +7085,8 @@
     "isAuctionStock": false,
     "sector": "موارد أساسية",
     "nameEn": "Right Kafr El Zayat Pesticides And Chemicals Company",
-    "tvSymbol": "EGX:KZPC_R1"
+    "tvSymbol": "EGX:KZPC_R1",
+    "nameAr": "حق اكتتاب كفر الزيات للمبيدات والكيماويات - 1"
   },
   {
     "symbol": "NIPH_R1",
@@ -6926,7 +7102,8 @@
     "isAuctionStock": false,
     "sector": "رعاية صحية وأدوية",
     "nameEn": "Right Nile for Pharmaceuticals and Chemical Industries - Nile",
-    "tvSymbol": "EGX:NIPH_R1"
+    "tvSymbol": "EGX:NIPH_R1",
+    "nameAr": "حق اكتتاب النيل للأدوية والصناعات الكيماوية - 1"
   },
   {
     "symbol": "ADIB_R3",
@@ -6942,7 +7119,8 @@
     "isAuctionStock": false,
     "sector": "بنوك",
     "nameEn": "Right of Abu Dhabi Islamic Bank - Egypt-3",
-    "tvSymbol": "EGX:ADIB_R3"
+    "tvSymbol": "EGX:ADIB_R3",
+    "nameAr": "حق اكتتاب مصرف أبوظبي الإسلامي - مصر 3"
   },
   {
     "symbol": "SPIN_R1",
@@ -6958,7 +7136,8 @@
     "isAuctionStock": false,
     "sector": "منسوجات وسلع معمرة",
     "nameEn": "Right of Alexandria Spinning & Weaving Company ( SPINALEX )",
-    "tvSymbol": "EGX:SPIN_R1"
+    "tvSymbol": "EGX:SPIN_R1",
+    "nameAr": "حق اكتتاب الإسكندرية للغزل والنسيج - سبينالكس 1"
   },
   {
     "symbol": "PHAR_R1",
@@ -6974,7 +7153,8 @@
     "isAuctionStock": false,
     "sector": "رعاية صحية وأدوية",
     "nameEn": "Right of Egyptian International Pharmaceutical Industries (EIPCO)",
-    "tvSymbol": "EGX:PHAR_R1"
+    "tvSymbol": "EGX:PHAR_R1",
+    "nameAr": "حق اكتتاب المصرية الدولية للصناعات الدوائية - إيبيكو 1"
   },
   {
     "symbol": "PHAR_R2",
@@ -6990,7 +7170,8 @@
     "isAuctionStock": false,
     "sector": "رعاية صحية وأدوية",
     "nameEn": "Right of Egyptian International Pharmaceutical Industries Company - EIPICO-2",
-    "tvSymbol": "EGX:PHAR_R2"
+    "tvSymbol": "EGX:PHAR_R2",
+    "nameAr": "حق اكتتاب المصرية الدولية للصناعات الدوائية - إيبيكو 2"
   },
   {
     "symbol": "ESGI_1",
@@ -7006,7 +7187,8 @@
     "isAuctionStock": false,
     "sector": "خدمات ومنتجات صناعية وسيارات",
     "nameEn": "Right of Egyptian Starch & Glucose Manufacturing Company",
-    "tvSymbol": "EGX:ESGI_1"
+    "tvSymbol": "EGX:ESGI_1",
+    "nameAr": "حق اكتتاب المصرية لصناعة النشا والجلوكوز - 1"
   },
   {
     "symbol": "EHDR_R1",
@@ -7022,7 +7204,8 @@
     "isAuctionStock": false,
     "sector": "عقارات",
     "nameEn": "Right of EGYPTIANS HOUSING DEVELOPMENT&RECONSTRUCTION",
-    "tvSymbol": "EGX:EHDR_R1"
+    "tvSymbol": "EGX:EHDR_R1",
+    "nameAr": "حق اكتتاب المصريين للإسكان والتنمية والتعمير - 1"
   },
   {
     "symbol": "ENGC_R1",
@@ -7038,7 +7221,8 @@
     "isAuctionStock": false,
     "sector": "مقاولات وإنشاءات هندسية",
     "nameEn": "Right of Engineering Industries - ICON",
-    "tvSymbol": "EGX:ENGC_R1"
+    "tvSymbol": "EGX:ENGC_R1",
+    "nameAr": "حق اكتتاب الصناعات الهندسية المعمارية - إيكون 1"
   },
   {
     "symbol": "IEEC_R2",
@@ -7054,7 +7238,8 @@
     "isAuctionStock": false,
     "sector": "مقاولات وإنشاءات هندسية",
     "nameEn": "Right of INDUSTRIAL ENGENERING CONSTRUCTION2",
-    "tvSymbol": "EGX:IEEC_R2"
+    "tvSymbol": "EGX:IEEC_R2",
+    "nameAr": "حق اكتتاب الهندسية للإنشاءات الصناعية - 2"
   },
   {
     "symbol": "ICID_R1",
@@ -7070,7 +7255,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Right of International Co For Investment & development",
-    "tvSymbol": "EGX:ICID_R1"
+    "tvSymbol": "EGX:ICID_R1",
+    "nameAr": "حق اكتتاب الدولية للاستثمار والتنمية - 1"
   },
   {
     "symbol": "RIGHT OF ISLAMIC CHE",
@@ -7086,7 +7272,8 @@
     "isAuctionStock": false,
     "sector": "رعاية صحية وأدوية",
     "nameEn": "Right of Islamic chemicals and medical supplies - 1",
-    "tvSymbol": "EGX:RIGHT OF ISLAMIC CHE"
+    "tvSymbol": "EGX:RIGHT OF ISLAMIC CHE",
+    "nameAr": "حق اكتتاب الإسلامية للكيماويات والمستلزمات الطبية - 1"
   },
   {
     "symbol": "MCRO_R1",
@@ -7102,7 +7289,8 @@
     "isAuctionStock": false,
     "sector": "رعاية صحية وأدوية",
     "nameEn": "Right of Macro Group for pharmaceuticals - Macro Capital1",
-    "tvSymbol": "EGX:MCRO_R1"
+    "tvSymbol": "EGX:MCRO_R1",
+    "nameAr": "حق اكتتاب ماكرو جروب للمستحضرات الطبية - ماكرو كابيتال 1"
   },
   {
     "symbol": "SNFI_R1",
@@ -7118,7 +7306,8 @@
     "isAuctionStock": false,
     "sector": "أغذية ومشروبات وتبغ",
     "nameEn": "Right of Souhag National Food Industries",
-    "tvSymbol": "EGX:SNFI_R1"
+    "tvSymbol": "EGX:SNFI_R1",
+    "nameAr": "حق اكتتاب سوهاج الوطنية للصناعات الغذائية - 1"
   },
   {
     "symbol": "EGCH_R2",
@@ -7134,7 +7323,8 @@
     "isAuctionStock": false,
     "sector": "موارد أساسية",
     "nameEn": "Right of the Egyptian Chemical Industries Company - Kima 2",
-    "tvSymbol": "EGX:EGCH_R2"
+    "tvSymbol": "EGX:EGCH_R2",
+    "nameAr": "حق اكتتاب الصناعات الكيماوية المصرية - كيما 2"
   },
   {
     "symbol": "EGCH_R3",
@@ -7150,7 +7340,8 @@
     "isAuctionStock": false,
     "sector": "موارد أساسية",
     "nameEn": "Right of the Egyptian Chemical Industries Company - Kima 3",
-    "tvSymbol": "EGX:EGCH_R3"
+    "tvSymbol": "EGX:EGCH_R3",
+    "nameAr": "حق اكتتاب الصناعات الكيماوية المصرية - كيما 3"
   },
   {
     "symbol": "RIGHT OF THE GLASS INDUSTRY",
@@ -7166,7 +7357,8 @@
     "isAuctionStock": false,
     "sector": "مواد البناء",
     "nameEn": "Right of the Middle East Company for the glass industry",
-    "tvSymbol": "EGX:RIGHT OF THE GLASS INDUSTRY"
+    "tvSymbol": "EGX:RIGHT OF THE GLASS INDUSTRY",
+    "nameAr": "حق اكتتاب الشرق الأوسط لصناعة الزجاج - 1"
   },
   {
     "symbol": "MEGM_R2",
@@ -7182,7 +7374,8 @@
     "isAuctionStock": false,
     "sector": "مواد البناء",
     "nameEn": "Right of the Middle East Company for the glass industry-2",
-    "tvSymbol": "EGX:MEGM_R2"
+    "tvSymbol": "EGX:MEGM_R2",
+    "nameAr": "حق اكتتاب الشرق الأوسط لصناعة الزجاج - 2"
   },
   {
     "symbol": "RUBX_R",
@@ -7198,7 +7391,8 @@
     "isAuctionStock": false,
     "sector": "خدمات ومنتجات صناعية وسيارات",
     "nameEn": "Right Robex Global for Plastic and Acrylic-1",
-    "tvSymbol": "EGX:RUBX_R"
+    "tvSymbol": "EGX:RUBX_R",
+    "nameAr": "حق اكتتاب روبكس العالمية لتصنيع البلاستيك والأكريلك - 1"
   },
   {
     "symbol": "SCEM_1R",
@@ -7214,7 +7408,8 @@
     "isAuctionStock": false,
     "sector": "مواد البناء",
     "nameEn": "Right Sinai Cement Co.",
-    "tvSymbol": "EGX:SCEM_1R"
+    "tvSymbol": "EGX:SCEM_1R",
+    "nameAr": "حق اكتتاب أسمنت سيناء - 1"
   },
   {
     "symbol": "ADPC_R1",
@@ -7230,7 +7425,8 @@
     "isAuctionStock": false,
     "sector": "أغذية ومشروبات وتبغ",
     "nameEn": "Right The Arab Dairy Products Co. ARAB DAIRY -1",
-    "tvSymbol": "EGX:ADPC_R1"
+    "tvSymbol": "EGX:ADPC_R1",
+    "nameAr": "حق اكتتاب العربية لمنتجات الألبان - آراب ديري 1"
   },
   {
     "symbol": "ADPC_R2",
@@ -7246,7 +7442,8 @@
     "isAuctionStock": false,
     "sector": "أغذية ومشروبات وتبغ",
     "nameEn": "Right The Arab Dairy Products Co. ARAB DAIRY -2",
-    "tvSymbol": "EGX:ADPC_R2"
+    "tvSymbol": "EGX:ADPC_R2",
+    "nameAr": "حق اكتتاب العربية لمنتجات الألبان - آراب ديري 2"
   },
   {
     "symbol": "IRAX_R",
@@ -7262,7 +7459,8 @@
     "isAuctionStock": false,
     "sector": "موارد أساسية",
     "nameEn": "Right to EL EZZ ALDEKHELA For STEEL 1",
-    "tvSymbol": "EGX:IRAX_R"
+    "tvSymbol": "EGX:IRAX_R",
+    "nameAr": "حق اكتتاب العز الدخيلة للصلب - الإسكندرية 1"
   },
   {
     "symbol": "SPHT_R2",
@@ -7278,7 +7476,8 @@
     "isAuctionStock": false,
     "sector": "سياحة وترفيه",
     "nameEn": "Rights for the company Sun Pyramids of hotels and tourist facilities -2",
-    "tvSymbol": "EGX:SPHT_R2"
+    "tvSymbol": "EGX:SPHT_R2",
+    "nameAr": "حق اكتتاب شمس بيراميدز للفنادق والمنشآت السياحية - 2"
   },
   {
     "symbol": "ASPI_R2",
@@ -7294,7 +7493,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Rights Issues Of Aspire Capital Holding For Financial Investments 2",
-    "tvSymbol": "EGX:ASPI_R2"
+    "tvSymbol": "EGX:ASPI_R2",
+    "nameAr": "حق اكتتاب أسباير كابيتال القابضة للاستثمارات المالية - 2"
   },
   {
     "symbol": "AIH",
@@ -7328,7 +7528,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Rights of Oden Financial Investments",
-    "tvSymbol": "EGX:ODIN_R"
+    "tvSymbol": "EGX:ODIN_R",
+    "nameAr": "حق اكتتاب أودن للاستثمارات المالية"
   },
   {
     "symbol": "SPMD_R1",
@@ -7344,7 +7545,8 @@
     "isAuctionStock": false,
     "sector": "رعاية صحية وأدوية",
     "nameEn": "Rights of Speed Medical - 1",
-    "tvSymbol": "EGX:SPMD_R1"
+    "tvSymbol": "EGX:SPMD_R1",
+    "nameAr": "حق اكتتاب سبيد ميديكال - 1"
   },
   {
     "symbol": "SPMD_R2",
@@ -7360,7 +7562,8 @@
     "isAuctionStock": false,
     "sector": "رعاية صحية وأدوية",
     "nameEn": "Rights of Speed Medical2",
-    "tvSymbol": "EGX:SPMD_R2"
+    "tvSymbol": "EGX:SPMD_R2",
+    "nameAr": "حق اكتتاب سبيد ميديكال - 2"
   },
   {
     "symbol": "ARAB_R2",
@@ -7376,7 +7579,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Rights of subscription of Arab Developers Holding Company -2",
-    "tvSymbol": "EGX:ARAB_R2"
+    "tvSymbol": "EGX:ARAB_R2",
+    "nameAr": "حق اكتتاب المطورون العرب القابضة - 2"
   },
   {
     "symbol": "ROTO",
@@ -7446,7 +7650,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Sahry for consumer financing",
-    "tvSymbol": "EGX:SAHRY FOR CONSUMER F"
+    "tvSymbol": "EGX:SAHRY FOR CONSUMER F",
+    "nameAr": "سهري للتمويل الاستهلاكي"
   },
   {
     "symbol": "SMFR",
@@ -7480,7 +7685,8 @@
     "isAuctionStock": false,
     "sector": "مقاولات وإنشاءات هندسية",
     "nameEn": "Samcrete Egypt - Engineers & Contractors",
-    "tvSymbol": "EGX:SAMCRETE EGYPT"
+    "tvSymbol": "EGX:SAMCRETE EGYPT",
+    "nameAr": "سامكريت مصر - مهندسون ومقاولون"
   },
   {
     "symbol": "SEIG",
@@ -7514,7 +7720,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Saudi Egyptian Investment and Finance - US Dollar",
-    "tvSymbol": "EGX:SAUDI EGYPTIAN INVESTMENT ."
+    "tvSymbol": "EGX:SAUDI EGYPTIAN INVESTMENT .",
+    "nameAr": "السعودية المصرية للاستثمار والتمويل (دولار)"
   },
   {
     "symbol": "SHARES FOR STUDIES A",
@@ -7530,7 +7737,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Shares for Studies and Investment Development",
-    "tvSymbol": "EGX:SHARES FOR STUDIES A"
+    "tvSymbol": "EGX:SHARES FOR STUDIES A",
+    "nameAr": "شيرز للدراسات وتنمية الاستثمارات"
   },
   {
     "symbol": "SNFC",
@@ -7636,7 +7844,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "SIXTY MINU",
-    "tvSymbol": "EGX:SIXTY MINU"
+    "tvSymbol": "EGX:SIXTY MINU",
+    "nameAr": "سيكستي مينت للخدمات المالية"
   },
   {
     "symbol": "SMART SERVICES FOR M",
@@ -7652,7 +7861,8 @@
     "isAuctionStock": false,
     "sector": "رعاية صحية وأدوية",
     "nameEn": "Smart Services for Medical Asset Management",
-    "tvSymbol": "EGX:SMART SERVICES FOR M"
+    "tvSymbol": "EGX:SMART SERVICES FOR M",
+    "nameAr": "سمارت سيرفيسز لإدارة الأصول الطبية"
   },
   {
     "symbol": "SMART SOLUTIONS FOR",
@@ -7668,7 +7878,8 @@
     "isAuctionStock": false,
     "sector": "رعاية صحية وأدوية",
     "nameEn": "Smart Solutions for the Trade and Distribution of Pharmaceuticals and Chemicals",
-    "tvSymbol": "EGX:SMART SOLUTIONS FOR"
+    "tvSymbol": "EGX:SMART SOLUTIONS FOR",
+    "nameAr": "سمارت سوليوشنز لتجارة وتوزيع الأدوية والكيماويات"
   },
   {
     "symbol": "SAIB",
@@ -7756,7 +7967,8 @@
     "isAuctionStock": false,
     "sector": "مواد البناء",
     "nameEn": "South Upper Egypt for Paper Bag Manufacturing for Cement Packaging",
-    "tvSymbol": "EGX:SOUTH UPPER EGYPT"
+    "tvSymbol": "EGX:SOUTH UPPER EGYPT",
+    "nameAr": "جنوب الصعيد لتصنيع الأكياس الورقية لتعبئة الأسمنت"
   },
   {
     "symbol": "SVCE_R1",
@@ -7772,7 +7984,8 @@
     "isAuctionStock": false,
     "sector": "مواد البناء",
     "nameEn": "South Valley Cement Subscription Rights 1",
-    "tvSymbol": "EGX:SVCE_R1"
+    "tvSymbol": "EGX:SVCE_R1",
+    "nameAr": "حق اكتتاب أسمنت جنوب الوادي - 1"
   },
   {
     "symbol": "SVCE",
@@ -7806,7 +8019,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Spark for Acquisition",
-    "tvSymbol": "EGX:SPARK FOR ACQUISITIO"
+    "tvSymbol": "EGX:SPARK FOR ACQUISITIO",
+    "nameAr": "سبارك للاستحواذ"
   },
   {
     "symbol": "SPECTRUM PROJECT",
@@ -7822,7 +8036,8 @@
     "isAuctionStock": false,
     "sector": "مقاولات وإنشاءات هندسية",
     "nameEn": "Spectrum Project Management",
-    "tvSymbol": "EGX:SPECTRUM PROJECT"
+    "tvSymbol": "EGX:SPECTRUM PROJECT",
+    "nameAr": "سبكترم لإدارة المشروعات"
   },
   {
     "symbol": "SPMD",
@@ -7874,7 +8089,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "STM INVESTMENT",
-    "tvSymbol": "EGX:STM INVESTMENT"
+    "tvSymbol": "EGX:STM INVESTMENT",
+    "nameAr": "إس تي إم للاستثمار"
   },
   {
     "symbol": "PACH_R1",
@@ -7890,7 +8106,8 @@
     "isAuctionStock": false,
     "sector": "موارد أساسية",
     "nameEn": "Subscription Right – Paints and Chemical Industries Pachin",
-    "tvSymbol": "EGX:PACH_R1"
+    "tvSymbol": "EGX:PACH_R1",
+    "nameAr": "حق اكتتاب البويات والصناعات الكيماوية - باكين 1"
   },
   {
     "symbol": "COSG_R3",
@@ -7906,7 +8123,8 @@
     "isAuctionStock": false,
     "sector": "أغذية ومشروبات وتبغ",
     "nameEn": "Subscription right for Cairo Oils and Soap Company 3",
-    "tvSymbol": "EGX:COSG_R3"
+    "tvSymbol": "EGX:COSG_R3",
+    "nameAr": "حق اكتتاب القاهرة للزيوت والصابون - 3"
   },
   {
     "symbol": "CRST_R5",
@@ -7922,7 +8140,8 @@
     "isAuctionStock": false,
     "sector": "عقارات",
     "nameEn": "Subscription Right for Crestmark Real Estate Contracting -5",
-    "tvSymbol": "EGX:CRST_R5"
+    "tvSymbol": "EGX:CRST_R5",
+    "nameAr": "حق اكتتاب كريستمارك للمقاولات والتطوير العقاري - 5"
   },
   {
     "symbol": "MEPA_R",
@@ -7938,7 +8157,8 @@
     "isAuctionStock": false,
     "sector": "رعاية صحية وأدوية",
     "nameEn": "Subscription right for Medical Packaging Company",
-    "tvSymbol": "EGX:MEPA_R"
+    "tvSymbol": "EGX:MEPA_R",
+    "nameAr": "حق اكتتاب العبوات الطبية"
   },
   {
     "symbol": "MPCI_R1",
@@ -7954,7 +8174,8 @@
     "isAuctionStock": false,
     "sector": "رعاية صحية وأدوية",
     "nameEn": "Subscription right for Memphis Pharmaceuticals and Chemical Industries - 1",
-    "tvSymbol": "EGX:MPCI_R1"
+    "tvSymbol": "EGX:MPCI_R1",
+    "nameAr": "حق اكتتاب ممفيس للأدوية والصناعات الكيماوية - 1"
   },
   {
     "symbol": "SPHT_R3",
@@ -7970,7 +8191,8 @@
     "isAuctionStock": false,
     "sector": "سياحة وترفيه",
     "nameEn": "Subscription rights for Shams Pyramids Hotels and Tourist Facilities Company -3",
-    "tvSymbol": "EGX:SPHT_R3"
+    "tvSymbol": "EGX:SPHT_R3",
+    "nameAr": "حق اكتتاب شمس بيراميدز للفنادق والمنشآت السياحية - 3"
   },
   {
     "symbol": "SCTS",
@@ -8004,7 +8226,8 @@
     "isAuctionStock": false,
     "sector": "ورق ومواد تعبئة وتغليف",
     "nameEn": "Suez Bag Company",
-    "tvSymbol": "EGX:SBAG"
+    "tvSymbol": "EGX:SBAG",
+    "nameAr": "السويس للأكياس"
   },
   {
     "symbol": "CANA",
@@ -8038,7 +8261,8 @@
     "isAuctionStock": false,
     "sector": "بنوك",
     "nameEn": "Suez Canal Bank, an Egyptian joint-stock company",
-    "tvSymbol": "EGX:SUEZ CANAL BANK, ."
+    "tvSymbol": "EGX:SUEZ CANAL BANK, .",
+    "nameAr": "بنك قناة السويس (ش.م.م)"
   },
   {
     "symbol": "-",
@@ -8054,7 +8278,8 @@
     "isAuctionStock": false,
     "sector": "موارد أساسية",
     "nameEn": "Suez’s right to subscribe for methanol derivatives",
-    "tvSymbol": "EGX:-"
+    "tvSymbol": "EGX:-",
+    "nameAr": "حق اكتتاب السويس لمشتقات الميثانول"
   },
   {
     "symbol": "SWIMY EGYPT SPORTS",
@@ -8070,7 +8295,8 @@
     "isAuctionStock": false,
     "sector": "سياحة وترفيه",
     "nameEn": "Swimy Egypt Sports",
-    "tvSymbol": "EGX:SWIMY EGYPT SPORTS"
+    "tvSymbol": "EGX:SWIMY EGYPT SPORTS",
+    "nameAr": "سويمي مصر للرياضة"
   },
   {
     "symbol": "TALM",
@@ -8140,7 +8366,8 @@
     "isAuctionStock": false,
     "sector": "مقاولات وإنشاءات هندسية",
     "nameEn": "Taqa for engineering and contracting",
-    "tvSymbol": "EGX:TAQA FOR ENGINEERING"
+    "tvSymbol": "EGX:TAQA FOR ENGINEERING",
+    "nameAr": "طاقة للهندسة والمقاولات"
   },
   {
     "symbol": "TASWIA FOR ADVISORY. AND DEBT",
@@ -8156,7 +8383,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Taswia For Advisory and Debt",
-    "tvSymbol": "EGX:TASWIA FOR ADVISORY. AND DEBT"
+    "tvSymbol": "EGX:TASWIA FOR ADVISORY. AND DEBT",
+    "nameAr": "تسوية للاستشارات وإدارة الديون"
   },
   {
     "symbol": "TWSA",
@@ -8190,7 +8418,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "T-Bill EGP Tenor:364 Issue Date: 01/04/2025  Maturity Date: 31/03/2026 .0",
-    "tvSymbol": "EGX:ECSDBILLEX"
+    "tvSymbol": "EGX:ECSDBILLEX",
+    "nameAr": "أذون خزانة مصرية 364 يوم (31/03/2026)"
   },
   {
     "symbol": "EGBILL300626",
@@ -8206,7 +8435,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "T-Bill EGP Tenor:364 Issue Date: 01/07/2025  Maturity Date: 30/06/2026",
-    "tvSymbol": "EGX:EGBILL300626"
+    "tvSymbol": "EGX:EGBILL300626",
+    "nameAr": "أذون خزانة مصرية 364 يوم (30/06/2026)"
   },
   {
     "symbol": "ECS-DBILLEX-1",
@@ -8222,7 +8452,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "T-Bill EGP Tenor:364 Issue Date: 03/11/2026  Maturity Date: 02/11/2027",
-    "tvSymbol": "EGX:ECS-DBILLEX-1"
+    "tvSymbol": "EGX:ECS-DBILLEX-1",
+    "nameAr": "أذون خزانة مصرية 364 يوم (02/11/2027)"
   },
   {
     "symbol": "EGT998064R18",
@@ -8238,7 +8469,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "T-Bill EGP Tenor:364 Issue Date: 07/04/2026  Maturity Date: 06/04/2027 .",
-    "tvSymbol": "EGX:EGT998064R18"
+    "tvSymbol": "EGX:EGT998064R18",
+    "nameAr": "أذون خزانة مصرية 364 يوم (06/04/2027)"
   },
   {
     "symbol": "EGBILL070726",
@@ -8254,7 +8486,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "T-Bill EGP Tenor:364 Issue Date: 08/07/2025  Maturity Date: 07/07/2026.",
-    "tvSymbol": "EGX:EGBILL070726"
+    "tvSymbol": "EGX:EGBILL070726",
+    "nameAr": "أذون خزانة مصرية 364 يوم (07/07/2026)"
   },
   {
     "symbol": "EGBILL090227",
@@ -8270,7 +8503,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "T-Bill EGP Tenor:364 Issue Date: 10/02/2026  Maturity Date: 09/02/2027.",
-    "tvSymbol": "EGX:EGBILL090227"
+    "tvSymbol": "EGX:EGBILL090227",
+    "nameAr": "أذون خزانة مصرية 364 يوم (09/02/2027)"
   },
   {
     "symbol": "EGBILL1-20526",
@@ -8286,7 +8520,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "T-Bill EGP Tenor:364 Issue Date: 13/05/2025  Maturity Date: 12/05/2026",
-    "tvSymbol": "EGX:EGBILL1-20526"
+    "tvSymbol": "EGX:EGBILL1-20526",
+    "nameAr": "أذون خزانة مصرية 364 يوم (12/05/2026)"
   },
   {
     "symbol": "EGBILL140726",
@@ -8302,7 +8537,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "T-Bill EGP Tenor:364 Issue Date: 15/07/2025  Maturity Date: 14/07/2026.",
-    "tvSymbol": "EGX:EGBILL140726"
+    "tvSymbol": "EGX:EGBILL140726",
+    "nameAr": "أذون خزانة مصرية 364 يوم (14/07/2026)"
   },
   {
     "symbol": "EGBILL160626",
@@ -8318,7 +8554,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "T-Bill EGP Tenor:364 Issue Date: 17/06/2025  Maturity Date: 16/06/2026",
-    "tvSymbol": "EGX:EGBILL160626"
+    "tvSymbol": "EGX:EGBILL160626",
+    "nameAr": "أذون خزانة مصرية 364 يوم (16/06/2026)"
   },
   {
     "symbol": "EG.BILL210726.",
@@ -8334,7 +8571,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "T-Bill EGP Tenor:364 Issue Date: 22/07/2025  Maturity Date: 21/07/2026.",
-    "tvSymbol": "EGX:EG.BILL210726."
+    "tvSymbol": "EGX:EG.BILL210726.",
+    "nameAr": "أذون خزانة مصرية 364 يوم (21/07/2026)"
   },
   {
     "symbol": "EGBILL230327",
@@ -8350,7 +8588,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "T-Bill EGP Tenor:364 Issue Date: 24/03/2026  Maturity Date: 23/03/2027 .",
-    "tvSymbol": "EGX:EGBILL230327"
+    "tvSymbol": "EGX:EGBILL230327",
+    "nameAr": "أذون خزانة مصرية 364 يوم (23/03/2027)"
   },
   {
     "symbol": "EGBILL2306260",
@@ -8366,7 +8605,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "T-Bill EGP Tenor:364 Issue Date: 24/06/2025  Maturity Date: 23/06/20260.",
-    "tvSymbol": "EGX:EGBILL2306260"
+    "tvSymbol": "EGX:EGBILL2306260",
+    "nameAr": "أذون خزانة مصرية 364 يوم (23/06/2026)"
   },
   {
     "symbol": "EGBILL260127",
@@ -8382,7 +8622,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "T-Bill EGP Tenor:364 Issue Date: 27/01/2026 Maturity Date: 26/01/2027.",
-    "tvSymbol": "EGX:EGBILL260127"
+    "tvSymbol": "EGX:EGBILL260127",
+    "nameAr": "أذون خزانة مصرية 364 يوم (26/01/2027)"
   },
   {
     "symbol": "EGBIL..L260526",
@@ -8398,7 +8639,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "T-Bill EGP Tenor:364 Issue Date: 27/05/2025  Maturity Date: 26/05/2026",
-    "tvSymbol": "EGX:EGBIL..L260526"
+    "tvSymbol": "EGX:EGBIL..L260526",
+    "nameAr": "أذون خزانة مصرية 364 يوم (26/05/2026)"
   },
   {
     "symbol": "EGBILL270427",
@@ -8414,7 +8656,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "T-Bill EGP Tenor:364 Issue Date: 28/04/2026 Maturity Date: 27/04/2027.",
-    "tvSymbol": "EGX:EGBILL270427"
+    "tvSymbol": "EGX:EGBILL270427",
+    "nameAr": "أذون خزانة مصرية 364 يوم (27/04/2027)"
   },
   {
     "symbol": "EGBILL0109260",
@@ -8430,7 +8673,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "T-Bill EGP Tenor:364 Issue Date:02/09/2025 Maturity Date: 01/09/2026.",
-    "tvSymbol": "EGX:EGBILL0109260"
+    "tvSymbol": "EGX:EGBILL0109260",
+    "nameAr": "أذون خزانة مصرية 364 يوم (01/09/2026)"
   },
   {
     "symbol": "EGBILL011226",
@@ -8446,7 +8690,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "T-Bill EGP Tenor:364 Issue Date:02/12/2025 Maturity Date: 01/12/2026",
-    "tvSymbol": "EGX:EGBILL011226"
+    "tvSymbol": "EGX:EGBILL011226",
+    "nameAr": "أذون خزانة مصرية 364 يوم (01/12/2026)"
   },
   {
     "symbol": "EGBILL08122 6",
@@ -8462,7 +8707,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "T-Bill EGP Tenor:364 Issue Date:09/12/2025 Maturity Date: 08/12/2026",
-    "tvSymbol": "EGX:EGBILL08122 6"
+    "tvSymbol": "EGX:EGBILL08122 6",
+    "nameAr": "أذون خزانة مصرية 364 يوم (08/12/2026)"
   },
   {
     "symbol": "EGBILL-180826",
@@ -8478,7 +8724,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "T-Bill EGP Tenor:364 Issue Date:19/08/2025  Maturity Date: 18/08/2026",
-    "tvSymbol": "EGX:EGBILL-180826"
+    "tvSymbol": "EGX:EGBILL-180826",
+    "nameAr": "أذون خزانة مصرية 364 يوم (18/08/2026)"
   },
   {
     "symbol": "EGBILL250826",
@@ -8494,7 +8741,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "T-Bill EGP Tenor:364 Issue Date:26/08/2025  Maturity Date: 25/08/2026 -",
-    "tvSymbol": "EGX:EGBILL250826"
+    "tvSymbol": "EGX:EGBILL250826",
+    "nameAr": "أذون خزانة مصرية 364 يوم (25/08/2026)"
   },
   {
     "symbol": "EGBILL280726.",
@@ -8510,7 +8758,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "T-Bill EGP Tenor:364 Issue Date:29/07/2025  Maturity Date: 28/07/2026.",
-    "tvSymbol": "EGX:EGBILL280726."
+    "tvSymbol": "EGX:EGBILL280726.",
+    "nameAr": "أذون خزانة مصرية 364 يوم (28/07/2026)"
   },
   {
     "symbol": "TECHNOLOGY FOUNDRY",
@@ -8526,7 +8775,8 @@
     "isAuctionStock": false,
     "sector": "اتصالات وإعلام وتكنولوجيا المعلومات",
     "nameEn": "Technology Foundry",
-    "tvSymbol": "EGX:TECHNOLOGY FOUNDRY"
+    "tvSymbol": "EGX:TECHNOLOGY FOUNDRY",
+    "nameAr": "تكنولوجي فاوندري لتكنولوجيا المعلومات"
   },
   {
     "symbol": "RMDA",
@@ -8560,7 +8810,8 @@
     "isAuctionStock": false,
     "sector": "منسوجات وسلع معمرة",
     "nameEn": "Tenth of Ramadan Spinning Industries",
-    "tvSymbol": "EGX:TRSI"
+    "tvSymbol": "EGX:TRSI",
+    "nameAr": "العاشر من رمضان للغزل والنسيج"
   },
   {
     "symbol": "ADPC",
@@ -8594,7 +8845,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "The Egyptian Sudanese for Development and Multiple Investments",
-    "tvSymbol": "EGX:THE EGYPTIAN SUDANES"
+    "tvSymbol": "EGX:THE EGYPTIAN SUDANES",
+    "nameAr": "المصرية السودانية للتنمية والاستثمارات المتعددة"
   },
   {
     "symbol": "PRCL",
@@ -8629,7 +8881,8 @@
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "The Holding Company for Financial Investments (Lakah Group)",
     "tvSymbol": "EGX:LKGP",
-    "logoid": "the-company-for-financial-investment-the-lakah"
+    "logoid": "the-company-for-financial-investment-the-lakah",
+    "nameAr": "القابضة للاستثمارات المالية - لكح جروب"
   },
   {
     "symbol": "GLAS",
@@ -8645,7 +8898,8 @@
     "isAuctionStock": false,
     "sector": "مواد البناء",
     "nameEn": "The National Company For Glass & Crystal",
-    "tvSymbol": "EGX:GLAS"
+    "tvSymbol": "EGX:GLAS",
+    "nameAr": "الوطنية للزجاج والبلور"
   },
   {
     "symbol": "NIPH",
@@ -8679,7 +8933,8 @@
     "isAuctionStock": false,
     "sector": "رعاية صحية وأدوية",
     "nameEn": "The right Of Ibn Sina for treatment and medical services 1",
-    "tvSymbol": "EGX:THE RIGHT OF IBN SIN"
+    "tvSymbol": "EGX:THE RIGHT OF IBN SIN",
+    "nameAr": "حق اكتتاب ابن سينا للعلاج والخدمات الطبية - 1"
   },
   {
     "symbol": "KRDI_R1",
@@ -8695,7 +8950,8 @@
     "isAuctionStock": false,
     "sector": "موارد أساسية",
     "nameEn": "The Right of the nahr alkhayr for Agricultural Development, Investment, and Environmental Servi",
-    "tvSymbol": "EGX:KRDI_R1"
+    "tvSymbol": "EGX:KRDI_R1",
+    "nameAr": "حق اكتتاب نهر الخير للتنمية والاستثمار الزراعي والخدمات البيئية - 1"
   },
   {
     "symbol": "EIUD_R1",
@@ -8711,7 +8967,8 @@
     "isAuctionStock": false,
     "sector": "عقارات",
     "nameEn": "The right to subscribe Egyptians for investment and urban development-1",
-    "tvSymbol": "EGX:EIUD_R1"
+    "tvSymbol": "EGX:EIUD_R1",
+    "nameAr": "حق اكتتاب المصريين للاستثمار والتنمية العمرانية - 1"
   },
   {
     "symbol": "TRST",
@@ -8727,7 +8984,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "THEQA for Business and Development Management",
-    "tvSymbol": "EGX:TRST"
+    "tvSymbol": "EGX:TRST",
+    "nameAr": "ثقة لإدارة الأعمال والتنمية"
   },
   {
     "symbol": "TORA",
@@ -8778,7 +9036,8 @@
     "isAuctionStock": false,
     "sector": "تجارة وموزعون",
     "nameEn": "Trading for Timber Co Fabas",
-    "tvSymbol": "EGX:FABAS CO"
+    "tvSymbol": "EGX:FABAS CO",
+    "nameAr": "فاباس لتجارة الأخشاب"
   },
   {
     "symbol": "TRTO",
@@ -8848,7 +9107,8 @@
     "isAuctionStock": false,
     "sector": "بنوك",
     "nameEn": "Union National Bank-Egypt",
-    "tvSymbol": "EGX:UNBE"
+    "tvSymbol": "EGX:UNBE",
+    "nameAr": "بنك الاتحاد الوطني - مصر"
   },
   {
     "symbol": "UASG",
@@ -8864,7 +9124,8 @@
     "isAuctionStock": false,
     "sector": "خدمات النقل والشحن",
     "nameEn": "United Arab Shipping",
-    "tvSymbol": "EGX:UASG"
+    "tvSymbol": "EGX:UASG",
+    "nameAr": "العربية المتحدة للشحن والتفريغ"
   },
   {
     "symbol": "UBEE",
@@ -8934,7 +9195,8 @@
     "isAuctionStock": false,
     "sector": "أغذية ومشروبات وتبغ",
     "nameEn": "Univert Food Industries",
-    "tvSymbol": "EGX:UNFO"
+    "tvSymbol": "EGX:UNFO",
+    "nameAr": "يونيفرت للصناعات الغذائية"
   },
   {
     "symbol": "UEGC",
@@ -8986,7 +9248,8 @@
     "isAuctionStock": false,
     "sector": "طاقة وخدمات مساندة",
     "nameEn": "Uranus for Electricity Sales and Distribution",
-    "tvSymbol": "EGX:URANUS FOR ELECTRICI"
+    "tvSymbol": "EGX:URANUS FOR ELECTRICI",
+    "nameAr": "أورانوس لمبيعات وتوزيع الكهرباء"
   },
   {
     "symbol": "VLMRA",
@@ -9020,7 +9283,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Valu for financing small and medium enterprises",
-    "tvSymbol": "EGX:VALU FOR FINANCING SMALL AND MEDIUM ENTERPRISES"
+    "tvSymbol": "EGX:VALU FOR FINANCING SMALL AND MEDIUM ENTERPRISES",
+    "nameAr": "فاليو لتمويل المشروعات الصغيرة والمتوسطة"
   },
   {
     "symbol": "VODE",
@@ -9036,7 +9300,8 @@
     "isAuctionStock": false,
     "sector": "اتصالات وإعلام وتكنولوجيا المعلومات",
     "nameEn": "Vodafone Egypt telecomunication",
-    "tvSymbol": "EGX:VODE"
+    "tvSymbol": "EGX:VODE",
+    "nameAr": "فودافون مصر للاتصالات"
   },
   {
     "symbol": "WADI DEGLA EGY0PRO",
@@ -9052,7 +9317,8 @@
     "isAuctionStock": false,
     "sector": "خدمات مالية غير مصرفية",
     "nameEn": "Wadi Degla Egypro Holding for Financial Investments",
-    "tvSymbol": "EGX:WADI DEGLA EGY0PRO"
+    "tvSymbol": "EGX:WADI DEGLA EGY0PRO",
+    "nameAr": "وادي دجلة إيجيبرو القابضة للاستثمارات المالية"
   },
   {
     "symbol": "WKOL",

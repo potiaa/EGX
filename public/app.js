@@ -21,6 +21,42 @@ function findStockMetaClient(sym) {
   return masterDictionaryMap.get(clean) || null;
 }
 
+function formatPriceDecimalsClient(p) {
+  const num = Number(p || 0);
+  if (!Number.isFinite(num) || num <= 0) return '0.00';
+  return num.toFixed(num < 2 ? 3 : 2);
+}
+
+function getMergedWatchlistStock(rawSym) {
+  const clean = cleanSymbol(rawSym);
+  if (!clean) return null;
+  const fromLive = allStocks.find(s =>
+    cleanSymbol(s.cleanSymbol || s.symbol) === clean ||
+    String(s.isin || '').toUpperCase() === clean
+  );
+  const wq = watchlistQuotesMap.get(clean) || watchlistQuotesMap.get(rawSym);
+  const dict = masterDictionaryMap.get(clean);
+  if (!fromLive && !wq && !dict) return null;
+
+  const base = fromLive || dict || {};
+  const livePrice = (fromLive && Number(fromLive.price) > 0)
+    ? Number(fromLive.price)
+    : ((wq && Number(wq.price) > 0) ? Number(wq.price) : Number(base.price || base.lastPrice || 0));
+  const liveChange = (fromLive && Number(fromLive.price) > 0 && fromLive.change != null)
+    ? Number(fromLive.change)
+    : ((wq && wq.change != null) ? Number(wq.change) : (base.change != null ? Number(base.change) : 0));
+
+  return {
+    ...base,
+    symbol: clean,
+    cleanSymbol: clean,
+    nameAr: base.nameAr || (wq && wq.name) || base.name || clean,
+    name: base.nameAr || base.name || (wq && wq.name) || clean,
+    price: livePrice,
+    change: liveChange
+  };
+}
+
 function getSearchableUniverse() {
   const bySym = new Map();
   for (const s of allStocks) {
@@ -625,11 +661,11 @@ function renderQuickMarketSwitcher() {
   if (currentQuickStripMode === 'watchlist') {
     items = wlSyms.map(sym => {
       const rawSym = cleanSymbol(sym);
-      const st = findStockMetaClient(rawSym) || watchlistQuotesMap.get(rawSym);
+      const st = getMergedWatchlistStock(rawSym);
       return {
         symbol: rawSym,
         name: st ? (st.nameAr || st.name) : rawSym,
-        price: st && st.price ? Number(st.price).toFixed(2) : '--',
+        price: st && st.price > 0 ? formatPriceDecimalsClient(st.price) : '--',
         change: st && st.change != null ? st.change : 0,
         metricLabel: null
       };
@@ -734,17 +770,17 @@ function renderSideWatchlist() {
 
   const wlSig = `${activeList.id}|${activeClean}|` + symbols.map(sym => {
     const rawSym = cleanSymbol(sym);
-    const stock = findStockMetaClient(rawSym) || watchlistQuotesMap.get(rawSym);
-    return `${rawSym}:${stock && stock.price ? Number(stock.price).toFixed(2) : '--'}:${stock && stock.change != null ? Number(stock.change).toFixed(2) : '0'}`;
+    const stock = getMergedWatchlistStock(rawSym);
+    return `${rawSym}:${stock && stock.price > 0 ? formatPriceDecimalsClient(stock.price) : '--'}:${stock && stock.change != null ? Number(stock.change).toFixed(2) : '0'}`;
   }).join(';');
   if (wlSig === lastSideWatchlistSig && container.children.length > 0) return;
   lastSideWatchlistSig = wlSig;
 
   const itemsHtml = symbols.map(sym => {
     const rawSym = cleanSymbol(sym);
-    const stock = findStockMetaClient(rawSym) || watchlistQuotesMap.get(rawSym);
+    const stock = getMergedWatchlistStock(rawSym);
     const name = stock ? (stock.nameAr || stock.name) : rawSym;
-    const price = stock && stock.price ? Number(stock.price).toFixed(2) : '--';
+    const price = stock && stock.price > 0 ? formatPriceDecimalsClient(stock.price) : '--';
     const chg = stock && stock.change != null ? Number(stock.change) : 0;
     const sign = chg > 0 ? '+' : '';
     const colorClass = chg > 0 ? 'up' : (chg < 0 ? 'down' : 'neutral');
@@ -969,17 +1005,25 @@ async function pollWatchlistQuotes() {
         const cleanSym = cleanSymbol(sym);
         if (!cleanSym || !(q && q.price > 0)) continue;
         const prevMeta = allStocks.find(s => cleanSymbol(s.symbol) === cleanSym || s.cleanSymbol === cleanSym);
-        watchlistQuotesMap.set(cleanSym, {
+        const dictMeta = masterDictionaryMap.get(cleanSym);
+        const baseMeta = prevMeta || dictMeta;
+        const quoteEntry = {
           symbol: cleanSym,
           cleanSymbol: cleanSym,
-          name: prevMeta ? (prevMeta.nameAr || prevMeta.name) : cleanSym,
+          name: baseMeta ? (baseMeta.nameAr || baseMeta.name) : cleanSym,
           price: Number(q.price),
-          change: q.changePct != null ? Number(q.changePct) : (prevMeta ? prevMeta.change : 0),
-          changeAbs: q.changeAbs != null ? Number(q.changeAbs) : (prevMeta ? prevMeta.changeAbs : 0),
-          high: q.high || (prevMeta ? prevMeta.high : 0),
-          low: q.low || (prevMeta ? prevMeta.low : 0),
-          volume: q.volume || (prevMeta ? prevMeta.volume : 0)
-        });
+          change: q.changePct != null ? Number(q.changePct) : (baseMeta && baseMeta.change != null ? baseMeta.change : 0),
+          changeAbs: q.changeAbs != null ? Number(q.changeAbs) : (baseMeta && baseMeta.changeAbs != null ? baseMeta.changeAbs : 0),
+          high: q.high || (baseMeta ? baseMeta.high : 0),
+          low: q.low || (baseMeta ? baseMeta.low : 0),
+          volume: q.volume || (baseMeta ? baseMeta.volume : 0)
+        };
+        watchlistQuotesMap.set(cleanSym, quoteEntry);
+        if (dictMeta) {
+          dictMeta.price = Number(q.price);
+          if (q.changePct != null) dictMeta.change = Number(q.changePct);
+          if (q.changeAbs != null) dictMeta.changeAbs = Number(q.changeAbs);
+        }
         if (prevMeta) {
           prevMeta.price = Number(q.price);
           if (q.changePct != null) prevMeta.change = Number(q.changePct);
@@ -1003,11 +1047,18 @@ async function pollWatchlistQuotes() {
 async function fetchMarketData() {
   if (isFetchingStocks) return;
   isFetchingStocks = true;
+  let retryQuick = false;
   try {
-    const res = await fetch('/api/stocks');
-    if (!res.ok) return;
+    const res = await fetch('/api/stocks', { signal: AbortSignal.timeout(12000) });
+    if (!res.ok) {
+      if (allStocks.length === 0) retryQuick = true;
+      return;
+    }
     const data = await res.json();
-    if (!data || !Array.isArray(data.stocks) || data.stocks.length === 0) return;
+    if (!data || !Array.isArray(data.stocks) || data.stocks.length === 0) {
+      if (allStocks.length === 0) retryQuick = true;
+      return;
+    }
 
     allStocks = data.stocks;
     allSectors = Array.isArray(data.sectors) ? data.sectors : allSectors;
@@ -1036,8 +1087,15 @@ async function fetchMarketData() {
     }
   } catch (err) {
     console.error('Fetch market data error:', err);
+    if (allStocks.length === 0) retryQuick = true;
   } finally {
     isFetchingStocks = false;
+    if (retryQuick && allStocks.length === 0 && !window._stocksQuickRetryTimer) {
+      window._stocksQuickRetryTimer = setTimeout(() => {
+        window._stocksQuickRetryTimer = null;
+        fetchMarketData();
+      }, 2500);
+    }
   }
 }
 
@@ -1358,8 +1416,8 @@ function selectStockForChart(symbol) {
   }
 
   currentChartSymbol = fullSymbol;
-  const input = document.getElementById('stockSearchInput');
-  if (input) input.value = `${cleanSym} - ${name}`;
+  const input = document.getElementById('chartBarSearchInput') || document.getElementById('searchInput');
+  if (input && input.id === 'searchInput') input.value = cleanSym;
 
   const priceEl = document.getElementById('proPanelPrice');
   const chgEl = document.getElementById('proPanelChange');
@@ -2986,14 +3044,34 @@ async function refreshLivePriceAndTick() {
     }
 
     // مزامنة السعر اللحظي مع مصفوفة الأسهم وقائمة المراقبة
-    if (stock && livePrice > 0) {
-      const priceChanged = (stock.price !== livePrice || stock.change !== chgPct);
-      stock.price = livePrice;
-      stock.change = chgPct;
-      if (quote) {
-        if (quote.highPrice) stock.high = quote.highPrice;
-        if (quote.lowPrice) stock.low = quote.lowPrice;
-        if (quote.cumVolume) stock.volume = quote.cumVolume;
+    if (livePrice > 0) {
+      const symClean = cleanSymbol(sym);
+      const dictMeta = masterDictionaryMap.get(symClean);
+      const priceChanged = (!stock || stock.price !== livePrice || stock.change !== chgPct);
+      if (stock) {
+        stock.price = livePrice;
+        stock.change = chgPct;
+        if (quote) {
+          if (quote.highPrice) stock.high = quote.highPrice;
+          if (quote.lowPrice) stock.low = quote.lowPrice;
+          if (quote.cumVolume) stock.volume = quote.cumVolume;
+        }
+      }
+      if (dictMeta) {
+        dictMeta.price = livePrice;
+        dictMeta.change = chgPct;
+      }
+      if (!isIdx && symClean) {
+        watchlistQuotesMap.set(symClean, {
+          symbol: symClean,
+          cleanSymbol: symClean,
+          name: (stock && (stock.nameAr || stock.name)) || (dictMeta && (dictMeta.nameAr || dictMeta.name)) || symClean,
+          price: livePrice,
+          change: chgPct,
+          high: quote ? quote.highPrice : (stock ? stock.high : 0),
+          low: quote ? quote.lowPrice : (stock ? stock.low : 0),
+          volume: quote ? quote.cumVolume : (stock ? stock.volume : 0)
+        });
       }
       if (priceChanged) renderSideWatchlist();
     }
@@ -3531,12 +3609,14 @@ function renderTradesTape(trades, streamSource = null, fallbackReason = null) {
         const whaleBadge = isWhaleTrade ? `<span class="trade-whale-badge" title="صفقة مؤسسية كبرى (حجم > 25 ألف أو قيمة > 500 ألف ج.م)">🐋</span> ` : '';
         const formattedQty = Number(t.qty || 0).toLocaleString('en-US');
         const formattedVal = Number(t.value || (t.price * t.qty)).toLocaleString('en-US', { maximumFractionDigits: 0 });
+        const safeTid = escapeHtml(tid);
+        const safeTimeStr = escapeHtml(timeStr || '--');
         const tr = document.createElement('tr');
         tr.className = `${execColorClass} ${flashClass}${isWhaleTrade ? ' row-whale-trade' : ''}`;
         tr.setAttribute('data-trade-id', tid);
         tr.innerHTML = `
-          <td class="trade-cell-time">${timeStr}</td>
-          <td class="trade-cell-price ${execColorClass}"><strong>${Number(t.price).toFixed(2)}</strong></td>
+          <td class="trade-cell-time">${safeTimeStr}</td>
+          <td class="trade-cell-price ${execColorClass}"><strong>${formatPriceDecimalsClient(t.price)}</strong></td>
           <td class="trade-cell-qty">${whaleBadge}${formattedQty}</td>
           <td class="trade-cell-val">${formattedVal}</td>
         `;
@@ -3550,7 +3630,12 @@ function renderTradesTape(trades, streamSource = null, fallbackReason = null) {
     }
   }
 
-  tbody.innerHTML = visibleTrades.map(t => {
+  if (window._tradesChunkRafId) {
+    cancelAnimationFrame(window._tradesChunkRafId);
+    window._tradesChunkRafId = null;
+  }
+
+  const buildTradeRowHtml = (t) => {
     const tid = `${t.orderNumber || ''}_${t.time}_${t.price}_${t.qty}_${t.type}`;
     let timeStr = t.timeStr;
     if (!timeStr) {
@@ -3573,14 +3658,33 @@ function renderTradesTape(trades, streamSource = null, fallbackReason = null) {
     const formattedVal = Number(t.value || (t.price * t.qty)).toLocaleString('en-US', { maximumFractionDigits: 0 });
 
     return `
-      <tr class="${execColorClass}${isWhaleTrade ? ' row-whale-trade' : ''}" data-trade-id="${tid}">
-        <td class="trade-cell-time">${timeStr}</td>
-        <td class="trade-cell-price ${execColorClass}"><strong>${Number(t.price).toFixed(2)}</strong></td>
+      <tr class="${execColorClass}${isWhaleTrade ? ' row-whale-trade' : ''}" data-trade-id="${escapeHtml(tid)}">
+        <td class="trade-cell-time">${escapeHtml(timeStr || '--')}</td>
+        <td class="trade-cell-price ${execColorClass}"><strong>${formatPriceDecimalsClient(t.price)}</strong></td>
         <td class="trade-cell-qty">${whaleBadge}${formattedQty}</td>
         <td class="trade-cell-val">${formattedVal}</td>
       </tr>
     `;
-  }).join('');
+  };
+
+  const FIRST_BATCH = 250;
+  tbody.innerHTML = visibleTrades.slice(0, FIRST_BATCH).map(buildTradeRowHtml).join('');
+  if (visibleTrades.length > FIRST_BATCH) {
+    let offset = FIRST_BATCH;
+    const renderToken = lastRenderedTradesSig;
+    const appendChunk = () => {
+      if (lastRenderedTradesSig !== renderToken) return;
+      const chunkHtml = visibleTrades.slice(offset, offset + 400).map(buildTradeRowHtml).join('');
+      if (chunkHtml) tbody.insertAdjacentHTML('beforeend', chunkHtml);
+      offset += 400;
+      if (offset < visibleTrades.length) {
+        window._tradesChunkRafId = requestAnimationFrame(appendChunk);
+      } else {
+        window._tradesChunkRafId = null;
+      }
+    };
+    window._tradesChunkRafId = requestAnimationFrame(appendChunk);
+  }
 }
 
 function renderAuctionIEP(depthData) {

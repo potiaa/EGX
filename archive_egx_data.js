@@ -75,7 +75,8 @@ async function fetchAllStocks(token) {
 }
 
 async function fetchStockCandles(token, securityId) {
-  const url = `${BASE_URL}/api/charts/GetChartingHistoricalDataFeed?SecurityID=${securityId}&Period=Day&DateFrom=2020-01-01&DateTo=2026-11-15`;
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const url = `${BASE_URL}/api/charts/GetChartingHistoricalDataFeed?SecurityID=${securityId}&Period=Day&DateFrom=2020-01-01&DateTo=${todayIso}`;
   const res = await fetch(url, {
     headers: { ...DEFAULT_HEADERS, 'Authorization': `Bearer ${token}` }
   });

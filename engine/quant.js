@@ -427,7 +427,7 @@ function analyzeTapeMicrostructure(trades = []) {
   };
 }
 
-function analyzeOrderBookMicrostructure(depthData, depthSnapshots = [], recentTrades = []) {
+function analyzeOrderBookMicrostructure(depthData, depthSnapshots = [], recentTrades = [], nowMs = Date.now()) {
   const aggBids = (depthData && (depthData.aggBids || depthData.bids)) || [];
   const aggAsks = (depthData && (depthData.aggAsks || depthData.asks)) || [];
   const bestBid = Number(depthData?.bestBid || (aggBids[0]?.price || 0));
@@ -505,7 +505,7 @@ function analyzeOrderBookMicrostructure(depthData, depthSnapshots = [], recentTr
       const dropped = prevTopAsk.qty - curQty;
       if (dropped >= 15000) {
         const recentExecAtPrice = recentTrades
-          .filter(t => Number(t.price) === Number(prevTopAsk.price) && (Date.now() - Number(t.time || 0)) < 120000)
+          .filter(t => Number(t.price) === Number(prevTopAsk.price) && (nowMs - Number(t.time || 0)) < 120000)
           .reduce((s, t) => s + Number(t.qty || 0), 0);
         wallEvent = recentExecAtPrice >= dropped * 0.5 ? 'REAL_WALL_CONSUMPTION' : 'FAKE_WALL_PULLING';
       }
@@ -566,7 +566,7 @@ function runQuantAnalysis({
     }
   }
 
-  const vwapInfo = calcVWAPAndBands(candlesIntraday.slice(-150));
+  const vwapInfo = calcVWAPAndBands(candlesIntraday.slice(-260));
   const closes = candlesIntraday.map(c => Number(c.close));
   const rsi14 = calcRSIValue(closes, 14);
   const squeeze = calcTTMSqueeze(candlesIntraday);
@@ -575,7 +575,7 @@ function runQuantAnalysis({
   const trendInfo = calcTrendRegime(candlesDaily, candlesIntraday, curPrice);
 
   const tape = analyzeTapeMicrostructure(trades);
-  const book = analyzeOrderBookMicrostructure(depthData, depthSnapshots, trades);
+  const book = analyzeOrderBookMicrostructure(depthData, depthSnapshots, trades, nowMs);
 
   // Liquidity & Limit-Up metrics
   const recent20Daily = (candlesDaily || []).slice(-20);
@@ -720,21 +720,22 @@ function runQuantAnalysis({
   if (curPrice > 0 && signalAction === 'BUY') {
     const settlement = stockMeta.settlement || 'T0';
     const isT0Settlement = settlement === 'T0';
-    const entry = Number((book.bestAsk > 0 ? Math.min(curPrice, book.bestAsk) : curPrice).toFixed(2));
+    const priceDec = curPrice < 2 ? 3 : 2;
+    const entry = Number((book.bestAsk > 0 ? Math.min(curPrice, book.bestAsk) : curPrice).toFixed(priceDec));
     const structuralSupport = (book.maxBidWall.price > 0 && book.maxBidWall.price < entry * 0.99)
-      ? Number((book.maxBidWall.price * 0.995).toFixed(2))
-      : Number((entry - Math.max(atr * 1.25, entry * (isT0Settlement ? 0.025 : 0.035))).toFixed(2));
+      ? Number((book.maxBidWall.price * 0.995).toFixed(priceDec))
+      : Number((entry - Math.max(atr * 1.25, entry * (isT0Settlement ? 0.025 : 0.035))).toFixed(priceDec));
     // معايرة الوقف حسب التسوية: T+0 (2.2%-5.0%) بينما T+1/T+2 (3.2%-6.0%) لتفادي الإخراج المبكر بالتذبذب
     const slMinPct = isT0Settlement ? 0.95 : 0.94;
     const slMaxPct = isT0Settlement ? 0.978 : 0.968;
-    const sl = Number(Math.max(entry * slMinPct, Math.min(entry * slMaxPct, structuralSupport)).toFixed(2));
+    const sl = Number(Math.max(entry * slMinPct, Math.min(entry * slMaxPct, structuralSupport)).toFixed(priceDec));
     const risk = Math.max(entry * 0.015, entry - sl);
 
     const rawTp1 = book.maxAskWall.price > entry * 1.008
-      ? Number((book.maxAskWall.price * 0.997).toFixed(2))
-      : Number((entry + risk * 2.0).toFixed(2));
-    const tp1 = Math.max(rawTp1, Number((entry * (1 + (breakevenPct + 0.6) / 100)).toFixed(2)));
-    const tp2 = Number((entry + Math.max(risk * 3.2, (tp1 - entry) * 1.6)).toFixed(2));
+      ? Number((book.maxAskWall.price * 0.997).toFixed(priceDec))
+      : Number((entry + risk * 2.0).toFixed(priceDec));
+    const tp1 = Math.max(rawTp1, Number((entry * (1 + (breakevenPct + 0.6) / 100)).toFixed(priceDec)));
+    const tp2 = Number((entry + Math.max(risk * 3.2, (tp1 - entry) * 1.6)).toFixed(priceDec));
 
     const grossTp1Pct = Number((((tp1 - entry) / entry) * 100).toFixed(2));
     const netTp1Pct = Number((grossTp1Pct - breakevenPct).toFixed(2));

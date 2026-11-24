@@ -3,7 +3,8 @@
   "version": "2.1.0",
   "main": "server.js",
   "scripts": {
-    "start": "node --max-old-space-size=384 --expose-gc server.js"
+    "start": "node --max-old-space-size=384 --expose-gc server.js",
+    "test": "node tests/phase1_test.js && node tests/phase2_test.js && node tests/phase3_test.js && node tests/phase4_test.js && node tests/trades_matching_test.js && node tests/younit_hybrid_test.js"
   },
   "dependencies": {
     "lightstreamer-client-node": "^9.0.0"

@@ -22,7 +22,7 @@ This repository hosts the **EGX Pro Trading Platform** and REA engine at `C:\Use
 - **Official EGX Hours (`Africa/Cairo` DST-aware):** Pre-Open `09:00–10:00`, Continuous Trading `10:00–14:15`, Closing Auction (IEP) `14:15–14:30` (Sun–Thu).
 - **Unified Quant Pipeline:** All endpoints and scanners flow through `evaluateStockUnified` -> `Gate 1` institutional discipline -> `LearnerStore` adaptive weights.
 - **Security & Auth:** Bearer token authentication (`PIN: 2210` verified via `/api/verify-pin`, stored as token only), strict `CORS` allowlist, fail-closed `CRON_SECRET` enforcement.
-- **Render 512MB RAM & Test Isolation:** `MAX_TRADES_BUFFER = 4000`, `--max-old-space-size=384`, static `Gzip` caching, and mandatory isolated testing (`EGX_DATA_DIR` temp dir + `EGX_DRY_RUN=1`) so real `data/*.json` and `halan_token.json` remain untouched.
+- **Render 512MB RAM & Test Isolation:** `MAX_TRADES_BUFFER = 6000`, `--max-old-space-size=384`, static `Gzip` caching, and mandatory isolated testing (`EGX_DATA_DIR` temp dir + `EGX_DRY_RUN=1`) so real `data/*.json` and `halan_token.json` remain untouched.
 
 ## 4. Reference Documentation
 Consult `GEMINI.md` and `AUDIT_REPORT.md` for complete architectural baselines, memory limits (512MB RAM on Render), and audit remediation verifications.

@@ -55,17 +55,20 @@ const CAIRO_DTF = new Intl.DateTimeFormat("sv-SE", {
 const DAY_OFFSET_CACHE = new Map();
 
 function getCairoOffsetSec(refSec) {
-  const dayKey = Math.floor((Number(refSec) || (Date.now() / 1000)) / 86400);
+  const rawRef = Number(refSec);
+  const normSec = rawRef ? (rawRef > 1e11 ? Math.floor(rawRef / 1000) : Math.floor(rawRef)) : Math.floor(Date.now() / 1000);
+  const dayKey = Math.floor(normSec / 86400);
   const cached = DAY_OFFSET_CACHE.get(dayKey);
   if (cached !== undefined) return cached;
 
   let off = 7200;
   try {
-    const sampleMs = refSec ? (Number(refSec) > 1e11 ? Number(refSec) : Number(refSec) * 1000) : Date.now();
+    const sampleMs = normSec * 1000;
     const parts = CAIRO_DTF.formatToParts(new Date(sampleMs));
     const map = {};
     for (const p of parts) map[p.type] = p.value;
-    const cairoUtcMs = Date.UTC(+map.year, +map.month - 1, +map.day, +map.hour, +map.minute, +map.second);
+    const hh = Number(map.hour) === 24 ? 0 : Number(map.hour);
+    const cairoUtcMs = Date.UTC(+map.year, +map.month - 1, +map.day, hh, +map.minute, +map.second);
     off = Math.round((cairoUtcMs - sampleMs) / 1000);
   } catch (e) {
     off = 7200;
@@ -497,7 +500,7 @@ const GitHubSync = {
     };
     if (existingSha) payload.sha = existingSha;
 
-    const res = await fetch(url, {
+    const putRequest = () => fetch(url, {
       method: 'PUT',
       headers: {
         'Authorization': `Bearer ${token}`,
@@ -508,6 +511,15 @@ const GitHubSync = {
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(10000)
     });
+
+    let res = await putRequest();
+    if (res.status === 409) {
+      try {
+        const latest = await this.readJson(cleanPath);
+        if (latest.exists && latest.sha) payload.sha = latest.sha;
+        res = await putRequest();
+      } catch (_) {}
+    }
 
     if (!res.ok) {
       const errTxt = await res.text().catch(() => '');
