@@ -708,6 +708,7 @@ module.exports = {
   cleanEgxSymbol,
   EGX_SCHEDULE,
   getCairoNow,
+  getCairoOffsetSec,
   fastCairoParts,
   getEgxMarketPhase,
   isEgxContinuousTradingNow,

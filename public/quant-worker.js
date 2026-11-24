@@ -34,17 +34,54 @@ self.onmessage = function (e) {
       }
       const step = (maxP - minP) / binsCount;
       const bins = new Array(binsCount).fill(0);
+      let totalVol = 0;
       for (const c of candles) {
         const v = Number(c.volume) || 1;
-        const idx = Math.min(binsCount - 1, Math.max(0, Math.floor((c.close - minP) / step)));
-        bins[idx] += v;
+        totalVol += v;
+        const cLow = Math.min(Number(c.low), Number(c.high));
+        const cHigh = Math.max(Number(c.low), Number(c.high));
+        if (!Number.isFinite(cLow) || !Number.isFinite(cHigh) || cHigh <= cLow) {
+          const idx = Math.min(binsCount - 1, Math.max(0, Math.floor((Number(c.close) - minP) / step)));
+          bins[idx] += v;
+        } else {
+          const startIdx = Math.min(binsCount - 1, Math.max(0, Math.floor((cLow - minP) / step)));
+          const endIdx = Math.min(binsCount - 1, Math.max(startIdx, Math.floor((cHigh - minP) / step)));
+          const span = endIdx - startIdx + 1;
+          const vPerBin = v / span;
+          for (let b = startIdx; b <= endIdx; b++) {
+            bins[b] += vPerBin;
+          }
+        }
       }
       const maxBinVol = Math.max(...bins, 1);
       const pocIdx = bins.indexOf(maxBinVol);
+      const pocPrice = minP + (pocIdx + 0.5) * step;
+
+      // 70% Institutional Value Area (VAH / VAL) expansion around POC
+      const targetVaVol = totalVol * 0.70;
+      let vaVol = bins[pocIdx] || 0;
+      let lowIdx = pocIdx;
+      let highIdx = pocIdx;
+      while (vaVol < targetVaVol && (lowIdx > 0 || highIdx < binsCount - 1)) {
+        const nextLowVol = lowIdx > 0 ? bins[lowIdx - 1] : -1;
+        const nextHighVol = highIdx < binsCount - 1 ? bins[highIdx + 1] : -1;
+        if (nextHighVol >= nextLowVol && highIdx < binsCount - 1) {
+          highIdx++;
+          vaVol += bins[highIdx];
+        } else if (lowIdx > 0) {
+          lowIdx--;
+          vaVol += bins[lowIdx];
+        } else {
+          break;
+        }
+      }
+      const valPrice = minP + lowIdx * step;
+      const vahPrice = minP + (highIdx + 1) * step;
+
       self.postMessage({
         id,
         type,
-        result: { minP, maxP, step, bins, maxBinVol, pocIdx }
+        result: { minP, maxP, step, bins, maxBinVol, pocIdx, pocPrice, vahIdx: highIdx, valIdx: lowIdx, vahPrice, valPrice }
       });
     } else if (type === 'CALC_VIP_SERIES') {
       const { candles = [], egx30ReturnPct = 0, sqzPeriod = 20, rvolSpike = 2.0 } = payload || {};
@@ -116,19 +153,35 @@ self.onmessage = function (e) {
         });
 
         if (i >= sqzPeriod - 1) {
-          const slice = candles.slice(i - sqzPeriod + 1, i + 1);
-          const closes = slice.map(x => Number(x.close));
-          const sma = closes.reduce((s, v) => s + v, 0) / sqzPeriod;
-          const variance = closes.reduce((s, v) => s + Math.pow(v - sma, 2), 0) / sqzPeriod;
-          const sd = Math.sqrt(variance);
+          const startIdx = i - sqzPeriod + 1;
+          let sumClose = 0;
+          let maxHigh = -Infinity;
+          let minLow = Infinity;
           let trSum = 0;
-          for (let j = 1; j < slice.length; j++) {
-            const cur = slice[j], prev = slice[j - 1];
-            trSum += Math.max(cur.high - cur.low, Math.abs(cur.high - prev.close), Math.abs(cur.low - prev.close));
+          for (let j = startIdx; j <= i; j++) {
+            const cj = candles[j];
+            const cl = Number(cj.close);
+            const hi = Number(cj.high);
+            const lo = Number(cj.low);
+            sumClose += cl;
+            if (hi > maxHigh) maxHigh = hi;
+            if (lo < minLow) minLow = lo;
+            if (j > startIdx) {
+              const prevCl = Number(candles[j - 1].close);
+              trSum += Math.max(hi - lo, Math.abs(hi - prevCl), Math.abs(lo - prevCl));
+            }
           }
-          const atr = slice.length > 1 ? trSum / (slice.length - 1) : sd;
+          const sma = sumClose / sqzPeriod;
+          let variance = 0;
+          for (let j = startIdx; j <= i; j++) {
+            const d = Number(candles[j].close) - sma;
+            variance += d * d;
+          }
+          variance /= sqzPeriod;
+          const sd = Math.sqrt(variance);
+          const atr = sqzPeriod > 1 ? trSum / (sqzPeriod - 1) : sd;
           const isSqueezed = (sma + 2 * sd) < (sma + 1.5 * atr) && (sma - 2 * sd) > (sma - 1.5 * atr);
-          const midHL = (Math.max(...slice.map(x => x.high)) + Math.min(...slice.map(x => x.low))) / 2;
+          const midHL = (maxHigh + minLow) / 2;
           const mom = Number((Number(c.close) - (midHL + sma) / 2).toFixed(3));
           squeeze.push({
             time: tSec,

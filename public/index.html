@@ -15,7 +15,8 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="theme-color" content="#060a12">
-  <title>EGX PRO — منصة البورصة المصرية اللحظية المتطورة</title>
+  <meta name="description" content="منصة EGX PRO المتقدمة لتحليل البورصة المصرية لحظياً: تدفق الأوامر، السيولة الذكية، خريطة القطاعات، وماسح السوق الاحترافي.">
+  <title>EGX PRO: منصة البورصة المصرية اللحظية المتطورة</title>
   
   <!-- خط كايرو الرسمي وتنسيق الواجهة -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -29,7 +30,7 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   
-  <link rel="stylesheet" href="/style.css?v=10.11">
+  <link rel="stylesheet" href="/style.css?v=25.1">
 </head>
 <body>
 
@@ -123,7 +124,7 @@
   <nav class="navbar">
     <div class="brand-box" title="EGX PRO Terminal — Egyptian Financial Markets Intelligence">
       <div class="terminal-brand-mark">
-        <svg class="brand-mark-svg" width="24" height="24" viewBox="0 0 32 32" fill="none">
+        <svg class="brand-mark-svg" aria-hidden="true" width="24" height="24" viewBox="0 0 32 32" fill="none">
           <rect width="32" height="32" rx="8" fill="url(#brandGrad)" />
           <path d="M7 23L13 15L18 20L25 9" stroke="#00F0FF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
           <circle cx="25" cy="9" r="2.5" fill="#00E676" />
@@ -280,8 +281,8 @@
                 <!-- المجموعة اليمنى (RTL): السهم، الفريم، نوع الشموع، المؤشرات، التراجع -->
                 <div class="tv-bar-right-group">
                   <div class="chart-inline-sym-search" id="chartInlineSymSearch">
-                    <input type="text" id="chartBarSearchInput" class="chart-bar-search-input" value="COMI" placeholder="بحث عن سهم..." autocomplete="off">
-                    <span class="chart-bar-search-icon">🔍</span>
+                    <input type="text" id="chartBarSearchInput" class="chart-bar-search-input" value="" placeholder="بحث عن سهم..." autocomplete="off" aria-label="بحث وتبديل رمز السهم على الشارت">
+                    <span class="chart-bar-search-icon" aria-hidden="true">🔍</span>
                     <div class="chart-bar-search-dropdown hidden" id="chartBarSearchDropdown"></div>
                   </div>
 
@@ -381,7 +382,7 @@
                   <!-- المؤشر / Crosshair القياسي -->
                   <button class="clt-tool-btn" data-tool="cursor" onclick="CustomChartEngine.setTool(null)" title="مؤشر التقاطع (Crosshair)">
                     <span class="clt-icon">
-                      <svg width="18" height="18" viewBox="0 0 28 28" fill="currentColor">
+                      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 28 28" fill="currentColor">
                         <path d="M14 2a1 1 0 0 1 1 1v10h10a1 1 0 1 1 0 2H15v10a1 1 0 1 1-2 0V15H3a1 1 0 1 1 0-2h10V3a1 1 0 0 1 1-1z"/>
                       </svg>
                     </span>
@@ -390,7 +391,7 @@
                   <!-- المغناطيس الذكي (Smart Magnet - Snap to OHLC) -->
                   <button class="clt-tool-btn" data-tool="magnet" onclick="CustomChartEngine.toggleMagnet()" title="المغناطيس الذكي (Snap to OHLC)">
                     <span class="clt-icon">
-                      <svg width="18" height="18" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2">
+                      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M8 5v8a6 6 0 0 0 12 0V5" stroke-linecap="round"/>
                         <path d="M8 5h4M16 5h4" stroke-width="2.5"/>
                         <path d="M8 9h4M16 9h4" stroke-width="1.5" stroke-dasharray="1 1"/>
@@ -404,19 +405,19 @@
                   <div class="clt-group-wrap">
                     <button class="clt-tool-btn" data-tool="trendline" id="btnGroupLines" onclick="CustomChartEngine.setTool('trendline')" title="أدوات الخطوط (Trend Lines)">
                       <span class="clt-icon" id="iconGroupLines">
-                        <svg width="18" height="18" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
+                        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
                           <circle cx="6.5" cy="21.5" r="2.5" fill="currentColor"/>
                           <circle cx="21.5" cy="6.5" r="2.5" fill="currentColor"/>
                           <path d="M8.5 19.5l11-11" stroke-linecap="round"/>
                         </svg>
                       </span>
                       <span class="clt-arrow">
-                        <svg width="6" height="6" viewBox="0 0 6 6"><polygon points="0,6 6,6 6,0" fill="currentColor"/></svg>
+                        <svg aria-hidden="true" width="6" height="6" viewBox="0 0 6 6"><polygon points="0,6 6,6 6,0" fill="currentColor"/></svg>
                       </span>
                     </button>
                     <div class="clt-flyout-menu">
                       <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('lines', 'trendline')">
-                        <svg width="16" height="16" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
+                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
                           <circle cx="6.5" cy="21.5" r="2.5" fill="currentColor"/>
                           <circle cx="21.5" cy="6.5" r="2.5" fill="currentColor"/>
                           <path d="M8.5 19.5l11-11" stroke-linecap="round"/>
@@ -425,7 +426,7 @@
                         <span class="clt-shortcut">Alt+T</span>
                       </div>
                       <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('lines', 'ray')">
-                        <svg width="16" height="16" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
+                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
                           <circle cx="6.5" cy="21.5" r="2.5" fill="currentColor"/>
                           <path d="M8.5 19.5l14-14" stroke-linecap="round"/>
                           <path d="M17 5.5h5.5V11" stroke-linecap="round" stroke-linejoin="round"/>
@@ -433,7 +434,7 @@
                         <span>شعاع ممتد (Ray)</span>
                       </div>
                       <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('lines', 'hline')">
-                        <svg width="16" height="16" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
+                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
                           <circle cx="14" cy="14" r="2.5" fill="currentColor"/>
                           <path d="M3 14h22" stroke-linecap="round"/>
                         </svg>
@@ -441,7 +442,7 @@
                         <span class="clt-shortcut">Alt+H</span>
                       </div>
                       <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('lines', 'vline')">
-                        <svg width="16" height="16" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
+                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
                           <circle cx="14" cy="14" r="2.5" fill="currentColor"/>
                           <path d="M14 3v22" stroke-linecap="round"/>
                         </svg>
@@ -449,7 +450,7 @@
                         <span class="clt-shortcut">Alt+V</span>
                       </div>
                       <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('lines', 'channel')">
-                        <svg width="16" height="16" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
+                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
                           <path d="M4 19l14-14M10 23l14-14" stroke-linecap="round"/>
                           <path d="M7 21l14-14" stroke-width="1.2" stroke-dasharray="2 2"/>
                         </svg>
@@ -462,7 +463,7 @@
                   <div class="clt-group-wrap">
                     <button class="clt-tool-btn" data-tool="fibonacci" id="btnGroupFib" onclick="CustomChartEngine.setTool('fibonacci')" title="أدوات فيبوناتشي (Fibonacci)">
                       <span class="clt-icon" id="iconGroupFib">
-                        <svg width="18" height="18" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.6">
+                        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.6">
                           <path d="M4 6h20M4 11h20M4 17h20M4 22h20"/>
                           <circle cx="6" cy="22" r="2" fill="currentColor"/>
                           <circle cx="22" cy="6" r="2" fill="currentColor"/>
@@ -470,12 +471,12 @@
                         </svg>
                       </span>
                       <span class="clt-arrow">
-                        <svg width="6" height="6" viewBox="0 0 6 6"><polygon points="0,6 6,6 6,0" fill="currentColor"/></svg>
+                        <svg aria-hidden="true" width="6" height="6" viewBox="0 0 6 6"><polygon points="0,6 6,6 6,0" fill="currentColor"/></svg>
                       </span>
                     </button>
                     <div class="clt-flyout-menu">
                       <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('fib', 'fibonacci')">
-                        <svg width="16" height="16" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.6">
+                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.6">
                           <path d="M4 6h20M4 11h20M4 17h20M4 22h20"/>
                           <circle cx="6" cy="22" r="2" fill="currentColor"/>
                           <circle cx="22" cy="6" r="2" fill="currentColor"/>
@@ -485,7 +486,7 @@
                         <span class="clt-shortcut">Alt+F</span>
                       </div>
                       <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('fib', 'fib_ext')">
-                        <svg width="16" height="16" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.6">
+                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.6">
                           <path d="M4 5h20M4 10h20M4 15h20M4 20h20M4 25h20"/>
                           <path d="M5 23l6-10 6 5 6-12" stroke-width="1.4"/>
                         </svg>
@@ -498,23 +499,23 @@
                   <div class="clt-group-wrap">
                     <button class="clt-tool-btn" data-tool="box" id="btnGroupShapes" onclick="CustomChartEngine.setTool('box')" title="الأشكال والمناطق (Geometric Shapes)">
                       <span class="clt-icon" id="iconGroupShapes">
-                        <svg width="18" height="18" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
+                        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
                           <rect x="5" y="7" width="18" height="14" rx="1.5"/>
                         </svg>
                       </span>
                       <span class="clt-arrow">
-                        <svg width="6" height="6" viewBox="0 0 6 6"><polygon points="0,6 6,6 6,0" fill="currentColor"/></svg>
+                        <svg aria-hidden="true" width="6" height="6" viewBox="0 0 6 6"><polygon points="0,6 6,6 6,0" fill="currentColor"/></svg>
                       </span>
                     </button>
                     <div class="clt-flyout-menu">
                       <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('shapes', 'box')">
-                        <svg width="16" height="16" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
+                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
                           <rect x="5" y="7" width="18" height="14" rx="1.5"/>
                         </svg>
                         <span>مستطيل / منطقة (Rectangle)</span>
                       </div>
                       <div class="clt-flyout-item" onclick="CustomChartEngine.selectSubTool('shapes', 'circle')">
-                        <svg width="16" height="16" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
+                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
                           <ellipse cx="14" cy="14" rx="10" ry="8"/>
                         </svg>
                         <span>دائرة / بيضاوي (Circle)</span>
@@ -525,7 +526,7 @@
                   <!-- أداة مسطرة القياس المستقلة (TradingView Measure Tool) -->
                   <button class="clt-tool-btn" data-tool="measure" onclick="CustomChartEngine.setTool('measure')" title="مسطرة قياس المدى والتغير (Measure)">
                     <span class="clt-icon">
-                      <svg width="18" height="18" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
+                      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
                         <rect x="4" y="6" width="20" height="16" rx="2" stroke-dasharray="2 2"/>
                         <path d="M4 14h20M14 6v16" stroke-width="1.2"/>
                         <path d="M8 11v3M20 11v3M11 9h3M11 19h3" stroke-width="1.2"/>
@@ -538,7 +539,7 @@
                   <!-- مسح جميع الرسومات (Clear All Drawings) -->
                   <button class="clt-tool-btn clt-btn-danger" onclick="CustomChartEngine.clearAllDrawings()" title="مسح جميع الرسومات (Clear All Drawings)">
                     <span class="clt-icon">
-                      <svg width="18" height="18" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
+                      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8">
                         <path d="M5 8h18M10 8V5a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v3M19 8v14a2 2 0 0 1-2 2H11a2 2 0 0 1-2-2V8M12 12v7M16 12v7" stroke-linecap="round" stroke-linejoin="round"/>
                       </svg>
                     </span>
@@ -547,7 +548,7 @@
               </div>
 
               <!-- كانفاس الرسم التفاعلي المدمج فوق الشارت -->
-              <canvas id="chartDrawingCanvas" class="chart-drawing-canvas"></canvas>
+              <canvas id="chartDrawingCanvas" class="chart-drawing-canvas" aria-label="لوحة الرسم والتحليل التفاعلية على الشارت"></canvas>
 
               <!-- شارة السعر الحالي الاحترافية المميزة على عمود الأسعار -->
               <div id="livePriceScaleBadge" class="live-price-scale-badge hidden">
@@ -601,7 +602,7 @@
               <div id="chartDrawingContextBar" class="tv-context-bar hidden">
                 <!-- مقبض سحب الشريط العائم (⋮⋮) في أقصى اليسار -->
                 <div class="tv-ctx-drag-handle" id="ctxDragHandle" title="اسحب لتحريك الشريط">
-                  <svg width="12" height="16" viewBox="0 0 12 16" fill="currentColor">
+                  <svg aria-hidden="true" width="12" height="16" viewBox="0 0 12 16" fill="currentColor">
                     <circle cx="3" cy="3" r="1.5"/><circle cx="9" cy="3" r="1.5"/>
                     <circle cx="3" cy="8" r="1.5"/><circle cx="9" cy="8" r="1.5"/>
                     <circle cx="3" cy="13" r="1.5"/><circle cx="9" cy="13" r="1.5"/>
@@ -642,7 +643,7 @@
 
                 <!-- زر الإعدادات المتقدمة (Gear / Cogwheel) -->
                 <button class="tv-ctx-btn" id="ctxBtnSettings" title="إعدادات الرسم المتقدمة" onclick="CustomChartEngine.openDrawingSettingsModal()">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <circle cx="12" cy="12" r="3"></circle>
                     <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
                   </svg>
@@ -651,7 +652,7 @@
                 <!-- زر القفل -->
                 <button class="tv-ctx-btn" id="ctxBtnLock" title="قفل / فتح الرسم" onclick="CustomChartEngine.toggleDrawingLock()">
                   <span id="ctxLockIcon">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 9.9-1"></path></svg>
+                    <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 9.9-1"></path></svg>
                   </span>
                 </button>
 
@@ -677,7 +678,7 @@
 
                 <!-- زر الحذف -->
                 <button class="tv-ctx-btn tv-ctx-btn-delete" id="ctxBtnDelete" title="حذف الرسم (Delete)" onclick="CustomChartEngine.deleteSelectedDrawing()">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                 </button>
               </div>
 
@@ -1097,12 +1098,16 @@
             <!-- الجانب الأيسر: زر إضافة سهم سريع للقائمة النشطة -->
             <div class="wl-header-left">
               <div class="wl-add-box">
-                <button class="wl-add-btn" id="btnToggleWlAddPopover" onclick="toggleWlAddStockPopover(event)" title="إضافة سهم للقائمة">
+                <button class="wl-add-btn" id="btnToggleWlAddPopover" onclick="toggleWlAddStockPopover(event)" title="إضافة سهم للقائمة" aria-expanded="false" aria-controls="wlAddStockPopover">
                   <span class="wl-plus-icon">+</span>
                   <span>إضافة سهم</span>
                 </button>
-                <div class="wl-add-popover hidden" id="wlAddStockPopover">
-                  <input type="text" id="wlStockSearchInput" placeholder="بحث باسم أو كود السهم..." oninput="filterWatchlistAddOptions(this.value)" autocomplete="off">
+                <div class="wl-add-popover hidden" id="wlAddStockPopover" role="dialog" aria-label="إضافة سهم إلى قائمة المراقبة">
+                  <div class="wl-add-popover-head">
+                    <span class="wl-add-popover-title">➕ إضافة سهم للمراقبة</span>
+                    <button type="button" class="wl-add-close-btn" id="btnCloseWlAddPopover" onclick="closeWlAddStockPopover(event)" aria-label="إغلاق قائمة إضافة سهم">✕</button>
+                  </div>
+                  <input type="text" id="wlStockSearchInput" placeholder="بحث بالرمز أو اسم الشركة أو القطاع..." oninput="filterWatchlistAddOptions(this.value)" autocomplete="off" aria-label="بحث عن سهم لإضافته للمراقبة">
                   <div class="wl-search-results" id="wlSearchResults"></div>
                 </div>
               </div>
@@ -1133,13 +1138,26 @@
     <!-- قسم الخريطة الحرارية الرسمية لقطاعات البورصة المصرية (EGX Sector Heatmap) -->
     <div class="sectors-panel">
       <div class="sectors-title-row">
-        <h2>🗺️ الخريطة الحرارية للقطاعات الرسمية (EGX Sector Heatmap)</h2>
-        <span class="active-sec-badge" id="activeSectorLabel">اضغط على أي قطاع لاستعراض أسهمه المدققة مباشرة</span>
+        <div class="sectors-title-main">
+          <h2>🗺️ الخريطة الحرارية للقطاعات الرسمية (EGX Sector Heatmap)</h2>
+          <span class="active-sec-badge" id="activeSectorLabel">اضغط على أي قطاع لاستعراض أسهمه المدققة مباشرة</span>
+        </div>
+        <div class="sectors-controls-bar">
+          <div class="hm-mode-pills" role="group" aria-label="معيار حجم الخريطة الحرارية">
+            <button type="button" class="hm-mode-btn active" data-hm-mode="value" onclick="switchHeatmapWeightMode('value')">💰 وزن السيولة</button>
+            <button type="button" class="hm-mode-btn" data-hm-mode="cap" onclick="switchHeatmapWeightMode('cap')">🏛️ القيمة السوقية</button>
+          </div>
+          <div class="hm-color-legend" aria-hidden="true">
+            <span class="hm-leg-lbl" dir="ltr">-4%</span>
+            <span class="hm-leg-bar"></span>
+            <span class="hm-leg-lbl" dir="ltr">+4%</span>
+          </div>
+        </div>
       </div>
-
 
       <!-- شبكة الخريطة الحرارية التفاعلية الملونة حسب السيولة ونسب التغير المتدرجة -->
       <div class="heatmap-treemap-grid" id="sectorsHeatmapGrid"></div>
+      <div id="sectorHeatmapTooltip" class="hm-floating-tooltip hidden" role="tooltip"></div>
 
       <!-- بطاقة أسهم القطاع المختار عند النقر عليه تفاعلياً -->
       <div class="sector-drawer" id="sectorDrawer">
@@ -1156,7 +1174,10 @@
     <!-- ماسح وجدول السوق الشامل Screener -->
     <div class="screener-box" id="screenerSection">
       <div class="screener-header">
-        <h2>📋 ماسح السوق المصري الشامل (الأسهم المقيدة داخل المقصورة)</h2>
+        <div class="screener-title-group">
+          <h2>📋 ماسح السوق المصري الشامل (الأسهم المقيدة داخل المقصورة)</h2>
+          <span class="screener-count-badge" id="screenerResultCount">جاري التحميل...</span>
+        </div>
         <div class="quick-tags-row">
           <!-- 1. كل الأسهم -->
           <button class="qtag-btn active" id="btnQuickAll" data-tag="all" onclick="selectMainQuickFilter('all', this)">
@@ -1719,8 +1740,8 @@
 
 
   <!-- سكريبتات الواجهة ومحرك الشارت -->
-  <script src="/chart-engine.js?v=10.9"></script>
-  <script src="/app.js?v=10.10"></script>
+  <script src="/chart-engine.js?v=25.1"></script>
+  <script src="/app.js?v=25.1"></script>
 
   <!-- نافذة بطاقة بصمة السهم التاريخية (Stock DNA Card) -->
   <div class="modal-backdrop hidden" id="stockDnaModal">

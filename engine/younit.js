@@ -13,7 +13,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { GitHubSync, getCairoNow, fastCairoParts, getDataDir, getEgxMarketPhase } = require('./infra');
+const { GitHubSync, getCairoNow, getCairoOffsetSec, fastCairoParts, getDataDir, getEgxMarketPhase } = require('./infra');
 const { TelegramBot, NotificationLedger } = require('./telegram');
 
 let LightstreamerPkg = null;
@@ -86,7 +86,9 @@ const YounitEngine = {
   lsStatus: 'DISCONNECTED',
   lsLastError: null,
   subscriptions: new Map(), // symbol -> { secId, tsSub, sySub, lastUsedAt }
+  quoteOnlySubs: new Map(), // symbol -> { secId, sySub } lightweight MERGE quotes for market movers
   MAX_ACTIVE_SUBS: 25, // Bounded for Render 512MB Free Tier
+  MAX_QUOTE_ONLY_SUBS: 110,
 
   // Market-Wide Live Statistics (from mk1)
   marketStats: {
@@ -111,9 +113,43 @@ const YounitEngine = {
   tradesBySymbol: new Map(), // symbol -> { trades: [], seenTickets: Set, totalTradesCount: 0, buyVol: 0, sellVol: 0, cvd: 0, lastPrice: 0 }
   summaryBySymbol: new Map(), // symbol -> quote object
 
-  // Market Master Dictionary (/api/stocks/market/1)
-  symbolToMeta: new Map(), // symbol -> meta
+  // Market Master Dictionary (/api/stocks/market/1) + Unified Local Dictionary Indices
+  symbolToMeta: new Map(), // canonical symbol -> meta
+  isinToMeta: new Map(),   // 12-char ISIN -> meta
+  tvSymbolToMeta: new Map(), // TradingView alias (e.g. EGS48271C018-EGP) -> meta
   secIdToSymbol: new Map(),
+  _indexStockMeta(meta) {
+    if (!meta || !meta.symbol) return;
+    const clean = String(meta.symbol).replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+    if (!clean) return;
+    meta.symbol = clean;
+    this.symbolToMeta.set(clean, meta);
+    if (meta.securityId) this.secIdToSymbol.set(Number(meta.securityId), clean);
+    if (meta.isin) {
+      const cleanIsin = String(meta.isin).trim().toUpperCase();
+      if (cleanIsin) this.isinToMeta.set(cleanIsin, meta);
+    }
+    if (meta.tvSymbol) {
+      const rawTv = String(meta.tvSymbol).trim().toUpperCase();
+      const bareTv = rawTv.replace(/^EGX:/i, '').trim();
+      if (rawTv) this.tvSymbolToMeta.set(rawTv, meta);
+      if (bareTv) this.tvSymbolToMeta.set(bareTv, meta);
+    }
+  },
+  resolveStockMeta(symOrAlias) {
+    const raw = String(symOrAlias || '').trim().toUpperCase();
+    if (!raw) return null;
+    const bare = raw.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
+    const withoutEgp = bare.replace(/-EGP$/i, '').trim();
+    return (
+      this.symbolToMeta.get(bare) ||
+      this.tvSymbolToMeta.get(raw) ||
+      this.tvSymbolToMeta.get(bare) ||
+      this.isinToMeta.get(bare) ||
+      this.isinToMeta.get(withoutEgp) ||
+      null
+    );
+  },
   marketMasterLoadedAt: 0,
   expiryMonitorTimer: null,
   watchdogTimer: null,
@@ -202,8 +238,7 @@ const YounitEngine = {
         if (Array.isArray(stocks) && stocks.length > 0) {
           for (const s of stocks) {
             if (s.symbol && s.securityId) {
-              this.symbolToMeta.set(s.symbol, s);
-              this.secIdToSymbol.set(Number(s.securityId), s.symbol);
+              this._indexStockMeta(s);
             }
           }
           this.marketMasterLoadedAt = Date.now();
@@ -367,22 +402,29 @@ const YounitEngine = {
             : String(s.shortName || '').trim().toUpperCase();
           if (!sym || !s.id) continue;
           const existing = this.symbolToMeta.get(sym);
+          const remoteName = s.name || '';
+          const remoteIsAr = /[\u0600-\u06FF]/.test(remoteName);
+          const preservedAr = (existing && existing.nameAr) ? existing.nameAr : (remoteIsAr ? remoteName : null);
+          const preservedEn = (existing && existing.nameEn) ? existing.nameEn : (!remoteIsAr && remoteName ? remoteName : sym);
           const meta = {
             symbol: sym,
             securityId: Number(s.id),
             reuterCode: s.reuterCode || (existing ? existing.reuterCode : `${sym}.CA`),
-            name: s.name || (existing ? existing.name : sym),
+            name: preservedAr || remoteName || (existing ? existing.name : sym),
+            ...(preservedAr ? { nameAr: preservedAr } : {}),
+            nameEn: preservedEn,
             isin: (existing && existing.isin) ? existing.isin : (s.isin || null),
             allowIntraDay: (existing && existing.allowIntraDay !== undefined) ? existing.allowIntraDay : Boolean(s.allowIntraDay),
             allowTPlus1: (existing && existing.allowTPlus1 !== undefined) ? existing.allowTPlus1 : Boolean(s.allowTPlus1),
             sector: (existing && existing.sector) ? existing.sector : (s.sector || null),
+            tvSymbol: (existing && existing.tvSymbol) ? existing.tvSymbol : `EGX:${sym}`,
+            ...(existing && existing.logoid ? { logoid: existing.logoid } : {}),
             minPrice: Number(s.minPrice || (existing ? existing.minPrice : 0)),
             maxPrice: Number(s.maxPrice || (existing ? existing.maxPrice : 0)),
             lastPrice: Number(s.lastPrice || (existing ? existing.lastPrice : 0)),
             isAuctionStock: Boolean(s.isAuctionStock)
           };
-          this.symbolToMeta.set(sym, meta);
-          this.secIdToSymbol.set(meta.securityId, sym);
+          this._indexStockMeta(meta);
           savedList.push(meta);
         }
         this.marketMasterLoadedAt = Date.now();
@@ -400,10 +442,10 @@ const YounitEngine = {
 
   async getTradingInfo(symbol) {
     const clean = String(symbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
-    let meta = this.symbolToMeta.get(clean);
+    let meta = this.resolveStockMeta(clean) || this.symbolToMeta.get(clean);
     if (!meta) {
       await this.loadMarketMaster();
-      meta = this.symbolToMeta.get(clean);
+      meta = this.resolveStockMeta(clean) || this.symbolToMeta.get(clean);
     }
     if (!meta || !meta.securityId) return null;
     if (meta._infoFetchedAt && (Date.now() - meta._infoFetchedAt < 600000)) return meta;
@@ -498,6 +540,9 @@ const YounitEngine = {
             this.lastDataReceivedAt = Date.now();
             this.subscribeMarketWideFeeds();
             this.resubscribeActiveSymbols();
+            if (Array.isArray(this.coreQuoteSymbols) && this.coreQuoteSymbols.length > 0) {
+              this.subscribeMarketQuotes(this.coreQuoteSymbols);
+            }
           } else if (this.lsStatus === 'STALLED') {
             // احترام دورة التعافي الذاتي للعميل ومنع التدمير العشوائي؛ نتدخل فقط إذا استمر التعليق لأكثر من 15 ثانية
             this.scheduleLsAutoReconnect(15000);
@@ -579,6 +624,58 @@ const YounitEngine = {
     for (const sym of symbols) {
       this.ensureSubscribed(sym, true).catch(() => {});
     }
+    const qSymbols = Array.from(this.quoteOnlySubs.keys());
+    if (qSymbols.length) {
+      this.quoteOnlySubs.clear();
+      this.subscribeMarketQuotes(qSymbols);
+    }
+  },
+
+  subscribeMarketQuotes(symbols = []) {
+    if (!LightstreamerPkg || !this.lsClient || !this.lsConnected || !this.isTokenValid()) return 0;
+    const fields = [
+      'm_SymbolID', 'm_Reuters', 'm_LastTradePrice', 'm_LastTradeVolume',
+      'm_OpenPrice', 'm_ClosePrice', 'm_DailyHighPrice', 'm_DailyLowPrice',
+      'm_ReferencePrice', 'm_adjustedYestClose', 'm_MinPrice', 'm_MaxPrice',
+      'm_BidPrice', 'm_BidVol', 'm_AskPrice', 'm_AskVol',
+      'm_TotalBids', 'm_TotalAsks', 'm_TradedVolume', 'm_TradedValue',
+      'm_TradesCount', 'm_Change', 'm_PercentChange', 'm_TOP', 'm_TOV'
+    ];
+    const itemsToSub = [];
+    const itemToSym = new Map();
+    for (const rawSym of symbols) {
+      if (this.quoteOnlySubs.size + itemsToSub.length >= (this.MAX_QUOTE_ONLY_SUBS || 110)) break;
+      const clean = String(rawSym || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+      if (!clean || this.subscriptions.has(clean) || this.quoteOnlySubs.has(clean)) continue;
+      const meta = this.symbolToMeta.get(clean);
+      if (!meta || !meta.securityId) continue;
+      const itemName = `sy${meta.securityId}`;
+      itemsToSub.push(itemName);
+      itemToSym.set(itemName, { clean, secId: meta.securityId });
+    }
+    if (!itemsToSub.length) return 0;
+    try {
+      const { Subscription } = LightstreamerPkg;
+      const batchSub = new Subscription('MERGE', itemsToSub, fields);
+      batchSub.setDataAdapter(YOUNIT_LS_ADAPTER);
+      batchSub.setRequestedSnapshot('yes');
+      batchSub.addListener({
+        onItemUpdate: (update) => {
+          const item = update.getItemName();
+          const mapped = itemToSym.get(item);
+          const sym = mapped ? mapped.clean : this.secIdToSymbol.get(String(item || '').replace(/^sy/, ''));
+          if (sym) this.handleSummaryUpdate(sym, update);
+        }
+      });
+      this.lsClient.subscribe(batchSub);
+      for (const [, info] of itemToSym.entries()) {
+        this.quoteOnlySubs.set(info.clean, { secId: info.secId, sySub: batchSub });
+      }
+      return itemsToSub.length;
+    } catch (e) {
+      this.lsLastError = e.message;
+      return 0;
+    }
   },
 
   // اشتراك دائم في بث السوق الكلي mk1 ومؤشر EGX70
@@ -640,7 +737,9 @@ const YounitEngine = {
 
   async ensureSubscribed(symbol, forceResub = false) {
     if (!LightstreamerPkg || !this.lsClient || !this.isTokenValid()) return false;
-    const clean = String(symbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+    const rawClean = String(symbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+    const resolvedMeta = this.resolveStockMeta(rawClean);
+    const clean = resolvedMeta ? resolvedMeta.symbol : rawClean;
     if (!clean) return false;
 
     const existing = this.subscriptions.get(clean);
@@ -650,7 +749,7 @@ const YounitEngine = {
     }
 
     // الاعتماد الفوري على كاش الـ 545 سهم في الذاكرة لتفادي إغراق جدار الحماية (WAF) بطلبات REST متزامنة
-    let meta = this.symbolToMeta.get(clean);
+    let meta = resolvedMeta || this.symbolToMeta.get(clean);
     if (!meta || !meta.securityId) {
       meta = await this.getTradingInfo(clean);
     }
@@ -759,15 +858,27 @@ const YounitEngine = {
       const isSell = txTypeRaw === 'S' || txTypeRaw.includes('SELL') || txTypeRaw === 'ASK';
       const type = isSell ? 'SELL' : 'BUY';
 
-      // توقيت التنفيذ الدقيق بتوقيت القاهرة فائق السرعة عبر fastCairoParts (القضاء على بطء toLocaleTimeString)
-      let tsMs = Date.now();
-      if (rawTime && rawTime.length >= 6) {
-        const hh = Number(rawTime.slice(0, 2));
-        const mm = Number(rawTime.slice(2, 4));
-        const ss = Number(rawTime.slice(4, 6));
-        const d = new Date();
-        d.setUTCHours(hh, mm, ss, 0);
-        tsMs = d.getTime();
+      // توقيت التنفيذ الدقيق بتوقيت القاهرة فائق السرعة عبر fastCairoParts مع دعم HHMMSS المحلي و ISO UTC
+      const nowMs = Date.now();
+      let tsMs = nowMs;
+      if (rawTime) {
+        const cleanRaw = rawTime.trim();
+        const hhmmssMatch = cleanRaw.match(/^(\d{2}):?(\d{2}):?(\d{2})$/);
+        if (hhmmssMatch) {
+          const hh = Number(hhmmssMatch[1]);
+          const mm = Number(hhmmssMatch[2]);
+          const ss = Number(hhmmssMatch[3]);
+          if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59 && ss >= 0 && ss <= 59) {
+            const todayCairo = fastCairoParts(nowMs);
+            const [yr, mo, dy] = todayCairo.dateStr.split('-').map(Number);
+            const offsetSec = getCairoOffsetSec(nowMs);
+            const candidateMs = Date.UTC(yr, mo - 1, dy, hh, mm, ss) - offsetSec * 1000;
+            if (Number.isFinite(candidateMs)) tsMs = candidateMs;
+          }
+        } else {
+          const parsedMs = Date.parse(cleanRaw);
+          if (Number.isFinite(parsedMs)) tsMs = parsedMs;
+        }
       }
       const cairo = fastCairoParts(tsMs);
       const timeStr = cairo.timeSecStr || `${cairo.timeStr}:${String(new Date(tsMs).getUTCSeconds()).padStart(2, '0')}`;
@@ -861,10 +972,11 @@ const YounitEngine = {
 
   getLiveQuote(symbol) {
     if (!this.lsConnected || !this.isTokenValid()) return null;
-    const clean = String(symbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
-    if (!clean) return null;
-    const sum = this.summaryBySymbol.get(clean);
-    const meta = this.symbolToMeta.get(clean);
+    const rawClean = String(symbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+    if (!rawClean) return null;
+    const meta = this.resolveStockMeta(rawClean) || this.symbolToMeta.get(rawClean);
+    const clean = meta ? meta.symbol : rawClean;
+    const sum = this.summaryBySymbol.get(clean) || this.summaryBySymbol.get(rawClean);
     if (sum && sum.price > 0) {
       return {
         symbol: clean,
@@ -924,7 +1036,9 @@ const YounitEngine = {
 
   // Primary Execution Router with Seamless Fallback to Halan V39 & Continuous Session Tape
   async getTradesWithFailover(symbol, isin, halanFallbackFn) {
-    const clean = String(symbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+    const rawClean = String(symbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+    const resolvedMeta = this.resolveStockMeta(rawClean) || (isin ? this.resolveStockMeta(isin) : null);
+    const clean = resolvedMeta ? resolvedMeta.symbol : rawClean;
     if (!clean) {
       return { source: 'HALAN_V39', latencyMs: null, trades: [], totalTrades: 0, fallbackReason: 'رمز السهم غير محدد' };
     }

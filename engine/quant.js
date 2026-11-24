@@ -241,6 +241,12 @@ function calcSMC(candles) {
   } else if (prevSwingL && last.close < prevSwingL.price) {
     trend = 'bearish';
     bos = { type: 'BEARISH_BOS', level: Number(prevSwingL.price.toFixed(2)), time: last.time };
+    if (
+      (swingsLow.length >= 2 && swingsLow[swingsLow.length - 2].price < prevSwingL.price) ||
+      (swingsHigh.length >= 2 && swingsHigh[swingsHigh.length - 1].price > swingsHigh[swingsHigh.length - 2].price)
+    ) {
+      choch = { type: 'BEARISH_CHOCH', level: Number(prevSwingL.price.toFixed(2)), time: last.time };
+    }
   }
 
   // Fair Value Gaps (FVG) in last 20 bars
@@ -255,15 +261,17 @@ function calcSMC(candles) {
     }
   }
 
-  // Last Bullish Order Block (last down candle before strong up move)
+  // Last Bullish & Bearish Order Blocks (impulsive displacement candles)
   const orderBlocks = [];
   for (let i = recent.length - 3; i >= 2; i--) {
     const c = recent[i];
     const next = recent[i + 1];
-    if (c.close < c.open && next.close > next.open && (next.close - next.open) > (c.open - c.close) * 1.5) {
+    if (c.close < c.open && next.close > next.open && (next.close - next.open) > Math.max(0.001, c.open - c.close) * 1.5) {
       orderBlocks.push({ type: 'bullish', top: Number(c.high.toFixed(2)), bottom: Number(c.low.toFixed(2)), time: c.time });
-      if (orderBlocks.length >= 2) break;
+    } else if (c.close > c.open && next.close < next.open && (next.open - next.close) > Math.max(0.001, c.close - c.open) * 1.5) {
+      orderBlocks.push({ type: 'bearish', top: Number(c.high.toFixed(2)), bottom: Number(c.low.toFixed(2)), time: c.time });
     }
+    if (orderBlocks.length >= 3) break;
   }
 
   return { trend, bos, choch, fvgZones: fvgZones.slice(-3), orderBlocks };

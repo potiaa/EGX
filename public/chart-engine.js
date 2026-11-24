@@ -123,7 +123,7 @@ const CustomChartEngine = {
 
   savedBarSpacing: parseFloat(localStorage.getItem('egx_chart_bar_spacing')) || 10,
   savedRightOffset: parseFloat(localStorage.getItem('egx_chart_right_offset')) || (window.innerWidth <= 768 ? 10 : 6),
-  currentSymbol: 'COMI',
+  currentSymbol: ((typeof localStorage !== 'undefined' && localStorage.getItem('egx_last_symbol')) ? localStorage.getItem('egx_last_symbol') : 'COMI').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase(),
   isReadyForTicks: false,
   isLegendCollapsed: localStorage.getItem('egx_legend_collapsed') === '1',
   isLeftToolbarCollapsed: localStorage.getItem('egx_left_tb_collapsed') === '1',
@@ -604,18 +604,61 @@ const CustomChartEngine = {
     if (!this.mainChart) return;
     const clean = (symbol || this.currentSymbol || 'EGX').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
     this.currentSymbol = clean;
+    // تعطيل العلامة المائية الافتراضية الباهتة واستبدالها بطبقة خلفية مؤسسية واضحة وغير معترضة للتفاعل
     try {
       this.mainChart.applyOptions({
-        watermark: {
-          visible: true,
-          fontSize: window.innerWidth <= 768 ? 32 : 54,
-          horzAlign: 'center',
-          vertAlign: 'center',
-          color: 'rgba(255, 255, 255, 0.035)',
-          text: clean,
-        },
+        watermark: { visible: false }
       });
     } catch (e) {}
+
+    const mainEl = document.getElementById('lwMainChart');
+    if (!mainEl) return;
+
+    let wmEl = document.getElementById('chartBgWatermark');
+    if (!wmEl) {
+      wmEl = document.createElement('div');
+      wmEl.id = 'chartBgWatermark';
+      wmEl.className = 'chart-bg-watermark';
+      wmEl.setAttribute('aria-hidden', 'true');
+      mainEl.appendChild(wmEl);
+    }
+
+    const tfRaw = String(this.activeInterval || (typeof currentChartInterval !== 'undefined' ? currentChartInterval : 'D') || 'D').toUpperCase();
+    const tfCodeMap = { '1': '1m', '5': '5m', '15': '15m', '60': '1h', 'D': '1D', 'W': '1W', 'M': '1M', '1M': '1M' };
+    const tfArMap = { '1': 'دقيقة', '5': '5 دقائق', '15': 'ربع ساعة', '60': 'ساعة', 'D': 'يومي', 'W': 'أسبوعي', 'M': 'شهري', '1M': 'شهري' };
+    const tfCode = tfCodeMap[tfRaw] || tfRaw;
+    const tfAr = tfArMap[tfRaw] || tfCode;
+
+    let companyName = '';
+    if (clean === 'EGX30') companyName = 'المؤشر الرئيسي للبورصة المصرية';
+    else if (clean === 'EGX70' || clean === 'EGX70EWI') companyName = 'مؤشر الأسهم الصغيرة والمتوسطة';
+    else if (clean === 'EGX100' || clean === 'EGX100EWI') companyName = 'المؤشر الأوسع نطاقاً';
+    else if (clean === 'GOLD' || clean === 'TVC:GOLD') companyName = 'سعر أونصة الذهب عالمياً';
+    else if (clean === 'USDEGP' || clean === 'FX_IDC:USDEGP') companyName = 'سعر صرف الدولار مقابل الجنيه';
+    else if (typeof findStockMetaClient === 'function') {
+      const st = findStockMetaClient(clean);
+      if (st) companyName = st.nameAr || st.name || st.nameEn || '';
+    } else if (typeof allStocks !== 'undefined' && Array.isArray(allStocks)) {
+      const st = allStocks.find(s => String(s.cleanSymbol || s.symbol || '').replace(/^EGX:/i, '').toUpperCase() === clean);
+      if (st) {
+        companyName = st.nameAr || st.name || st.nameEn || '';
+      }
+    }
+
+    const esc = (str) => String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+
+    wmEl.innerHTML = `
+      <div class="cwm-row-main" dir="ltr">
+        <span class="cwm-sym">${esc(clean)}</span>
+        <span class="cwm-sep">·</span>
+        <span class="cwm-tf">${esc(tfCode)}</span>
+      </div>
+      ${companyName && companyName.toUpperCase() !== clean ? `<div class="cwm-company">${esc(companyName)}</div>` : ''}
+      <div class="cwm-sub" dir="rtl">${esc(tfAr)} • البورصة المصرية <span dir="ltr">EGX</span></div>
+    `;
   },
 
   renderOhlc(candle, volume = 0, time = null) {
@@ -655,6 +698,12 @@ const CustomChartEngine = {
     } else if (clean === 'EGX100EWI' || clean === 'EGX100') {
       arabicName = 'مؤشر EGX 100';
       avatarChar = '100';
+    } else if (typeof findStockMetaClient === 'function') {
+      const stock = findStockMetaClient(clean);
+      if (stock) {
+        arabicName = stock.nameAr || stock.name || clean;
+        logoUrl = stock.logoUrl || (stock.logoid ? `https://s3-symbol-logo.tradingview.com/${stock.logoid}.svg` : '');
+      }
     } else if (typeof allStocks !== 'undefined' && Array.isArray(allStocks)) {
       const stock = allStocks.find(s => {
         const sSym = (s.symbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
@@ -4743,6 +4792,7 @@ const CustomChartEngine = {
       const isMatch = (dataTf === tf) || (tf === 'M' && dataTf === '1M') || (tf === '1M' && dataTf === 'M');
       el.classList.toggle('active', isMatch);
     });
+    this.updateWatermark(this.currentSymbol);
     this.closeTfMenu();
   },
 
@@ -4921,10 +4971,10 @@ const CustomChartEngine = {
       });
     }
 
-    let minPrice, maxPrice, step, bins, maxBinVol, pocIdx;
+    let minPrice, maxPrice, step, bins, maxBinVol, pocIdx, vahIdx, valIdx;
     const binsCount = 28;
     if (vpRes) {
-      ({ minP: minPrice, maxP: maxPrice, step, bins, maxBinVol, pocIdx } = vpRes);
+      ({ minP: minPrice, maxP: maxPrice, step, bins, maxBinVol, pocIdx, vahIdx, valIdx } = vpRes);
     } else {
       minPrice = Infinity;
       maxPrice = -Infinity;
@@ -4935,13 +4985,30 @@ const CustomChartEngine = {
       if (minPrice >= maxPrice || minPrice === Infinity) return;
       step = (maxPrice - minPrice) / binsCount;
       bins = new Array(binsCount).fill(0);
+      let totalVol = 0;
       for (const c of visibleCandles) {
         const v = Number(c.volume) || 1;
-        const binIdx = Math.min(binsCount - 1, Math.max(0, Math.floor((c.close - minPrice) / step)));
-        bins[binIdx] += v;
+        totalVol += v;
+        const cLow = Math.min(Number(c.low), Number(c.high));
+        const cHigh = Math.max(Number(c.low), Number(c.high));
+        const startIdx = Math.min(binsCount - 1, Math.max(0, Math.floor((cLow - minPrice) / step)));
+        const endIdx = Math.min(binsCount - 1, Math.max(startIdx, Math.floor((cHigh - minPrice) / step)));
+        const vPerBin = v / (endIdx - startIdx + 1);
+        for (let b = startIdx; b <= endIdx; b++) bins[b] += vPerBin;
       }
       maxBinVol = Math.max(...bins, 1);
       pocIdx = bins.indexOf(maxBinVol);
+      const targetVa = totalVol * 0.70;
+      let vaVol = bins[pocIdx] || 0;
+      valIdx = pocIdx;
+      vahIdx = pocIdx;
+      while (vaVol < targetVa && (valIdx > 0 || vahIdx < binsCount - 1)) {
+        const prevV = valIdx > 0 ? bins[valIdx - 1] : -1;
+        const nextV = vahIdx < binsCount - 1 ? bins[vahIdx + 1] : -1;
+        if (nextV >= prevV && vahIdx < binsCount - 1) vaVol += bins[++vahIdx];
+        else if (valIdx > 0) vaVol += bins[--valIdx];
+        else break;
+      }
     }
     const maxBarW = Math.min(180, w * 0.28);
 
@@ -4958,10 +5025,13 @@ const CustomChartEngine = {
       const barW = (bins[i] / maxBinVol) * maxBarW;
 
       const isPoc = (i === pocIdx);
+      const inValueArea = typeof valIdx === 'number' && typeof vahIdx === 'number' && i >= valIdx && i <= vahIdx;
       if (isPoc) {
-        ctx.fillStyle = 'rgba(245, 158, 11, 0.75)';
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.78)';
+      } else if (inValueArea) {
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.34)';
       } else {
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.14)';
       }
 
       ctx.fillRect(w - barW - 65, barY, barW, barH);
@@ -4977,8 +5047,21 @@ const CustomChartEngine = {
         ctx.stroke();
 
         ctx.font = 'bold 10px Inter, sans-serif';
-        ctx.fillStyle = '#f59e0b';
-        ctx.fillText(`POC: ${binBottomPrice.toFixed(2)}`, w - 145, barY - 2);
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillText(`POC: ${(binBottomPrice + step * 0.5).toFixed(2)}`, w - 150, barY - 2);
+      } else if (i === vahIdx || i === valIdx) {
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 5]);
+        const lineY = i === vahIdx ? barY : (barY + barH);
+        ctx.beginPath();
+        ctx.moveTo(Math.max(0, w - maxBarW - 95), lineY);
+        ctx.lineTo(w - 65, lineY);
+        ctx.stroke();
+        ctx.font = '600 9px Inter, sans-serif';
+        ctx.fillStyle = 'rgba(125, 211, 252, 0.85)';
+        const lbl = i === vahIdx ? `VAH ${binTopPrice.toFixed(2)}` : `VAL ${binBottomPrice.toFixed(2)}`;
+        ctx.fillText(lbl, w - maxBarW - 92, i === vahIdx ? (lineY - 2) : (lineY + 9));
       }
     }
     ctx.restore();
@@ -5057,8 +5140,14 @@ const CustomChartEngine = {
       const cairoNow = new Date().toLocaleString('ar-EG', { timeZone: 'Africa/Cairo' });
       ctx.fillText(cairoNow, totalW - 220, 28);
 
-      // رسم الشارت الرئيسي
+      // رسم الشارت الرئيسي + علامة مائية خلفية هادئة داخل اللقطة
       ctx.drawImage(mainCanvas, 0, headerH);
+      ctx.save();
+      ctx.fillStyle = 'rgba(203, 213, 225, 0.10)';
+      ctx.font = 'bold 28px Cairo, Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`${this.currentSymbol} · ${this.activeInterval || '1D'}`, totalW / 2, headerH + 64);
+      ctx.restore();
 
       // دمج الرسومات التفاعلية
       if (drawCanvas) {

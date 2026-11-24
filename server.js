@@ -429,7 +429,7 @@ function getTechnicalRating(val) {
 // ==========================================
 // 2. طلب البيانات من TradingView Scanners
 // ==========================================
-function fetchTradingViewScanner(endpoint, payload) {
+function fetchTradingViewScannerOnce(endpoint, payload) {
   return new Promise((resolve, reject) => {
     const body = JSON.stringify(payload);
     const req = https.request(endpoint, {
@@ -438,7 +438,11 @@ function fetchTradingViewScanner(endpoint, payload) {
       headers: {
         'Content-Type': 'application/json',
         'Content-Length': Buffer.byteLength(body),
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
+        'Origin': 'https://www.tradingview.com',
+        'Referer': 'https://www.tradingview.com/',
+        'Accept': 'application/json, text/plain, */*',
+        'Accept-Language': 'en-US,en;q=0.9,ar;q=0.8',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
       }
     }, res => {
       let data = '';
@@ -446,7 +450,9 @@ function fetchTradingViewScanner(endpoint, payload) {
       res.on('end', () => {
         const trimmed = String(data || '').trim();
         if (res.statusCode < 200 || res.statusCode >= 300) {
-          reject(new Error(`TradingView scanner HTTP ${res.statusCode}`));
+          const err = new Error(`TradingView scanner HTTP ${res.statusCode}`);
+          err.statusCode = res.statusCode;
+          reject(err);
           return;
         }
         if (!trimmed || (trimmed[0] !== '{' && trimmed[0] !== '[')) {
@@ -467,6 +473,21 @@ function fetchTradingViewScanner(endpoint, payload) {
     req.write(body);
     req.end();
   });
+}
+
+async function fetchTradingViewScanner(endpoint, payload, maxRetries = 1) {
+  let lastErr = null;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await fetchTradingViewScannerOnce(endpoint, payload);
+    } catch (err) {
+      lastErr = err;
+      if (attempt < maxRetries) {
+        await new Promise(r => setTimeout(r, 350));
+      }
+    }
+  }
+  throw lastErr;
 }
 
 // ==========================================
@@ -726,6 +747,7 @@ function isEgxTradingSessionNow(nowMs = Date.now()) {
 // ذاكرة الكاش الذكية للشموع التاريخية + منع تكرار فتح WebSocket لنفس السهم والفريم بالتوازي
 const TV_CANDLES_CACHE = new Map(); // key -> { candles, fetchedAt }
 const TV_CANDLES_INFLIGHT = new Map(); // key -> Promise
+const SYMBOL_TO_TV_TICKER = new Map(); // canonical clean symbol -> exact TradingView symbol
 const TV_CAIRO_FORMATTER = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Africa/Cairo',
   year: 'numeric',
@@ -744,8 +766,13 @@ function fetchTradingViewCandles(symbol, interval = 'D', count = 300) {
   else if (tvSymbol === 'EGX100' || tvSymbol === 'EGX:EGX100' || tvSymbol === 'EGX100EWI' || tvSymbol === 'EGX:EGX100EWI') tvSymbol = 'EGX:EGX100EWI';
   else if (tvSymbol === 'EGX30CAPPED' || tvSymbol === 'EGX:EGX30CAPPED') tvSymbol = 'EGX:EGX30CAPPED';
   else if (tvSymbol === 'TAMAYUZ' || tvSymbol === 'EGX:TAMAYUZ') tvSymbol = 'EGX:TAMAYUZ';
-  else if (!tvSymbol.startsWith('EGX:') && !tvSymbol.includes(':')) {
-    tvSymbol = 'EGX:' + tvSymbol;
+  else if (!tvSymbol.includes(':') || tvSymbol.startsWith('EGX:')) {
+    const cleanLookup = tvSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
+    const mappedMeta = (typeof YounitEngine !== 'undefined' && typeof YounitEngine.resolveStockMeta === 'function')
+      ? YounitEngine.resolveStockMeta(cleanLookup)
+      : null;
+    const mappedKey = mappedMeta ? mappedMeta.symbol : cleanLookup;
+    tvSymbol = SYMBOL_TO_TV_TICKER.get(mappedKey) || (mappedMeta && mappedMeta.tvSymbol) || ('EGX:' + cleanLookup);
   }
 
   let resolution = 'D';
@@ -1146,10 +1173,13 @@ const HalanBrokerage = {
     if (/^[A-Z]{2}[A-Z0-9]{9}[0-9]$/i.test(clean)) return clean.toUpperCase();
 
     // استعلام فوري من بيانات يونيت في الذاكرة لتفادي أي تأخير أو استدعاء خارجي
-    if (typeof YounitEngine !== 'undefined' && YounitEngine.symbolToMeta) {
-      const yMeta = YounitEngine.symbolToMeta.get(clean) || YounitEngine.symbolToMeta.get(rawUpper);
+    if (typeof YounitEngine !== 'undefined') {
+      const yMeta = (typeof YounitEngine.resolveStockMeta === 'function')
+        ? (YounitEngine.resolveStockMeta(clean) || YounitEngine.resolveStockMeta(rawUpper))
+        : (YounitEngine.symbolToMeta && (YounitEngine.symbolToMeta.get(clean) || YounitEngine.symbolToMeta.get(rawUpper)));
       if (yMeta && yMeta.isin) {
         this.symbolToIsin[clean] = yMeta.isin;
+        if (yMeta.symbol) this.symbolToIsin[yMeta.symbol] = yMeta.isin;
         return yMeta.isin;
       }
     }
@@ -1232,6 +1262,27 @@ const HalanBrokerage = {
         delete this.depthCache[k];
       }
     }
+    const trimObjByAge = (obj, maxEntries, tsField = 'fetchedAt') => {
+      if (!obj || typeof obj !== 'object') return;
+      const keys = Object.keys(obj);
+      if (keys.length <= maxEntries) return;
+      keys.sort((a, b) => (Number(obj[a]?.[tsField]) || 0) - (Number(obj[b]?.[tsField]) || 0));
+      for (const k of keys.slice(0, keys.length - maxEntries)) {
+        delete obj[k];
+      }
+    };
+    trimObjByAge(this.fundamentalsCache, 200, 'fetchedAt');
+    trimObjByAge(this.watchlistQuotesCache, 150, 'fetchedAt');
+    const trimSimpleMap = (obj, maxEntries) => {
+      if (!obj || typeof obj !== 'object') return;
+      const keys = Object.keys(obj);
+      if (keys.length <= maxEntries) return;
+      for (const k of keys.slice(0, keys.length - maxEntries)) {
+        delete obj[k];
+      }
+    };
+    trimSimpleMap(this.lastKnownPrice, 600);
+    trimSimpleMap(this.stockTradeValues, 600);
   },
 
   // خوارزمية حساب سعر التوازن التقديري لمزاد البورصة (IEP Calculation Engine)
@@ -2459,6 +2510,16 @@ if (fs.existsSync(ISIN_MAPPING_FILE)) {
     console.log(`[Halan] Loaded ${Object.keys(loaded).length} EGX symbol mappings into memory.`);
   } catch (e) {}
 }
+if (typeof YounitEngine !== 'undefined' && YounitEngine.symbolToMeta) {
+  for (const [sym, meta] of YounitEngine.symbolToMeta.entries()) {
+    if (sym && meta?.isin && !HalanBrokerage.symbolToIsin[sym]) {
+      HalanBrokerage.symbolToIsin[sym] = meta.isin;
+    }
+    if (sym && meta?.tvSymbol) {
+      SYMBOL_TO_TV_TICKER.set(sym, meta.tvSymbol);
+    }
+  }
+}
 
 // جلب الأسعار والمؤشرات اللحظية الحية لمؤشرات البورصة الرسمية
 async function getLiveIndexQuote(cleanSym) {
@@ -2757,6 +2818,152 @@ const ALLOWED_CORS_ORIGINS = new Set([
 // ============================================================================
 // مساعدات تحديث وتجهيز بيانات /api/stocks بسقوط احتياطي صفري (Zero-Downtime)
 // ============================================================================
+function computeMarketLeadersAndSectors(stocks = []) {
+  const sectorMap = {};
+  OFFICIAL_SECTORS.forEach(secName => {
+    sectorMap[secName] = {
+      name: secName,
+      count: 0,
+      advancers: 0,
+      decliners: 0,
+      unchanged: 0,
+      sumChange: 0,
+      weightedChgValueSum: 0,
+      weightedChgCapSum: 0,
+      totalValue: 0,
+      totalVolume: 0,
+      totalMarketCap: 0,
+      topMover: null,
+      stocks: []
+    };
+  });
+
+  let marketTotalValue = 0;
+  let marketTotalCap = 0;
+  let outsideEgx100Count = 0;
+  let outsideEgx100SumChange = 0;
+  let outsideEgx100TotalValue = 0;
+
+  for (const s of stocks) {
+    if (!s) continue;
+    const secName = s.sector || 'خدمات ومنتجات صناعية وسيارات';
+    if (!sectorMap[secName]) {
+      sectorMap[secName] = {
+        name: secName,
+        count: 0,
+        advancers: 0,
+        decliners: 0,
+        unchanged: 0,
+        sumChange: 0,
+        weightedChgValueSum: 0,
+        weightedChgCapSum: 0,
+        totalValue: 0,
+        totalVolume: 0,
+        totalMarketCap: 0,
+        topMover: null,
+        stocks: []
+      };
+    }
+    const bucket = sectorMap[secName];
+    const chg = Number(s.change) || 0;
+    const val = Number(s.valueTraded) || 0;
+    const vol = Number(s.volume) || 0;
+    const cap = Number(s.marketCap) || 0;
+
+    bucket.count += 1;
+    if (chg > 0.001) bucket.advancers += 1;
+    else if (chg < -0.001) bucket.decliners += 1;
+    else bucket.unchanged += 1;
+
+    bucket.sumChange += chg;
+    bucket.totalValue += val;
+    bucket.totalVolume += vol;
+    bucket.totalMarketCap += cap;
+    if (val > 0) bucket.weightedChgValueSum += chg * val;
+    if (cap > 0) bucket.weightedChgCapSum += chg * cap;
+
+    marketTotalValue += val;
+    marketTotalCap += cap;
+    bucket.stocks.push(s.cleanSymbol || s.symbol);
+
+    const prevTopScore = bucket.topMover
+      ? ((bucket.topMover.valueTraded || 0) > 0 ? bucket.topMover.valueTraded : Math.abs(bucket.topMover.change || 0) * 1e6)
+      : -1;
+    const curTopScore = val > 0 ? val : Math.abs(chg) * 1e6;
+    if (!bucket.topMover || curTopScore > prevTopScore) {
+      bucket.topMover = {
+        symbol: s.cleanSymbol || s.symbol,
+        name: s.nameAr || s.name || s.symbol,
+        price: Number(s.price) || 0,
+        change: chg,
+        valueTraded: val
+      };
+    }
+
+    if (!s.isEgx100) {
+      outsideEgx100Count += 1;
+      outsideEgx100SumChange += chg;
+      outsideEgx100TotalValue += val;
+    }
+  }
+
+  const sectors = Object.values(sectorMap)
+    .filter(s => s.count > 0)
+    .map(s => {
+      const avgChange = s.count ? (s.sumChange / s.count) : 0;
+      const weightedChange = s.totalValue > 0
+        ? (s.weightedChgValueSum / s.totalValue)
+        : (s.totalMarketCap > 0 ? (s.weightedChgCapSum / s.totalMarketCap) : avgChange);
+      return {
+        name: s.name,
+        count: s.count,
+        advancers: s.advancers,
+        decliners: s.decliners,
+        unchanged: s.unchanged,
+        avgChange: Number(avgChange.toFixed(2)),
+        weightedChange: Number(weightedChange.toFixed(2)),
+        totalValue: s.totalValue,
+        totalVolume: s.totalVolume,
+        totalMarketCap: s.totalMarketCap,
+        liquiditySharePct: marketTotalValue > 0 ? Number(((s.totalValue / marketTotalValue) * 100).toFixed(1)) : 0,
+        capSharePct: marketTotalCap > 0 ? Number(((s.totalMarketCap / marketTotalCap) * 100).toFixed(1)) : 0,
+        topMover: s.topMover,
+        stockSymbols: s.stocks
+      };
+    })
+    .sort((a, b) => (b.totalValue - a.totalValue) || (b.totalMarketCap - a.totalMarketCap));
+
+  const activeWithTurnover = stocks.filter(s => (Number(s.price) || 0) > 0 && ((Number(s.volume) || 0) > 0 || (Number(s.valueTraded) || 0) > 0));
+  const pool = activeWithTurnover.length >= 10
+    ? activeWithTurnover
+    : stocks.filter(s => (Number(s.price) || 0) > 0);
+
+  const gainers = [...pool]
+    .filter(s => (Number(s.change) || 0) > 0)
+    .sort((a, b) => ((Number(b.change) || 0) - (Number(a.change) || 0)) || ((Number(b.valueTraded) || 0) - (Number(a.valueTraded) || 0)))
+    .slice(0, 10);
+  const losers = [...pool]
+    .filter(s => (Number(s.change) || 0) < 0)
+    .sort((a, b) => ((Number(a.change) || 0) - (Number(b.change) || 0)) || ((Number(b.valueTraded) || 0) - (Number(a.valueTraded) || 0)))
+    .slice(0, 10);
+  const byVolume = [...pool]
+    .sort((a, b) => (Number(b.volume) || 0) - (Number(a.volume) || 0))
+    .slice(0, 10);
+  const byValue = [...pool]
+    .sort((a, b) => (Number(b.valueTraded) || 0) - (Number(a.valueTraded) || 0))
+    .slice(0, 10);
+
+  return {
+    sectors,
+    top10: { gainers, losers, byVolume, byValue },
+    outsideEgx100Stats: {
+      count: outsideEgx100Count,
+      avgChange: outsideEgx100Count ? (outsideEgx100SumChange / outsideEgx100Count) : 0,
+      totalValue: outsideEgx100TotalValue
+    }
+  };
+}
+
 function refreshStocksPayloadRealtime(payload) {
   if (!payload || typeof payload !== 'object') return payload;
   try {
@@ -2799,6 +3006,7 @@ function refreshStocksPayloadRealtime(payload) {
     }
 
     if (Array.isArray(payload.stocks) && typeof YounitEngine !== 'undefined' && YounitEngine.summaryBySymbol && YounitEngine.summaryBySymbol.size > 0) {
+      let mutated = false;
       for (const st of payload.stocks) {
         const yLiveQ = YounitEngine.getLiveQuote(st.cleanSymbol || st.symbol);
         if (yLiveQ && yLiveQ.lastTradePrice > 0) {
@@ -2809,7 +3017,13 @@ function refreshStocksPayloadRealtime(payload) {
           if (yLiveQ.lowPrice > 0) st.low = yLiveQ.lowPrice;
           if (yLiveQ.cumVolume > 0) st.volume = yLiveQ.cumVolume;
           if (yLiveQ.cumTradeValue > 0) st.valueTraded = yLiveQ.cumTradeValue;
+          mutated = true;
         }
+      }
+      if (mutated) {
+        const recomputed = computeMarketLeadersAndSectors(payload.stocks);
+        payload.top10 = recomputed.top10;
+        payload.sectors = recomputed.sectors;
       }
     }
     payload.marketLiquidity = MarketLiquidityTracker.getLiquidity() || payload.marketLiquidity || 0;
@@ -2827,16 +3041,18 @@ function buildYounitFallbackRows() {
   for (const [cleanSym, meta] of YounitEngine.symbolToMeta.entries()) {
     if (!cleanSym || seen.has(cleanSym)) continue;
     seen.add(cleanSym);
+    const isin = HalanBrokerage.symbolToIsin[cleanSym];
+    const fund = isin && HalanBrokerage.fundamentalsCache[isin] ? HalanBrokerage.fundamentalsCache[isin].data : null;
     const yq = YounitEngine.getLiveQuote(cleanSym);
-    const price = Number(yq?.lastTradePrice || meta.lastPrice || meta.closePrice || 0);
+    const price = Number(yq?.lastTradePrice || (isin && HalanBrokerage.lastKnownPrice[isin]) || meta.lastPrice || meta.closePrice || 0);
     const vol = Number(yq?.cumVolume || 0);
-    const val = Number(yq?.cumTradeValue || 0);
+    const val = Number(yq?.cumTradeValue || (isin && HalanBrokerage.stockTradeValues[isin]) || 0);
     if (price <= 0 && vol <= 0 && val <= 0) continue;
     rows.push({
       s: `EGX:${cleanSym}`,
       d: [
-        `EGX:${cleanSym}`,
-        meta.nameAr || meta.name || cleanSym,
+        cleanSym,
+        meta.nameAr || meta.nameEn || meta.name || cleanSym,
         price,
         Number(yq?.changePct || 0),
         Number(yq?.change || 0),
@@ -2846,7 +3062,18 @@ function buildYounitFallbackRows() {
         vol,
         val,
         meta.sector || 'Miscellaneous',
-        null, null, null, null, null, null, ''
+        fund?.marketCap || null,
+        fund?.peRatio || null,
+        fund?.high52Week || null,
+        fund?.low52Week || null,
+        null,
+        null,
+        '',
+        fund?.eps ?? null,
+        fund?.dividendYieldPct ?? null,
+        fund?.dividendYieldPct ?? null,
+        fund?.pbRatio ?? null,
+        null
       ]
     });
   }
@@ -3015,7 +3242,9 @@ const server = http.createServer(async (req, res) => {
               'open', 'high', 'low', 'volume', 'Value.Traded',
               'sector', 'market_cap_basic', 'price_earnings_ttm',
               'price_52_week_high', 'price_52_week_low', 'RSI', 'Recommend.All',
-              'logoid'
+              'logoid',
+              'earnings_per_share_basic_ttm', 'dividends_yield_current',
+              'dividend_yield_recent', 'price_book_fq', 'average_volume_10d_calc', 'isin'
             ],
             sort: { sortBy: 'volume', sortOrder: 'desc' },
             range: [0, 350]
@@ -3076,21 +3305,6 @@ const server = http.createServer(async (req, res) => {
       const goldGram21Egp = goldGram24Egp > 0 ? Math.round(goldGram24Egp * (21 / 24)) : 0;
 
       // معالجة الأسهم والقطاعات الرسمية
-      const sectorMap = {};
-      OFFICIAL_SECTORS.forEach(secName => {
-        sectorMap[secName] = {
-          name: secName,
-          count: 0,
-          sumChange: 0,
-          totalValue: 0,
-          stocks: []
-        };
-      });
-
-      let outsideEgx100Count = 0;
-      let outsideEgx100SumChange = 0;
-      let outsideEgx100TotalValue = 0;
-
       // استبعاد أي سهم خارج المقصورة (OTC) أو السندات أو الأسهم الملغاة من القيد
       const validRows = (allRes.data || []).filter(item => {
         const d = item.d;
@@ -3098,53 +3312,57 @@ const server = http.createServer(async (req, res) => {
         const sym = String(d[0] || '').trim();
         const name = String(d[1] || '').trim();
         if (sym.includes('OTC') || sym.startsWith('OTC:') || sym.endsWith('.OTC')) return false;
-        if (name.includes('خارج المقصورة') || name.includes('سندات') || name.includes('شطب') || name.includes('إلغاء')) return false;
+        if (name.includes('خارج المقصورة') || name.includes('سندات') || name.includes('شطب') || name.includes('إلغاء') || name.includes('أذون خزانة') || name.includes('صكوك')) return false;
         if (!d[2] && !d[8] && !d[9]) return false; // أسهم ميتة بدون تداول
         return true;
       });
 
-      const stocks = validRows.map(item => {
+      const mappedStocks = validRows.map(item => {
         const d = item.d;
-        const sym = d[0];
-        const rawSector = d[10] || 'Miscellaneous';
-        const officialSector = resolveOfficialSector(sym, rawSector);
-        const inEgx100 = isEGX100(sym);
+        const rawSym = String(d[0] || '').trim();
+        const rawCleanSym = rawSym.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+        const rawIsin = d[23] ? String(d[23]).trim().toUpperCase() : '';
+        const yMeta = (typeof YounitEngine !== 'undefined' && typeof YounitEngine.resolveStockMeta === 'function')
+          ? (YounitEngine.resolveStockMeta(rawSym) || YounitEngine.resolveStockMeta(rawCleanSym) || (rawIsin ? YounitEngine.resolveStockMeta(rawIsin) : null))
+          : YounitEngine.symbolToMeta.get(rawCleanSym);
+        const cleanSym = (yMeta && yMeta.symbol) ? yMeta.symbol : rawCleanSym;
+        const tvFullTicker = `EGX:${rawSym.replace(/^EGX:/i, '').trim()}`;
+        if (cleanSym && tvFullTicker) {
+          SYMBOL_TO_TV_TICKER.set(cleanSym, tvFullTicker);
+        }
 
-        const cleanSym = sym.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
-        const isin = HalanBrokerage.symbolToIsin[cleanSym];
+        const rawSector = d[10] || (yMeta && yMeta.sector) || 'Miscellaneous';
+        const officialSector = resolveOfficialSector(cleanSym, rawSector);
+        const inEgx100 = isEGX100(cleanSym);
+
+        const resolvedIsin = (yMeta && yMeta.isin) || rawIsin || HalanBrokerage.symbolToIsin[cleanSym] || HalanBrokerage.symbolToIsin[rawCleanSym] || '';
+        const isin = resolvedIsin;
+        if (cleanSym && isin) HalanBrokerage.symbolToIsin[cleanSym] = isin;
         const fund = isin && HalanBrokerage.fundamentalsCache[isin] ? HalanBrokerage.fundamentalsCache[isin].data : null;
+        const dnaProfile = (typeof StockDnaStore !== 'undefined' && typeof StockDnaStore.getProfile === 'function')
+          ? StockDnaStore.getProfile(cleanSym)
+          : null;
 
-        const peVal = d[12] != null ? d[12] : (fund && fund.peRatio ? fund.peRatio : null);
-        const marketCapVal = d[11] != null ? d[11] : (fund && fund.marketCap ? fund.marketCap : 0);
-        const epsVal = (fund && fund.eps != null) ? fund.eps : (peVal && d[2] ? Number((d[2] / peVal).toFixed(2)) : null);
-        const divYieldVal = (fund && fund.dividendYieldPct != null) ? fund.dividendYieldPct : null;
-        const high52wVal = d[13] != null ? d[13] : (fund && fund.high52Week ? fund.high52Week : null);
-        const low52wVal = d[14] != null ? d[14] : (fund && fund.low52Week ? fund.low52Week : null);
+        let liveP = d[2] != null && Number.isFinite(Number(d[2])) ? Number(d[2]) : 0;
+        let liveChg = d[3] != null && Number.isFinite(Number(d[3])) ? Number(d[3]) : 0;
+        let liveChgAbs = d[4] != null && Number.isFinite(Number(d[4])) ? Number(d[4]) : 0;
+        let liveVol = d[8] != null && Number.isFinite(Number(d[8])) ? Number(d[8]) : 0;
+        let liveVal = d[9] != null && Number.isFinite(Number(d[9])) ? Number(d[9]) : 0;
+        let liveHigh = d[6] != null && Number.isFinite(Number(d[6])) ? Number(d[6]) : 0;
+        let liveLow = d[7] != null && Number.isFinite(Number(d[7])) ? Number(d[7]) : 0;
 
-        const yMeta = YounitEngine.symbolToMeta.get(cleanSym);
-        const cats = HalanBrokerage.categoriesCache;
-        const isCatA = (yMeta ? yMeta.allowIntraDay : false) || (isin && cats.catA && cats.catA.has(isin)) || EGX30_SYMBOLS.has(sym);
-        const isCatB = (yMeta ? yMeta.allowTPlus1 : false) || (isin && cats.catB && cats.catB.has(isin)) || EGX70_SYMBOLS.has(sym);
-        const settlement = isCatA ? 'T0' : (isCatB ? 'T1' : 'T2');
-
-        const absChg = Math.abs(d[3] || 0);
-        const nearLimit = (absChg >= 8.5 && absChg <= 10.5) || (absChg >= 18.5 && absChg <= 20.5);
-        const volumeSpike = (d[8] || 0) > 1500000 || (d[9] || 0) > 25000000;
-        const hasInsider = HalanBrokerage.insiderNewsCache.items.some(n => 
-          (isin && n.isin === isin) || (n.reuters && n.reuters.includes(cleanSym)) || (n.heading && n.heading.includes(cleanSym))
-        );
-
-        let liveP = d[2] || 0;
-        let liveChg = d[3] || 0;
-        let liveChgAbs = d[4] || 0;
         const yLiveQ = (typeof YounitEngine !== 'undefined' && typeof YounitEngine.getLiveQuote === 'function') ? YounitEngine.getLiveQuote(cleanSym) : null;
         if (yLiveQ && yLiveQ.lastTradePrice > 0) {
           liveP = yLiveQ.lastTradePrice;
           if (yLiveQ.changePct != null) liveChg = yLiveQ.changePct;
           if (yLiveQ.change != null) liveChgAbs = yLiveQ.change;
+          if (yLiveQ.highPrice > 0) liveHigh = yLiveQ.highPrice;
+          if (yLiveQ.lowPrice > 0) liveLow = yLiveQ.lowPrice;
+          if (yLiveQ.cumVolume > 0) liveVol = yLiveQ.cumVolume;
+          if (yLiveQ.cumTradeValue > 0) liveVal = yLiveQ.cumTradeValue;
         } else if (yMeta && yMeta.lastPrice > 0 && liveP <= 0) {
           liveP = yMeta.lastPrice;
-        } else if (isin && HalanBrokerage.lastKnownPrice[isin] > 0) {
+        } else if (isin && HalanBrokerage.lastKnownPrice[isin] > 0 && liveP <= 0) {
           liveP = HalanBrokerage.lastKnownPrice[isin];
         }
         // لا نسمح لكاش حالا المتأخر باستبدال السعر اللحظي الحقيقي القادم من Younit
@@ -3157,43 +3375,93 @@ const server = http.createServer(async (req, res) => {
           }
         }
 
-        if (isin && d[9]) {
-          HalanBrokerage.stockTradeValues[isin] = Number(d[9]);
+        const peVal = (d[12] != null && Number.isFinite(Number(d[12]))) ? Number(d[12]) : (fund && Number.isFinite(Number(fund.peRatio)) ? Number(fund.peRatio) : null);
+        const marketCapVal = (d[11] != null && Number.isFinite(Number(d[11]))) ? Number(d[11]) : (fund && Number.isFinite(Number(fund.marketCap)) ? Number(fund.marketCap) : 0);
+        const rawEps = d[18] != null && Number.isFinite(Number(d[18])) ? Number(d[18]) : null;
+        const epsVal = rawEps !== null
+          ? Number(rawEps.toFixed(2))
+          : ((fund && fund.eps != null && Number.isFinite(Number(fund.eps)))
+              ? Number(Number(fund.eps).toFixed(2))
+              : ((peVal && peVal > 0 && liveP > 0) ? Number((liveP / peVal).toFixed(2)) : null));
+        const rawDiv1 = (d[19] != null && Number.isFinite(Number(d[19]))) ? Number(d[19]) : null;
+        const rawDiv2 = (d[20] != null && Number.isFinite(Number(d[20]))) ? Number(d[20]) : null;
+        const divYieldVal = rawDiv1 !== null
+          ? Number(rawDiv1.toFixed(2))
+          : (rawDiv2 !== null
+              ? Number(rawDiv2.toFixed(2))
+              : ((fund && fund.dividendYieldPct != null && Number.isFinite(Number(fund.dividendYieldPct))) ? Number(Number(fund.dividendYieldPct).toFixed(2)) : null));
+        const pbVal = (d[21] != null && Number.isFinite(Number(d[21]))) ? Number(Number(d[21]).toFixed(2)) : (fund && fund.pbRatio != null ? Number(fund.pbRatio) : null);
+        const avgVol10d = (d[22] != null && Number.isFinite(Number(d[22])) && Number(d[22]) > 0)
+          ? Number(d[22])
+          : (dnaProfile && dnaProfile.avgSessionVolume > 0 ? Number(dnaProfile.avgSessionVolume) : 0);
+        const rvolVal = (avgVol10d > 0 && liveVol > 0) ? Number((liveVol / avgVol10d).toFixed(2)) : null;
+
+        const high52wVal = (d[13] != null && Number.isFinite(Number(d[13]))) ? Number(d[13]) : (fund && fund.high52Week ? Number(fund.high52Week) : null);
+        const low52wVal = (d[14] != null && Number.isFinite(Number(d[14]))) ? Number(d[14]) : (fund && fund.low52Week ? Number(fund.low52Week) : null);
+
+        const cats = HalanBrokerage.categoriesCache;
+        const isCatA = (yMeta ? yMeta.allowIntraDay : false) || (isin && cats.catA && cats.catA.has(isin)) || EGX30_SYMBOLS.has(cleanSym);
+        const isCatB = (yMeta ? yMeta.allowTPlus1 : false) || (isin && cats.catB && cats.catB.has(isin)) || EGX70_SYMBOLS.has(cleanSym);
+        const settlement = isCatA ? 'T0' : (isCatB ? 'T1' : 'T2');
+
+        const absChg = Math.abs(liveChg || 0);
+        const nearLimit = (absChg >= 8.5 && absChg <= 10.5) || (absChg >= 18.5 && absChg <= 20.5);
+        const volumeSpike = (liveVol > 1500000) || (liveVal > 25000000) || (rvolVal != null && rvolVal >= 2.0);
+        const hasInsider = HalanBrokerage.insiderNewsCache.items.some(n =>
+          (isin && n.isin === isin) || (n.reuters && n.reuters.includes(cleanSym)) || (n.heading && n.heading.includes(cleanSym))
+        );
+
+        if (isin && liveVal > 0) {
+          HalanBrokerage.stockTradeValues[isin] = liveVal;
         }
 
-        const tvLogoSlug = d[17] ? String(d[17]).trim() : '';
+        const tvLogoSlug = d[17] ? String(d[17]).trim() : (yMeta && yMeta.logoid ? String(yMeta.logoid).trim() : '');
         const logoUrl = tvLogoSlug
           ? `https://s3-symbol-logo.tradingview.com/${tvLogoSlug}.svg`
           : (fund && (fund.logoUrl || fund.logo || fund.image) ? (fund.logoUrl || fund.logo || fund.image) : '');
+        const ratingScore = (d[16] != null && Number.isFinite(Number(d[16]))) ? Number(d[16]) : null;
+        const rsiVal = (d[15] != null && Number.isFinite(Number(d[15]))) ? Number(Number(d[15]).toFixed(1)) : null;
 
-        const stock = {
-          symbol: sym,
+        const descStr = d[1] ? String(d[1]).trim() : '';
+        const descIsAr = /[\u0600-\u06FF]/.test(descStr);
+        const nameAr = descIsAr ? descStr : ((yMeta && yMeta.nameAr) ? String(yMeta.nameAr).trim() : null);
+        const nameEn = (!descIsAr && descStr) ? descStr : ((yMeta && yMeta.nameEn) ? String(yMeta.nameEn).trim() : cleanSym);
+        const displayName = nameAr || nameEn || cleanSym;
+
+        return {
+          symbol: cleanSym,
           cleanSymbol: cleanSym,
+          tvSymbol: tvFullTicker,
           isin: isin || '',
-          name: d[1] || sym,
+          name: displayName,
+          nameAr: nameAr || displayName,
+          nameEn: nameEn,
           logoid: tvLogoSlug,
           logoUrl: logoUrl,
           price: liveP,
           change: liveChg,
           changeAbs: liveChgAbs,
           open: d[5] || 0,
-          high: d[6] || 0,
-          low: d[7] || 0,
-          volume: d[8] || 0,
-          valueTraded: d[9] || 0,
+          high: liveHigh || 0,
+          low: liveLow || 0,
+          volume: liveVol,
+          valueTraded: liveVal,
+          rvol: rvolVal,
           sector: officialSector,
           sectorRaw: rawSector,
           marketCap: marketCapVal,
           pe: peVal,
+          pb: pbVal,
           eps: epsVal,
           divYield: divYieldVal,
           high52w: high52wVal,
           low52w: low52wVal,
-          rsi: d[15] || null,
-          rating: getTechnicalRating(d[16]),
-          isEgx30: EGX30_SYMBOLS.has(sym),
-          isEgx70: EGX70_SYMBOLS.has(sym),
-          isEgx33: EGX33_SYMBOLS.has(sym),
+          rsi: rsiVal,
+          ratingScore: ratingScore,
+          rating: getTechnicalRating(ratingScore),
+          isEgx30: EGX30_SYMBOLS.has(cleanSym),
+          isEgx70: EGX70_SYMBOLS.has(cleanSym),
+          isEgx33: EGX33_SYMBOLS.has(cleanSym),
           isEgx100: inEgx100,
           category: settlement,
           settlement: settlement,
@@ -3208,46 +3476,23 @@ const server = http.createServer(async (req, res) => {
           volumeSpike: volumeSpike,
           hasInsider: hasInsider
         };
-
-        if (!sectorMap[officialSector]) {
-          sectorMap[officialSector] = {
-            name: officialSector,
-            count: 0,
-            sumChange: 0,
-            totalValue: 0,
-            stocks: []
-          };
-        }
-        sectorMap[officialSector].count++;
-        sectorMap[officialSector].sumChange += (stock.change || 0);
-        sectorMap[officialSector].totalValue += (stock.valueTraded || 0);
-        sectorMap[officialSector].stocks.push(stock.symbol);
-
-        if (!inEgx100) {
-          outsideEgx100Count++;
-          outsideEgx100SumChange += (stock.change || 0);
-          outsideEgx100TotalValue += (stock.valueTraded || 0);
-        }
-
-        return stock;
       });
 
-      const sectors = Object.values(sectorMap)
-        .filter(s => s.count > 0)
-        .map(s => ({
-          name: s.name,
-          count: s.count,
-          avgChange: s.count ? (s.sumChange / s.count) : 0,
-          totalValue: s.totalValue,
-          stockSymbols: s.stocks
-        }))
-        .sort((a, b) => b.totalValue - a.totalValue);
+      const dedupedBySym = new Map();
+      for (const st of mappedStocks) {
+        const prev = dedupedBySym.get(st.cleanSymbol);
+        if (!prev || (st.valueTraded || 0) > (prev.valueTraded || 0) || (st.volume || 0) > (prev.volume || 0)) {
+          dedupedBySym.set(st.cleanSymbol, st);
+        }
+      }
+      const stocks = Array.from(dedupedBySym.values());
 
-      // المتصدرين Top 10
-      const gainers = [...stocks].filter(s => s.change > 0).sort((a, b) => b.change - a.change).slice(0, 10);
-      const losers = [...stocks].filter(s => s.change < 0).sort((a, b) => a.change - b.change).slice(0, 10);
-      const byVolume = [...stocks].sort((a, b) => b.volume - a.volume).slice(0, 10);
-      const byValue = [...stocks].sort((a, b) => b.valueTraded - a.valueTraded).slice(0, 10);
+      const marketAgg = computeMarketLeadersAndSectors(stocks);
+      const sectors = marketAgg.sectors;
+      const { gainers, losers, byVolume, byValue } = marketAgg.top10;
+      const outsideEgx100Count = marketAgg.outsideEgx100Stats.count;
+      const outsideEgx100SumChange = marketAgg.outsideEgx100Stats.avgChange * outsideEgx100Count;
+      const outsideEgx100TotalValue = marketAgg.outsideEgx100Stats.totalValue;
 
       // المربعات العلوية المطلوبة حصراً:
       // Egx30, Egx70, Egx100, أسهم خارج المؤشرات, سعر الذهب بالجنيه, سعر الدولار بالجنيه
@@ -3347,6 +3592,48 @@ const server = http.createServer(async (req, res) => {
         dataFreshness: { receivedAt: Date.now(), status: 'DEGRADED', error: err.message }
       });
     }
+    return;
+  }
+
+  // API 1.5: قاموس السوق الموحد الكامل (جميع الـ 545 شركة بالأسماء العربية والقطاعات والترقيم الدولي)
+  if (pathname === '/api/stocks/dictionary') {
+    const dictItems = [];
+    if (typeof YounitEngine !== 'undefined' && YounitEngine.symbolToMeta) {
+      for (const [sym, meta] of YounitEngine.symbolToMeta.entries()) {
+        if (!meta) continue;
+        const cleanSym = cleanEgxSymbol(sym);
+        const isCatA = Boolean(meta.allowIntraDay || EGX30_SYMBOLS.has(cleanSym));
+        const isCatB = Boolean(meta.allowTPlus1 || EGX70_SYMBOLS.has(cleanSym));
+        const settlement = isCatA ? 'T0' : (isCatB ? 'T1' : 'T2');
+        const nameAr = meta.nameAr || (/[\u0600-\u06FF]/.test(meta.name || '') ? meta.name : null);
+        const nameEn = meta.nameEn || (!/[\u0600-\u06FF]/.test(meta.name || '') ? meta.name : cleanSym);
+        dictItems.push({
+          symbol: cleanSym,
+          cleanSymbol: cleanSym,
+          isin: meta.isin || '',
+          nameAr: nameAr || nameEn || cleanSym,
+          nameEn: nameEn || cleanSym,
+          name: nameAr || nameEn || cleanSym,
+          sector: resolveOfficialSector(cleanSym, meta.sector || ''),
+          settlement,
+          tvSymbol: meta.tvSymbol || `EGX:${cleanSym}`,
+          logoid: meta.logoid || '',
+          logoUrl: meta.logoid ? `https://s3-symbol-logo.tradingview.com/${meta.logoid}.svg` : '',
+          lastPrice: Number(meta.lastPrice || 0),
+          minPrice: Number(meta.minPrice || 0),
+          maxPrice: Number(meta.maxPrice || 0),
+          isEgx30: EGX30_SYMBOLS.has(cleanSym),
+          isEgx70: EGX70_SYMBOLS.has(cleanSym),
+          isEgx33: EGX33_SYMBOLS.has(cleanSym),
+          price: Number(meta.lastPrice || 0)
+        });
+      }
+    }
+    sendJsonResponse(req, res, 200, {
+      success: true,
+      count: dictItems.length,
+      stocks: dictItems
+    });
     return;
   }
 
@@ -4791,8 +5078,20 @@ async function evaluateStockUnified(symbol, options = {}) {
       }
 
       const lastTradeTs = trades.length ? Number(trades[0].time || 0) : 0;
+      const resolvedMeta = (typeof YounitEngine !== 'undefined' && typeof YounitEngine.resolveStockMeta === 'function')
+        ? YounitEngine.resolveStockMeta(symbol)
+        : null;
       sendJsonResponse(req, res, 200, {
         success: true,
+        symbol,
+        stockMeta: resolvedMeta ? {
+          symbol: resolvedMeta.symbol,
+          isin: resolvedMeta.isin || isin || '',
+          nameAr: resolvedMeta.nameAr || resolvedMeta.name || symbol,
+          nameEn: resolvedMeta.nameEn || symbol,
+          sector: resolveOfficialSector(resolvedMeta.symbol, resolvedMeta.sector || ''),
+          settlement: resolvedMeta.allowIntraDay ? 'T0' : (resolvedMeta.allowTPlus1 ? 'T1' : 'T2')
+        } : null,
         analysis,
         activeSignal: pinnedActiveSignal || null,
         stockDna: dna,
@@ -4847,7 +5146,17 @@ async function evaluateStockUnified(symbol, options = {}) {
         }
       } catch (e) {}
     }
-    sendJsonResponse(req, res, 200, { success: true, symbol, profile: dna });
+    const dnaMeta = (typeof YounitEngine !== 'undefined' && typeof YounitEngine.resolveStockMeta === 'function')
+      ? YounitEngine.resolveStockMeta(symbol)
+      : null;
+    sendJsonResponse(req, res, 200, {
+      success: true,
+      symbol: dnaMeta ? dnaMeta.symbol : symbol,
+      nameAr: dnaMeta ? (dnaMeta.nameAr || dnaMeta.name || symbol) : symbol,
+      sector: dnaMeta ? resolveOfficialSector(dnaMeta.symbol, dnaMeta.sector || '') : '',
+      isin: dnaMeta ? (dnaMeta.isin || '') : '',
+      profile: dna
+    });
     return;
   }
 
@@ -5169,6 +5478,7 @@ server.listen(PORT, '0.0.0.0', () => {
   HalanBrokerage.getCategories().catch(() => {});
   SelfPingManager.start();
   WatchlistAutoTracker.start();
+  YounitEngine.coreQuoteSymbols = Array.from(new Set([...EGX30_SYMBOLS, ...EGX70_SYMBOLS]));
   YounitEngine.start();
   TrackRecordStore.ensureLoaded();
   StockDnaStore.loadFromDisk();

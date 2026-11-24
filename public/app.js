@@ -3,14 +3,74 @@
 // ========================================================
 
 let allStocks = [];
+let masterDictionary = [];
+const masterDictionaryMap = new Map();
 let allSectors = [];
 let top10Data = {};
 let highlightCards = {};
 let watchlist = JSON.parse(localStorage.getItem('egx_watchlist') || '[]');
 
+function findStockMetaClient(sym) {
+  const clean = String(sym || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+  if (!clean) return null;
+  const fromLive = allStocks.find(s =>
+    String(s.cleanSymbol || s.symbol || '').replace(/^EGX:/i, '').toUpperCase() === clean ||
+    String(s.isin || '').toUpperCase() === clean
+  );
+  if (fromLive) return fromLive;
+  return masterDictionaryMap.get(clean) || null;
+}
+
+function getSearchableUniverse() {
+  const bySym = new Map();
+  for (const s of allStocks) {
+    const clean = cleanSymbol(s.cleanSymbol || s.symbol);
+    if (clean) bySym.set(clean, s);
+  }
+  for (const d of masterDictionary) {
+    const clean = cleanSymbol(d.cleanSymbol || d.symbol);
+    if (!clean) continue;
+    const live = bySym.get(clean);
+    if (!live) {
+      bySym.set(clean, d);
+    } else if ((!live.nameAr || live.nameAr === clean) && d.nameAr) {
+      live.nameAr = d.nameAr;
+      live.name = d.nameAr;
+    }
+  }
+  return Array.from(bySym.values());
+}
+
+async function fetchMasterDictionary() {
+  try {
+    const res = await fetch('/api/stocks/dictionary');
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && Array.isArray(data.stocks) && data.stocks.length > 0) {
+      masterDictionary = data.stocks;
+      masterDictionaryMap.clear();
+      for (const s of masterDictionary) {
+        const clean = cleanSymbol(s.cleanSymbol || s.symbol);
+        if (clean) masterDictionaryMap.set(clean, s);
+        if (s.isin) masterDictionaryMap.set(String(s.isin).trim().toUpperCase(), s);
+        if (s.tvSymbol) {
+          const tvClean = String(s.tvSymbol).replace(/^EGX:/i, '').trim().toUpperCase();
+          if (tvClean) masterDictionaryMap.set(tvClean, s);
+        }
+      }
+      updateChartBarInputValue(currentChartSymbol);
+      if (typeof CustomChartEngine !== 'undefined' && typeof CustomChartEngine.updateWatermark === 'function') {
+        CustomChartEngine.updateWatermark(currentChartSymbol);
+      }
+    }
+  } catch (e) {}
+}
+
 // تذكر واستعادة آخر سهم تم فتحه كما طلب المستخدم
-const savedLastSymbol = localStorage.getItem('egx_last_symbol') || 'COMI';
-let currentChartSymbol = 'EGX:' + savedLastSymbol.replace(/^EGX:/i, '');
+const savedLastSymbol = (localStorage.getItem('egx_last_symbol') || 'COMI').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase() || 'COMI';
+let currentChartSymbol = 'EGX:' + savedLastSymbol;
+let currentHeatmapWeightMode = localStorage.getItem('egx_heatmap_weight') || 'value';
+const watchlistQuotesMap = new Map();
 let currentChartInterval = 'D'; // '1', '5', '15', '60', 'D', 'W', 'M'
 let currentChartEngine = 'custom'; // الشارت المطور الخاص بنا هو الشارت الافتراضي اللحظي
 let currentLeaderTab = 'gainers';
@@ -181,6 +241,7 @@ const TF_NAMES = {
 // دورة حياة التطبيق وبوابة الأمان الإلزامية (Mandatory PIN Gate)
 // ========================================================
 window.addEventListener('DOMContentLoaded', () => {
+  syncChartSymbolLabels(currentChartSymbol);
   setupChartBarSearch();
   restoreSavedScreenerStateUI();
   initSecurityGate();
@@ -335,9 +396,11 @@ function startApplication() {
   if (appInitialized) return;
   appInitialized = true;
 
+  syncChartSymbolLabels(currentChartSymbol);
   try {
     if (currentChartEngine === 'tv') { renderTradingViewWidget(); }
     if (typeof CustomChartEngine !== 'undefined') {
+      CustomChartEngine.currentSymbol = cleanSymbol(currentChartSymbol);
       CustomChartEngine.init();
       CustomChartEngine.onAlertClick = onChartAlertClick;
       setTimeout(() => CustomChartEngine.resize(), 100);
@@ -347,6 +410,7 @@ function startApplication() {
   }
 
   loadSharedWatchlist();
+  fetchMasterDictionary();
   fetchMarketData();
   if (currentChartEngine === 'custom') {
     loadCustomChartCandles(true);
@@ -555,17 +619,17 @@ function renderQuickMarketSwitcher() {
   if (qmsCount) qmsCount.innerText = wlSyms.length;
   if (!track) return;
 
-  const activeClean = (currentChartSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+  const activeClean = cleanSymbol(currentChartSymbol);
   let items = [];
 
   if (currentQuickStripMode === 'watchlist') {
     items = wlSyms.map(sym => {
       const rawSym = cleanSymbol(sym);
-      const st = allStocks.find(s => cleanSymbol(s.symbol) === rawSym || s.cleanSymbol === rawSym);
+      const st = findStockMetaClient(rawSym) || watchlistQuotesMap.get(rawSym);
       return {
         symbol: rawSym,
-        name: st ? st.name : rawSym,
-        price: st && st.price ? st.price.toFixed(2) : '--',
+        name: st ? (st.nameAr || st.name) : rawSym,
+        price: st && st.price ? Number(st.price).toFixed(2) : '--',
         change: st && st.change != null ? st.change : 0,
         metricLabel: null
       };
@@ -577,20 +641,47 @@ function renderQuickMarketSwitcher() {
     else if (currentQuickStripMode === 'value') src = top10Data.byValue || [];
     else if (currentQuickStripMode === 'volume') src = top10Data.byVolume || [];
 
-    items = src.slice(0, 10).map((s, idx) => ({
-      symbol: s.symbol,
-      name: s.name || s.symbol,
-      price: s.price ? s.price.toFixed(2) : '--',
-      change: s.change || 0,
-      rank: idx + 1,
-      metricLabel: currentQuickStripMode === 'value'
-        ? `${(Number(s.valueTraded || 0) / 1e6).toFixed(1)}M`
-        : (currentQuickStripMode === 'volume' ? `${(Number(s.volume || 0) / 1e6).toFixed(1)}M` : null)
-    }));
+    // عند غياب بيانات top10Data نشتق المتصدرين من السوق الكلي الفعلي (بعيداً تماماً عن المفضلة)
+    if (!src.length && allStocks.length > 20) {
+      const marketPool = allStocks.filter(s => (Number(s.price) || 0) > 0 && ((Number(s.volume) || 0) > 0 || (Number(s.valueTraded) || 0) > 0));
+      const pool = marketPool.length >= 10 ? marketPool : allStocks.filter(s => (Number(s.price) || 0) > 0);
+      if (currentQuickStripMode === 'gainers') {
+        src = [...pool].filter(s => (Number(s.change) || 0) > 0).sort((a, b) => b.change - a.change).slice(0, 10);
+      } else if (currentQuickStripMode === 'losers') {
+        src = [...pool].filter(s => (Number(s.change) || 0) < 0).sort((a, b) => a.change - b.change).slice(0, 10);
+      } else if (currentQuickStripMode === 'value') {
+        src = [...pool].sort((a, b) => (b.valueTraded || 0) - (a.valueTraded || 0)).slice(0, 10);
+      } else if (currentQuickStripMode === 'volume') {
+        src = [...pool].sort((a, b) => (b.volume || 0) - (a.volume || 0)).slice(0, 10);
+      }
+    }
+
+    items = src.slice(0, 10).map((s, idx) => {
+      const symClean = cleanSymbol(s.cleanSymbol || s.symbol);
+      const valM = Number(s.valueTraded || 0);
+      const volM = Number(s.volume || 0);
+      let metricLabel = null;
+      if (currentQuickStripMode === 'value') {
+        metricLabel = valM >= 1e9 ? `${(valM / 1e9).toFixed(2)}B` : `${(valM / 1e6).toFixed(1)}M`;
+      } else if (currentQuickStripMode === 'volume') {
+        metricLabel = volM >= 1e6 ? `${(volM / 1e6).toFixed(1)}M` : `${(volM / 1e3).toFixed(0)}K`;
+      }
+      return {
+        symbol: symClean,
+        name: s.nameAr || s.name || symClean,
+        price: s.price ? Number(s.price).toFixed(2) : '--',
+        change: s.change || 0,
+        rank: idx + 1,
+        metricLabel
+      };
+    });
   }
 
   if (!items.length) {
-    track.innerHTML = `<span class="qms-empty">لا توجد أسهم حالياً — اضغط (+ إضافة سهم) في المفضلة</span>`;
+    const emptyMsg = currentQuickStripMode === 'watchlist'
+      ? 'لا توجد أسهم في المفضلة حالياً — اضغط (+ إضافة سهم)'
+      : 'لا توجد أسهم مطابقة في السوق حالياً';
+    track.innerHTML = `<span class="qms-empty">${emptyMsg}</span>`;
     return;
   }
 
@@ -604,9 +695,9 @@ function renderQuickMarketSwitcher() {
     return `
       <button type="button" class="qms-ticker-pill ${dirClass} ${isSelected ? 'is-selected' : ''}" onclick="selectStockForChart('${safeSymAttr}')" title="${escapeHtml(item.name)}">
         ${item.rank ? `<span class="qms-rank">#${item.rank}</span>` : ''}
-        <span class="qms-sym">${escapeHtml(item.symbol)}</span>
-        <span class="qms-price">${escapeHtml(item.price)}</span>
-        <span class="qms-chg ${dirClass}">${escapeHtml(badgeTxt)}</span>
+        <span class="qms-sym" dir="ltr">${escapeHtml(item.symbol)}</span>
+        <span class="qms-price" dir="ltr">${escapeHtml(item.price)}</span>
+        <span class="qms-chg ${dirClass}" dir="ltr">${escapeHtml(badgeTxt)}</span>
       </button>
     `;
   }).join('');
@@ -643,18 +734,18 @@ function renderSideWatchlist() {
 
   const wlSig = `${activeList.id}|${activeClean}|` + symbols.map(sym => {
     const rawSym = cleanSymbol(sym);
-    const stock = allStocks.find(s => cleanSymbol(s.symbol) === rawSym || s.cleanSymbol === rawSym);
-    return `${rawSym}:${stock && stock.price ? stock.price.toFixed(2) : '--'}:${stock && stock.change != null ? Number(stock.change).toFixed(2) : '0'}`;
+    const stock = findStockMetaClient(rawSym) || watchlistQuotesMap.get(rawSym);
+    return `${rawSym}:${stock && stock.price ? Number(stock.price).toFixed(2) : '--'}:${stock && stock.change != null ? Number(stock.change).toFixed(2) : '0'}`;
   }).join(';');
   if (wlSig === lastSideWatchlistSig && container.children.length > 0) return;
   lastSideWatchlistSig = wlSig;
 
   const itemsHtml = symbols.map(sym => {
     const rawSym = cleanSymbol(sym);
-    const stock = allStocks.find(s => cleanSymbol(s.symbol) === rawSym || s.cleanSymbol === rawSym);
-    const name = stock ? stock.name : rawSym;
-    const price = stock && stock.price ? stock.price.toFixed(2) : '--';
-    const chg = stock && stock.change != null ? stock.change : 0;
+    const stock = findStockMetaClient(rawSym) || watchlistQuotesMap.get(rawSym);
+    const name = stock ? (stock.nameAr || stock.name) : rawSym;
+    const price = stock && stock.price ? Number(stock.price).toFixed(2) : '--';
+    const chg = stock && stock.change != null ? Number(stock.change) : 0;
     const sign = chg > 0 ? '+' : '';
     const colorClass = chg > 0 ? 'up' : (chg < 0 ? 'down' : 'neutral');
     const isSelected = rawSym.toUpperCase() === activeClean;
@@ -665,14 +756,14 @@ function renderSideWatchlist() {
       <div class="wl-row deck-row-item ${colorClass} ${isSelected ? 'is-active-stock' : ''}" onclick="selectStockForChart('${safeRawSymAttr}')">
         <div class="deck-row-col col-sym">
           <div class="deck-sym-wrap">
-            <span class="deck-sym-ticker">${escapeHtml(rawSym)}</span>
+            <span class="deck-sym-ticker" dir="ltr">${escapeHtml(rawSym)}</span>
           </div>
           <span class="deck-sym-subname" title="${safeName}">${safeName}</span>
         </div>
         <div class="deck-row-col col-stats">
-          <span class="deck-val-price">${price} ج.م</span>
-          <span class="deck-pill-badge ${colorClass}">${sign}${chg.toFixed(2)}%</span>
-          <button class="deck-remove-btn" onclick="event.stopPropagation(); removeStockFromActiveWatchlist('${safeRawSymAttr}')" title="حذف من القائمة">✕</button>
+          <span class="deck-val-price" dir="ltr">${price} ج.م</span>
+          <span class="deck-pill-badge ${colorClass}" dir="ltr">${sign}${chg.toFixed(2)}%</span>
+          <button class="deck-remove-btn" onclick="event.stopPropagation(); removeStockFromActiveWatchlist('${safeRawSymAttr}')" title="حذف من القائمة" aria-label="حذف ${escapeHtml(rawSym)} من القائمة">✕</button>
         </div>
       </div>
     `;
@@ -751,18 +842,33 @@ function deleteActiveWatchlist() {
   }
 }
 
+function closeWlAddStockPopover(e) {
+  if (e) e.stopPropagation();
+  const popover = document.getElementById('wlAddStockPopover');
+  const toggleBtn = document.getElementById('btnToggleWlAddPopover');
+  if (popover) popover.classList.add('hidden');
+  if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'false');
+}
+
 function toggleWlAddStockPopover(e) {
   if (e) e.stopPropagation();
   const popover = document.getElementById('wlAddStockPopover');
+  const toggleBtn = document.getElementById('btnToggleWlAddPopover');
   if (!popover) return;
+  const willOpen = popover.classList.contains('hidden');
   popover.classList.toggle('hidden');
-  if (!popover.classList.contains('hidden')) {
+  if (toggleBtn) toggleBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+  if (willOpen) {
     const input = document.getElementById('wlStockSearchInput');
     if (input) {
       input.value = '';
-      setTimeout(() => input.focus(), 50);
       filterWatchlistAddOptions('');
+      setTimeout(() => {
+        try { input.focus({ preventScroll: true }); } catch (_) { input.focus(); }
+      }, 60);
     }
+    const listEl = document.getElementById('wlSearchResults');
+    if (listEl) listEl.scrollTop = 0;
   }
 }
 
@@ -771,62 +877,85 @@ function filterWatchlistAddOptions(query) {
   if (!container) return;
   const q = (query || '').trim().toLowerCase();
   const active = getActiveWatchlist();
-  const currentSyms = new Set((active.symbols || []).map(s => s.replace(/^EGX:/i, '')));
+  const currentSyms = new Set((active.symbols || []).map(s => cleanSymbol(s)));
 
-  const matched = allStocks.filter(s => {
-    if (currentSyms.has(s.symbol)) return false;
-    if (!q) return true;
-    return (s.symbol && s.symbol.toLowerCase().includes(q)) || (s.name && s.name.toLowerCase().includes(q));
-  }).slice(0, 15);
-
-  if (matched.length === 0) {
-    container.innerHTML = '<div style="padding: 8px; font-size: 11px; color: #94a3b8; text-align: center;">لا توجد أسهم مطابقة</div>';
+  const universe = getSearchableUniverse();
+  if (!universe || universe.length === 0) {
+    container.innerHTML = '<div style="padding: 12px; font-size: 12px; color: #94a3b8; text-align: center;">⏳ جاري تحميل قائمة أسهم السوق...</div>';
     return;
   }
 
-  container.innerHTML = matched.map(s => `
-    <div class="wl-search-res-item" onclick="addStockToActiveWatchlist('${escapeJsAttr(s.symbol)}')">
-      <span style="font-weight: 700; color: #00F0FF;">${escapeHtml(s.symbol)}</span>
-      <span style="font-size: 11px; opacity: 0.8; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(s.name)}</span>
-    </div>
-  `).join('');
+  const matched = universe.filter(s => {
+    const symClean = cleanSymbol(s.cleanSymbol || s.symbol);
+    if (!symClean || currentSyms.has(symClean)) return false;
+    if (!q) return true;
+    const nameAr = (s.nameAr || s.name || '').toLowerCase();
+    const nameEn = (s.nameEn || '').toLowerCase();
+    const isin = (s.isin || '').toLowerCase();
+    const sec = (s.sector || '').toLowerCase();
+    return symClean.toLowerCase().includes(q) || nameAr.includes(q) || nameEn.includes(q) || isin.includes(q) || sec.includes(q);
+  }).slice(0, 80);
+
+  if (matched.length === 0) {
+    container.innerHTML = '<div style="padding: 14px; font-size: 12px; color: #94a3b8; text-align: center;">لا توجد أسهم مطابقة</div>';
+    return;
+  }
+
+  container.innerHTML = matched.map(s => {
+    const symClean = cleanSymbol(s.cleanSymbol || s.symbol);
+    const displayName = s.nameAr || s.name || symClean;
+    const price = Number(s.price || 0);
+    return `
+      <button type="button" class="wl-search-res-item" onclick="addStockToActiveWatchlist('${escapeJsAttr(symClean)}')">
+        <span class="wl-res-right">
+          <span class="wl-res-sym" dir="ltr">${escapeHtml(symClean)}</span>
+          <span class="wl-res-name" title="${escapeHtml(displayName)}">${escapeHtml(displayName)}</span>
+        </span>
+        <span class="wl-res-left">
+          <span class="wl-res-price" dir="ltr">${price > 0 ? price.toFixed(2) : '--'}</span>
+          <span class="wl-res-add-pill">+</span>
+        </span>
+      </button>
+    `;
+  }).join('');
 }
 
 function addStockToActiveWatchlist(symbol) {
-  const clean = symbol.replace(/^EGX:/i, '');
+  const clean = cleanSymbol(symbol);
   const active = getActiveWatchlist();
-  if (!active.symbols.includes(clean)) {
+  if (!active.symbols.some(s => cleanSymbol(s) === clean)) {
     active.symbols.push(clean);
     saveWatchlistsState();
     renderSideWatchlist();
     pollWatchlistQuotes();
+    if (currentQuickTag === 'watchlist') applyTableFilters();
   }
-  const popover = document.getElementById('wlAddStockPopover');
-  if (popover) popover.classList.add('hidden');
+  closeWlAddStockPopover();
 }
 
 function removeStockFromActiveWatchlist(symbol) {
-  const clean = symbol.replace(/^EGX:/i, '');
+  const clean = cleanSymbol(symbol);
   const active = getActiveWatchlist();
-  active.symbols = active.symbols.filter(s => s.replace(/^EGX:/i, '') !== clean);
+  active.symbols = active.symbols.filter(s => cleanSymbol(s) !== clean);
   saveWatchlistsState();
   renderSideWatchlist();
   pollWatchlistQuotes();
+  if (currentQuickTag === 'watchlist') applyTableFilters();
 }
 
-// إغلاق قوائم المفضلة عند النقر بالخارج
+// إغلاق قوائم المفضلة عند النقر بالخارج (آمن مع النقر على الأيقونات الداخلية على الموبايل)
 window.addEventListener('click', (e) => {
   const pop = document.getElementById('wlAddStockPopover');
   const panel = document.getElementById('wlDropdownPanel');
-  if (pop && !pop.contains(e.target) && e.target.id !== 'btnToggleWlAddPopover') {
-    pop.classList.add('hidden');
+  if (pop && !pop.classList.contains('hidden') && !e.target.closest('#wlAddStockPopover') && !e.target.closest('#btnToggleWlAddPopover')) {
+    closeWlAddStockPopover();
   }
-  if (panel && !panel.contains(e.target) && e.target.id !== 'wlCurrentListBtn') {
+  if (panel && !panel.contains(e.target) && !e.target.closest('#wlCurrentListBtn')) {
     panel.classList.add('hidden');
   }
 });
 
-// التحديث اللحظي لأسعار قائمة المراقبة المفضلة (MDF Quotes) كل 3 ثوانٍ
+// التحديث اللحظي لأسعار قائمة المراقبة المفضلة (MDF Quotes) كل 3 ثوانٍ دون تلويث قائمة السوق العام
 async function pollWatchlistQuotes() {
   const active = typeof getActiveWatchlist === 'function' ? getActiveWatchlist() : { symbols: [] };
   const symbolsList = active.symbols || [];
@@ -838,20 +967,28 @@ async function pollWatchlistQuotes() {
       let updatedAny = false;
       for (const [sym, q] of Object.entries(res.quotes)) {
         const cleanSym = cleanSymbol(sym);
-        let stock = allStocks.find(s => cleanSymbol(s.symbol) === cleanSym || s.cleanSymbol === cleanSym);
-        if (!stock && q.price > 0) {
-          stock = { symbol: cleanSym, cleanSymbol: cleanSym, name: cleanSym, price: q.price, change: Number(q.changePct || 0), changeAbs: Number(q.changeAbs || 0), volume: Number(q.volume || 0), valueTraded: Number(q.valueTraded || 0), sector: 'أخرى', settlement: 'T0' };
-          allStocks.push(stock);
+        if (!cleanSym || !(q && q.price > 0)) continue;
+        const prevMeta = allStocks.find(s => cleanSymbol(s.symbol) === cleanSym || s.cleanSymbol === cleanSym);
+        watchlistQuotesMap.set(cleanSym, {
+          symbol: cleanSym,
+          cleanSymbol: cleanSym,
+          name: prevMeta ? (prevMeta.nameAr || prevMeta.name) : cleanSym,
+          price: Number(q.price),
+          change: q.changePct != null ? Number(q.changePct) : (prevMeta ? prevMeta.change : 0),
+          changeAbs: q.changeAbs != null ? Number(q.changeAbs) : (prevMeta ? prevMeta.changeAbs : 0),
+          high: q.high || (prevMeta ? prevMeta.high : 0),
+          low: q.low || (prevMeta ? prevMeta.low : 0),
+          volume: q.volume || (prevMeta ? prevMeta.volume : 0)
+        });
+        if (prevMeta) {
+          prevMeta.price = Number(q.price);
+          if (q.changePct != null) prevMeta.change = Number(q.changePct);
+          if (q.changeAbs != null) prevMeta.changeAbs = Number(q.changeAbs);
+          if (q.high) prevMeta.high = Number(q.high);
+          if (q.low) prevMeta.low = Number(q.low);
+          if (q.volume) prevMeta.volume = Number(q.volume);
         }
-        if (stock && q.price > 0) {
-          stock.price = q.price;
-          if (q.changePct != null) stock.change = q.changePct;
-          if (q.changeAbs != null) stock.changeAbs = q.changeAbs;
-          if (q.high) stock.high = q.high;
-          if (q.low) stock.low = q.low;
-          if (q.volume) stock.volume = q.volume;
-          updatedAny = true;
-        }
+        updatedAny = true;
       }
       if (updatedAny) {
         renderSideWatchlist();
@@ -879,6 +1016,11 @@ async function fetchMarketData() {
       highlightCards = data.highlightCards;
     }
 
+    updateChartBarInputValue(currentChartSymbol);
+    if (typeof CustomChartEngine !== 'undefined' && typeof CustomChartEngine.updateWatermark === 'function') {
+      CustomChartEngine.updateWatermark(currentChartSymbol);
+    }
+
     updateMarketStats();
     renderTopIndices();
     renderLeadersList();
@@ -886,6 +1028,12 @@ async function fetchMarketData() {
     renderSectorsHeatmap();
     populateSectorDropdown();
     applyTableFilters();
+
+    const wlPop = document.getElementById('wlAddStockPopover');
+    if (wlPop && !wlPop.classList.contains('hidden')) {
+      const wlSearch = document.getElementById('wlStockSearchInput');
+      filterWatchlistAddOptions(wlSearch ? wlSearch.value : '');
+    }
   } catch (err) {
     console.error('Fetch market data error:', err);
   } finally {
@@ -1205,8 +1353,8 @@ function selectStockForChart(symbol) {
       name = `مؤشر ${cleanSym}`;
     }
   } else {
-    const stockObj = allStocks.find(s => s.symbol === cleanSym);
-    name = stockObj ? stockObj.name : fullSymbol;
+    const stockObj = findStockMetaClient(cleanSym);
+    name = stockObj ? (stockObj.nameAr || stockObj.name || cleanSym) : fullSymbol;
   }
 
   currentChartSymbol = fullSymbol;
@@ -1215,8 +1363,7 @@ function selectStockForChart(symbol) {
 
   const priceEl = document.getElementById('proPanelPrice');
   const chgEl = document.getElementById('proPanelChange');
-  const symEl = document.getElementById('proPanelSymbol');
-  if (symEl) symEl.innerText = cleanSym;
+  syncChartSymbolLabels(cleanSym);
 
   if (isIdx) {
     if (idxQuote && priceEl && chgEl) {
@@ -1237,7 +1384,7 @@ function selectStockForChart(symbol) {
     }
     clearIndexDepthAndTrades();
   } else {
-    const stockObj = allStocks.find(s => s.symbol === cleanSym);
+    const stockObj = allStocks.find(s => cleanSymbol(s.cleanSymbol || s.symbol) === cleanSym);
     if (stockObj && priceEl && chgEl) {
       priceEl.innerText = (stockObj.price || 0).toFixed(2) + ' ج.م';
       const sign = stockObj.change >= 0 ? '+' : '';
@@ -1965,22 +2112,36 @@ function switchLeaderTab(type) {
   renderLeadersList();
 }
 
+function formatCompactEgp(val) {
+  const n = Number(val || 0);
+  if (!Number.isFinite(n) || n <= 0) return '—';
+  if (n >= 1e9) return `${(n / 1e9).toFixed(2)}B`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
+  if (n >= 1e3) return `${(n / 1e3).toFixed(0)}K`;
+  return n.toFixed(0);
+}
+
+function formatCompactVol(val) {
+  const n = Number(val || 0);
+  if (!Number.isFinite(n) || n <= 0) return '—';
+  if (n >= 1e6) return `${(n / 1e6).toFixed(2)}M`;
+  if (n >= 1e3) return `${(n / 1e3).toFixed(1)}K`;
+  return Math.round(n).toLocaleString('en-US');
+}
+
 function renderLeadersList() {
   const container = document.getElementById('leadersList');
   renderQuickMarketSwitcher();
   if (!container) return;
 
   let items = [];
-  let isPercent = false;
   let isVolume = false;
   let isValue = false;
 
   if (currentLeaderTab === 'gainers') {
     items = top10Data.gainers || [];
-    isPercent = true;
   } else if (currentLeaderTab === 'losers') {
     items = top10Data.losers || [];
-    isPercent = true;
   } else if (currentLeaderTab === 'volume') {
     items = top10Data.byVolume || [];
     isVolume = true;
@@ -1989,12 +2150,27 @@ function renderLeadersList() {
     isValue = true;
   }
 
+  // استخلاص احتياطي من كامل السوق فقط (بعيداً تماماً عن قائمة المفضلة)
+  if (!items.length && allStocks.length > 20) {
+    const activePool = allStocks.filter(s => (Number(s.price) || 0) > 0 && ((Number(s.volume) || 0) > 0 || (Number(s.valueTraded) || 0) > 0));
+    const pool = activePool.length >= 10 ? activePool : allStocks.filter(s => (Number(s.price) || 0) > 0);
+    if (currentLeaderTab === 'gainers') {
+      items = [...pool].filter(s => (Number(s.change) || 0) > 0).sort((a, b) => b.change - a.change).slice(0, 10);
+    } else if (currentLeaderTab === 'losers') {
+      items = [...pool].filter(s => (Number(s.change) || 0) < 0).sort((a, b) => a.change - b.change).slice(0, 10);
+    } else if (currentLeaderTab === 'volume') {
+      items = [...pool].sort((a, b) => (b.volume || 0) - (a.volume || 0)).slice(0, 10);
+    } else if (currentLeaderTab === 'value') {
+      items = [...pool].sort((a, b) => (b.valueTraded || 0) - (a.valueTraded || 0)).slice(0, 10);
+    }
+  }
+
   if (!items.length) {
-    container.innerHTML = '<div style="color:var(--text-muted); text-align:center; padding:15px; font-size:12px;">لا توجد بيانات</div>';
+    container.innerHTML = '<div style="color:var(--text-muted); text-align:center; padding:18px; font-size:12px;">لا توجد بيانات متصدرين حالياً</div>';
     return;
   }
 
-  const activeClean = (currentChartSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+  const activeClean = cleanSymbol(currentChartSymbol);
 
   container.innerHTML = items.map((s, idx) => {
     const chg = Number(s.change || 0);
@@ -2004,43 +2180,33 @@ function renderLeadersList() {
     let subMetric = `${Number(s.price || 0).toFixed(2)} ج.م`;
 
     if (isVolume) {
-      primaryMetric = (Number(s.volume || 0) / 1000000).toFixed(2) + 'M سهم';
+      primaryMetric = `${formatCompactVol(s.volume)} سهم`;
       subMetric = `${Number(s.price || 0).toFixed(2)} (${sign}${chg.toFixed(1)}%)`;
     } else if (isValue) {
-      primaryMetric = (Number(s.valueTraded || 0) / 1000000).toFixed(1) + 'M ج.م';
+      primaryMetric = `${formatCompactEgp(s.valueTraded)} ج.م`;
       subMetric = `${Number(s.price || 0).toFixed(2)} (${sign}${chg.toFixed(1)}%)`;
     }
 
-    const isSelected = String(s.symbol).toUpperCase() === activeClean;
+    const displayTicker = cleanSymbol(s.cleanSymbol || s.symbol);
+    const isSelected = displayTicker === activeClean;
+    const stMeta = findStockMetaClient(displayTicker);
+    const displayName = (stMeta && (stMeta.nameAr || stMeta.name)) || s.nameAr || s.name || displayTicker;
 
-    const stMeta = allStocks.find(x => x.symbol === s.symbol || x.cleanSymbol === s.symbol);
-    let displayTicker = s.symbol;
-    if (displayTicker.startsWith('EGS')) {
-      if (stMeta && stMeta.cleanSymbol && !stMeta.cleanSymbol.startsWith('EGS')) {
-        displayTicker = stMeta.cleanSymbol;
-      } else if (stMeta && stMeta.symbol && !stMeta.symbol.startsWith('EGS')) {
-        displayTicker = stMeta.symbol;
-      } else {
-        displayTicker = displayTicker.replace(/^EGS[A-Z0-9]+-?\s*/i, '').trim() || displayTicker.slice(0, 8);
-      }
-    }
-    const displayName = (stMeta && stMeta.name && !stMeta.name.startsWith('EGS')) ? stMeta.name : (s.name || displayTicker);
-
-    const safeSymAttr = escapeJsAttr(s.symbol);
+    const safeSymAttr = escapeJsAttr(displayTicker);
     const safeTicker = escapeHtml(displayTicker);
     const safeDisplayName = escapeHtml(displayName);
     return `
       <div class="leader-item deck-row-item ${dirClass} ${isSelected ? 'is-active-stock' : ''}" onclick="selectStockForChart('${safeSymAttr}')">
         <div class="deck-row-col col-sym">
           <div class="deck-sym-wrap">
-            <span class="deck-rank-badge">#${idx + 1}</span>
-            <span class="deck-sym-ticker">${safeTicker}</span>
+            <span class="deck-rank-badge" dir="ltr">#${idx + 1}</span>
+            <span class="deck-sym-ticker" dir="ltr">${safeTicker}</span>
           </div>
           <span class="deck-sym-subname" title="${safeDisplayName}">${safeDisplayName}</span>
         </div>
         <div class="deck-row-col col-stats">
-          <span class="deck-val-price">${escapeHtml(subMetric)}</span>
-          <span class="deck-pill-badge ${dirClass}">${escapeHtml(primaryMetric)}</span>
+          <span class="deck-val-price" dir="ltr">${escapeHtml(subMetric)}</span>
+          <span class="deck-pill-badge ${dirClass}" dir="ltr">${escapeHtml(primaryMetric)}</span>
         </div>
       </div>
     `;
@@ -2048,64 +2214,142 @@ function renderLeadersList() {
 }
 
 // ========================================================
-// 9. الخريطة الحرارية التفاعلية لقطاعات البورصة (EGX Heatmap)
-// تدرج لوني ذكي: كلما كان الصعود أقوى كان الأخضر أقوى، وكلما كان الهبوط أقوى كان الأحمر أقوى
+// 9. الخريطة الحرارية التفاعلية لقطاعات البورصة (EGX Heatmap Pro)
+// الحجم يتناسب مع وزن السيولة أو القيمة السوقية، واللون يتدرج حسب نسبة التغير المرجحة
 // ========================================================
 function getHeatmapColor(chg) {
-  const pct = Math.max(-6, Math.min(6, chg));
-  if (pct > 0.02) {
-    // تدرج أخضر حسب قوة الصعود
-    const intensity = Math.min(1, Math.max(0.18, pct / 4.0));
-    const borderAlpha = Math.min(1, intensity + 0.3);
+  const pct = Math.max(-5, Math.min(5, Number(chg) || 0));
+  if (pct > 0.05) {
+    const intensity = Math.min(0.88, Math.max(0.22, pct / 3.8));
+    const borderAlpha = Math.min(0.95, intensity + 0.25);
     return {
-      bg: `linear-gradient(135deg, rgba(16, 185, 129, ${intensity.toFixed(2)}), rgba(16, 185, 129, ${(intensity * 0.35).toFixed(2)}))`,
-      border: `rgba(16, 185, 129, ${borderAlpha.toFixed(2)})`,
-      color: '#34d399',
-      glow: `0 0 14px rgba(16, 185, 129, ${(intensity * 0.45).toFixed(2)})`
+      bg: `linear-gradient(145deg, rgba(16, 185, 129, ${(intensity * 0.58).toFixed(2)}), rgba(6, 78, 59, ${(intensity * 0.42).toFixed(2)}))`,
+      border: `rgba(52, 211, 153, ${borderAlpha.toFixed(2)})`,
+      color: '#6ee7b7',
+      glow: `0 6px 20px rgba(16, 185, 129, ${(intensity * 0.24).toFixed(2)})`
     };
-  } else if (pct < -0.02) {
-    // تدرج أحمر حسب قوة الهبوط
-    const intensity = Math.min(1, Math.max(0.18, Math.abs(pct) / 4.0));
-    const borderAlpha = Math.min(1, intensity + 0.3);
+  } else if (pct < -0.05) {
+    const intensity = Math.min(0.88, Math.max(0.22, Math.abs(pct) / 3.8));
+    const borderAlpha = Math.min(0.95, intensity + 0.25);
     return {
-      bg: `linear-gradient(135deg, rgba(239, 68, 68, ${intensity.toFixed(2)}), rgba(239, 68, 68, ${(intensity * 0.35).toFixed(2)}))`,
-      border: `rgba(239, 68, 68, ${borderAlpha.toFixed(2)})`,
-      color: '#f87171',
-      glow: `0 0 14px rgba(239, 68, 68, ${(intensity * 0.45).toFixed(2)})`
+      bg: `linear-gradient(145deg, rgba(239, 68, 68, ${(intensity * 0.58).toFixed(2)}), rgba(127, 29, 29, ${(intensity * 0.42).toFixed(2)}))`,
+      border: `rgba(248, 113, 113, ${borderAlpha.toFixed(2)})`,
+      color: '#fca5a5',
+      glow: `0 6px 20px rgba(239, 68, 68, ${(intensity * 0.24).toFixed(2)})`
     };
   } else {
-    // حيادي مستقر
     return {
-      bg: `linear-gradient(135deg, rgba(100, 116, 139, 0.22), rgba(100, 116, 139, 0.08))`,
-      border: `rgba(100, 116, 139, 0.35)`,
-      color: '#cbd5e1',
+      bg: `linear-gradient(145deg, rgba(51, 65, 85, 0.42), rgba(15, 23, 42, 0.72))`,
+      border: `rgba(148, 163, 184, 0.35)`,
+      color: '#e2e8f0',
       glow: 'none'
     };
   }
+}
+
+function switchHeatmapWeightMode(mode) {
+  currentHeatmapWeightMode = (mode === 'cap') ? 'cap' : 'value';
+  try { localStorage.setItem('egx_heatmap_weight', currentHeatmapWeightMode); } catch (e) {}
+  document.querySelectorAll('.hm-mode-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.getAttribute('data-hm-mode') === currentHeatmapWeightMode);
+  });
+  renderSectorsHeatmap();
+}
+
+function showSectorHeatmapTooltip(event, secIndex) {
+  const tip = document.getElementById('sectorHeatmapTooltip');
+  const sec = (window._renderedHeatmapSectors || [])[secIndex];
+  if (!tip || !sec) return;
+  const chg = sec.weightedChange != null ? sec.weightedChange : (sec.avgChange || 0);
+  const sign = chg > 0 ? '+' : '';
+  const dirClr = chg > 0 ? '#34d399' : (chg < 0 ? '#f87171' : '#e2e8f0');
+  const topSym = sec.topMover ? cleanSymbol(sec.topMover.symbol) : '';
+  const topChg = sec.topMover ? Number(sec.topMover.change || 0) : 0;
+  const topSign = topChg > 0 ? '+' : '';
+
+  tip.innerHTML = `
+    <div class="hmt-title">${escapeHtml(sec.name)}</div>
+    <div class="hmt-row"><span>الأداء المرجح / المتوسط:</span> <b dir="ltr" style="color:${dirClr};">${sign}${Number(chg).toFixed(2)}% <small style="color:#94a3b8;">(${Number(sec.avgChange || 0).toFixed(2)}%)</small></b></div>
+    <div class="hmt-row"><span>السيولة المتداولة:</span> <b dir="ltr">${formatCompactEgp(sec.totalValue)} ج.م (${Number(sec.liquiditySharePct || 0).toFixed(1)}%)</b></div>
+    <div class="hmt-row"><span>القيمة السوقية:</span> <b dir="ltr">${formatCompactEgp(sec.totalMarketCap)} ج.م (${Number(sec.capSharePct || 0).toFixed(1)}%)</b></div>
+    <div class="hmt-row"><span>توازن الشركات (${sec.count}):</span> <b dir="ltr"><span style="color:#34d399;">▲${sec.advancers || 0}</span> · <span style="color:#f87171;">▼${sec.decliners || 0}</span></b></div>
+    ${topSym ? `<div class="hmt-row"><span>أبرز سهم بالقطاع:</span> <b dir="ltr" style="color:#38bdf8;">${escapeHtml(topSym)} (${topSign}${topChg.toFixed(2)}%)</b></div>` : ''}
+  `;
+  tip.classList.remove('hidden');
+
+  const pad = 12;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const rect = tip.getBoundingClientRect();
+  let left = (event && event.clientX ? event.clientX + 14 : vw / 2 - rect.width / 2);
+  let top = (event && event.clientY ? event.clientY + 14 : vh / 2 - rect.height / 2);
+  if (left + rect.width > vw - pad) left = Math.max(pad, (event ? event.clientX - rect.width - 14 : vw - rect.width - pad));
+  if (top + rect.height > vh - pad) top = Math.max(pad, vh - rect.height - pad);
+  tip.style.left = left + 'px';
+  tip.style.top = top + 'px';
+}
+
+function hideSectorHeatmapTooltip() {
+  const tip = document.getElementById('sectorHeatmapTooltip');
+  if (tip) tip.classList.add('hidden');
 }
 
 function renderSectorsHeatmap() {
   const grid = document.getElementById('sectorsHeatmapGrid');
   if (!grid || !allSectors || !allSectors.length) return;
 
-  grid.innerHTML = allSectors.map(sec => {
-    const chg = sec.avgChange || 0;
+  document.querySelectorAll('.hm-mode-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.getAttribute('data-hm-mode') === currentHeatmapWeightMode);
+  });
+
+  const metricKey = currentHeatmapWeightMode === 'cap' ? 'totalMarketCap' : 'totalValue';
+  const sortedSectors = [...allSectors].sort((a, b) => ((Number(b[metricKey]) || 0) - (Number(a[metricKey]) || 0)) || (b.count - a.count));
+  const totalWeight = sortedSectors.reduce((s, sec) => s + (Number(sec[metricKey]) || 0), 0);
+  window._renderedHeatmapSectors = sortedSectors;
+
+  grid.innerHTML = sortedSectors.map((sec, idx) => {
+    const chg = sec.weightedChange != null ? Number(sec.weightedChange) : Number(sec.avgChange || 0);
     const sign = chg > 0 ? '+' : '';
     const isActive = currentSectorFilter === sec.name;
     const style = getHeatmapColor(chg);
     const safeSecAttr = escapeJsAttr(sec.name);
     const safeSecHtml = escapeHtml(sec.name);
 
+    const secWeight = Number(sec[metricKey]) || 0;
+    const sharePct = totalWeight > 0 ? (secWeight / totalWeight) * 100 : (100 / sortedSectors.length);
+    let tierClass = 'hm-tier-sm';
+    if (idx === 0 || sharePct >= 18) tierClass = 'hm-tier-xl';
+    else if (idx <= 2 || sharePct >= 10) tierClass = 'hm-tier-lg';
+    else if (idx <= 6 || sharePct >= 4.5) tierClass = 'hm-tier-md';
+
+    const metricStr = formatCompactEgp(secWeight);
+    const barW = Math.min(100, Math.max(6, Math.round(sharePct * 2.2)));
+    const adv = sec.advancers != null ? sec.advancers : 0;
+    const dec = sec.decliners != null ? sec.decliners : 0;
+    const topSym = sec.topMover ? cleanSymbol(sec.topMover.symbol) : '';
+
     return `
-      <div class="heat-tile ${isActive ? 'active' : ''}"
-        style="background: ${style.bg}; border: 1px solid ${style.border}; box-shadow: ${style.glow};"
-        onclick="selectSector('${safeSecAttr}')" title="انقر لتصفية أسهم قطاع ${safeSecHtml}">
-        <div class="heat-name">${safeSecHtml}</div>
-        <div class="heat-stats">
-          <span class="heat-count">${sec.count} شركات</span>
-          <span class="heat-chg" style="color: ${style.color};">${sign}${chg.toFixed(2)}%</span>
+      <button type="button" class="heat-tile ${tierClass} ${isActive ? 'active' : ''}"
+        style="background: ${style.bg}; border-color: ${style.border}; box-shadow: ${style.glow};"
+        onclick="selectSector('${safeSecAttr}')"
+        onmouseenter="showSectorHeatmapTooltip(event, ${idx})"
+        onmousemove="showSectorHeatmapTooltip(event, ${idx})"
+        onmouseleave="hideSectorHeatmapTooltip()"
+        aria-label="${safeSecHtml}، ${sec.count} شركة، التغير المرجح ${sign}${chg.toFixed(2)}%، ${currentHeatmapWeightMode === 'cap' ? 'القيمة السوقية' : 'السيولة'} ${metricStr} جنيه">
+        <div class="heat-top-row">
+          <div class="heat-name">${safeSecHtml}</div>
+          <span class="heat-chg" dir="ltr" style="color: ${style.color};">${sign}${chg.toFixed(2)}%</span>
         </div>
-      </div>
+        <div class="heat-mid-row">
+          <span class="heat-metric" dir="ltr">${metricStr === '—' ? `${sec.count} سهم` : `${metricStr} ج.م`}</span>
+          <span class="heat-share-pct" dir="ltr">${sharePct.toFixed(1)}%</span>
+        </div>
+        <div class="heat-share-track"><span class="heat-share-fill" style="width:${barW}%; background:${style.color};"></span></div>
+        <div class="heat-stats">
+          <span class="heat-count">${sec.count} شركة (<span dir="ltr" style="color:#6ee7b7;">▲${adv}</span> <span dir="ltr" style="color:#fca5a5;">▼${dec}</span>)</span>
+          ${topSym ? `<span class="heat-top-mover" dir="ltr">${escapeHtml(topSym)}</span>` : ''}
+        </div>
+      </button>
     `;
   }).join('');
 }
@@ -2207,6 +2451,32 @@ window.addEventListener('click', (e) => {
   }
 });
 
+function isStockInActiveWatchlist(sym) {
+  const clean = cleanSymbol(sym);
+  if (!clean) return false;
+  const active = getActiveWatchlist();
+  return Array.isArray(active.symbols) && active.symbols.some(w => cleanSymbol(w) === clean);
+}
+
+function updateScreenerSortHeaders() {
+  document.querySelectorAll('th span[id^="sort_"]').forEach(el => { el.innerText = ''; });
+  if (currentSort && currentSort.col) {
+    const icon = document.getElementById('sort_' + currentSort.col);
+    if (icon) icon.innerText = currentSort.asc ? ' ▲' : ' ▼';
+  }
+}
+
+function resetAllScreenerFilters() {
+  const ids = ['filterQuery', 'filterSectorSelect', 'filterSettlementSelect', 'filterMinPrice', 'filterMaxPrice', 'filterMinChange', 'filterMaxChange', 'filterRSI', 'filterRating'];
+  ids.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+  currentSectorFilter = '';
+  const allBtn = document.getElementById('btnQuickAll');
+  selectMainQuickFilter('all', allBtn);
+}
+
 function selectMainQuickFilter(tag, btn) {
   // إغلاق كل القوائم المنسدلة
   document.querySelectorAll('.qtag-dropdown-menu').forEach(m => m.classList.remove('show'));
@@ -2247,28 +2517,57 @@ function selectDropdownTag(tag, label, menuId) {
     if (indicesLbl) indicesLbl.innerText = '📊 المؤشرات';
   }
 
+  // مواءمة الترتيب تلقائياً مع الفلاتر القيادية حتى لا يُلغي الترتيب الافتراضي نتيجة الفلتر
+  if (tag === 'val_leaders') {
+    currentSort = { col: 'valueTraded', asc: false };
+    updateScreenerSortHeaders();
+  } else if (tag === 'vol_leaders') {
+    currentSort = { col: 'volume', asc: false };
+    updateScreenerSortHeaders();
+  } else if (tag === 'gainers') {
+    currentSort = { col: 'change', asc: false };
+    updateScreenerSortHeaders();
+  } else if (tag === 'losers') {
+    currentSort = { col: 'change', asc: true };
+    updateScreenerSortHeaders();
+  }
+
   currentQuickTag = tag;
   try { localStorage.setItem('egx_screener_tag', tag); } catch(e) {}
   applyTableFilters();
 }
 
 function applyTableFilters() {
-  const q = (document.getElementById('filterQuery').value || '').trim().toLowerCase();
-  const sector = document.getElementById('filterSectorSelect').value || currentSectorFilter;
-  const settlementFilter = document.getElementById('filterSettlementSelect') ? document.getElementById('filterSettlementSelect').value : '';
-  const minPrice = parseFloat(document.getElementById('filterMinPrice').value);
-  const maxPrice = parseFloat(document.getElementById('filterMaxPrice').value);
-  const minChange = parseFloat(document.getElementById('filterMinChange').value);
-  const maxChange = parseFloat(document.getElementById('filterMaxChange').value);
-  const rsiFilter = document.getElementById('filterRSI').value;
-  const ratingFilter = document.getElementById('filterRating').value;
+  const qEl = document.getElementById('filterQuery');
+  const secEl = document.getElementById('filterSectorSelect');
+  const setEl = document.getElementById('filterSettlementSelect');
+  const minPEl = document.getElementById('filterMinPrice');
+  const maxPEl = document.getElementById('filterMaxPrice');
+  const minCEl = document.getElementById('filterMinChange');
+  const maxCEl = document.getElementById('filterMaxChange');
+  const rsiEl = document.getElementById('filterRSI');
+  const ratEl = document.getElementById('filterRating');
+
+  const q = ((qEl && qEl.value) || '').trim().toLowerCase();
+  const sector = (secEl && secEl.value) || currentSectorFilter;
+  const settlementFilter = setEl ? setEl.value : '';
+  const minPrice = minPEl ? parseFloat(minPEl.value) : NaN;
+  const maxPrice = maxPEl ? parseFloat(maxPEl.value) : NaN;
+  const minChange = minCEl ? parseFloat(minCEl.value) : NaN;
+  const maxChange = maxCEl ? parseFloat(maxCEl.value) : NaN;
+  const rsiFilter = rsiEl ? rsiEl.value : '';
+  const ratingFilter = ratEl ? ratEl.value : '';
 
   let filtered = [...allStocks];
 
   if (q) {
-    filtered = filtered.filter(s =>
-      s.symbol.toLowerCase().includes(q) || s.name.toLowerCase().includes(q)
-    );
+    filtered = filtered.filter(s => {
+      const sym = cleanSymbol(s.cleanSymbol || s.symbol).toLowerCase();
+      const nameAr = (s.nameAr || s.name || '').toLowerCase();
+      const nameEn = (s.nameEn || '').toLowerCase();
+      const sec = (s.sector || '').toLowerCase();
+      return sym.includes(q) || nameAr.includes(q) || nameEn.includes(q) || sec.includes(q);
+    });
   }
 
   if (sector) {
@@ -2279,14 +2578,14 @@ function applyTableFilters() {
     filtered = filtered.filter(s => (s.settlement || s.category) === settlementFilter);
   }
 
-  if (!isNaN(minPrice)) filtered = filtered.filter(s => s.price >= minPrice);
-  if (!isNaN(maxPrice)) filtered = filtered.filter(s => s.price <= maxPrice);
-  if (!isNaN(minChange)) filtered = filtered.filter(s => s.change >= minChange);
-  if (!isNaN(maxChange)) filtered = filtered.filter(s => s.change <= maxChange);
+  if (!isNaN(minPrice)) filtered = filtered.filter(s => Number(s.price) >= minPrice);
+  if (!isNaN(maxPrice)) filtered = filtered.filter(s => Number(s.price) <= maxPrice);
+  if (!isNaN(minChange)) filtered = filtered.filter(s => Number(s.change) >= minChange);
+  if (!isNaN(maxChange)) filtered = filtered.filter(s => Number(s.change) <= maxChange);
 
-  if (rsiFilter === 'oversold') filtered = filtered.filter(s => s.rsi != null && s.rsi < 30);
-  else if (rsiFilter === 'overbought') filtered = filtered.filter(s => s.rsi != null && s.rsi > 70);
-  else if (rsiFilter === 'normal') filtered = filtered.filter(s => s.rsi != null && s.rsi >= 30 && s.rsi <= 70);
+  if (rsiFilter === 'oversold') filtered = filtered.filter(s => s.rsi != null && Number(s.rsi) < 30);
+  else if (rsiFilter === 'overbought') filtered = filtered.filter(s => s.rsi != null && Number(s.rsi) > 70);
+  else if (rsiFilter === 'normal') filtered = filtered.filter(s => s.rsi != null && Number(s.rsi) >= 30 && Number(s.rsi) <= 70);
 
   if (ratingFilter) {
     filtered = filtered.filter(s => s.rating && s.rating.class === ratingFilter);
@@ -2304,7 +2603,7 @@ function applyTableFilters() {
   } else if (currentQuickTag === 'egx70') {
     filtered = filtered.filter(s => s.isEgx70);
   } else if (currentQuickTag === 'egx33') {
-    filtered = filtered.filter(s => s.isEgx33 || EGX33_SYMBOLS.has(s.symbol));
+    filtered = filtered.filter(s => s.isEgx33 || EGX33_SYMBOLS.has(cleanSymbol(s.symbol)));
   } else if (currentQuickTag === 'egx100' || currentQuickTag === 'all_indices') {
     filtered = filtered.filter(s => s.isEgx100 || s.isEgx30 || s.isEgx70);
   } else if (currentQuickTag === 'outside') {
@@ -2316,36 +2615,67 @@ function applyTableFilters() {
   } else if (currentQuickTag === 'insider') {
     filtered = filtered.filter(s => s.hasInsider);
   } else if (currentQuickTag === 'val_leaders') {
-    filtered = [...filtered].sort((a, b) => (b.valueTraded || 0) - (a.valueTraded || 0));
+    filtered = [...filtered].filter(s => (Number(s.valueTraded) || 0) > 0).sort((a, b) => (b.valueTraded || 0) - (a.valueTraded || 0));
   } else if (currentQuickTag === 'vol_leaders') {
-    filtered = [...filtered].sort((a, b) => (b.volume || 0) - (a.volume || 0));
+    filtered = [...filtered].filter(s => (Number(s.volume) || 0) > 0).sort((a, b) => (b.volume || 0) - (a.volume || 0));
   } else if (currentQuickTag === 'gainers') {
-    filtered = filtered.filter(s => s.change > 0).sort((a, b) => b.change - a.change);
+    filtered = filtered.filter(s => Number(s.change) > 0).sort((a, b) => b.change - a.change);
   } else if (currentQuickTag === 'losers') {
-    filtered = filtered.filter(s => s.change < 0).sort((a, b) => a.change - b.change);
+    filtered = filtered.filter(s => Number(s.change) < 0).sort((a, b) => a.change - b.change);
   } else if (currentQuickTag === 'oversold') {
-    filtered = filtered.filter(s => s.rsi != null && s.rsi < 30);
+    filtered = filtered.filter(s => s.rsi != null && Number(s.rsi) < 30);
   } else if (currentQuickTag === 'overbought') {
-    filtered = filtered.filter(s => s.rsi != null && s.rsi > 70);
+    filtered = filtered.filter(s => s.rsi != null && Number(s.rsi) > 70);
   } else if (currentQuickTag === 'watchlist') {
-    filtered = filtered.filter(s => watchlist.includes(s.symbol));
+    filtered = filtered.filter(s => isStockInActiveWatchlist(s.cleanSymbol || s.symbol));
   }
+
+  const ratingRankMap = { 'strong-buy': 2, 'buy': 1, 'neutral': 0, 'sell': -1, 'strong-sell': -2 };
+  const settlementOrder = { 'T0': 0, 'T1': 1, 'T2': 2 };
 
   if (currentSort.col) {
     filtered.sort((a, b) => {
-      let vA = a[currentSort.col];
-      let vB = b[currentSort.col];
+      let vA, vB;
       if (currentSort.col === 'fav') {
-        vA = watchlist.includes(a.symbol) ? 1 : 0;
-        vB = watchlist.includes(b.symbol) ? 1 : 0;
+        vA = isStockInActiveWatchlist(a.cleanSymbol || a.symbol) ? 1 : 0;
+        vB = isStockInActiveWatchlist(b.cleanSymbol || b.symbol) ? 1 : 0;
+      } else if (currentSort.col === 'rating') {
+        vA = (a.ratingScore != null && Number.isFinite(Number(a.ratingScore)))
+          ? Number(a.ratingScore)
+          : (a.rating && ratingRankMap[a.rating.class] != null && a.rating.text !== 'غير محدد' ? ratingRankMap[a.rating.class] : null);
+        vB = (b.ratingScore != null && Number.isFinite(Number(b.ratingScore)))
+          ? Number(b.ratingScore)
+          : (b.rating && ratingRankMap[b.rating.class] != null && b.rating.text !== 'غير محدد' ? ratingRankMap[b.rating.class] : null);
+      } else if (currentSort.col === 'settlement') {
+        vA = settlementOrder[a.settlement || a.category] ?? 9;
+        vB = settlementOrder[b.settlement || b.category] ?? 9;
+      } else if (currentSort.col === 'name') {
+        vA = a.nameAr || a.name || '';
+        vB = b.nameAr || b.name || '';
+      } else if (currentSort.col === 'symbol') {
+        vA = cleanSymbol(a.cleanSymbol || a.symbol);
+        vB = cleanSymbol(b.cleanSymbol || b.symbol);
+      } else {
+        vA = a[currentSort.col];
+        vB = b[currentSort.col];
       }
-      if (vA == null) return 1;
-      if (vB == null) return -1;
-      if (typeof vA === 'string') {
+
+      const aNull = (vA == null || vA === '' || (typeof vA === 'number' && !Number.isFinite(vA)));
+      const bNull = (vB == null || vB === '' || (typeof vB === 'number' && !Number.isFinite(vB)));
+      if (aNull && bNull) return 0;
+      if (aNull) return 1;
+      if (bNull) return -1;
+
+      if (typeof vA === 'string' && typeof vB === 'string') {
         return currentSort.asc ? vA.localeCompare(vB, 'ar') : vB.localeCompare(vA, 'ar');
       }
-      return currentSort.asc ? vA - vB : vB - vA;
+      return currentSort.asc ? (Number(vA) - Number(vB)) : (Number(vB) - Number(vA));
     });
+  }
+
+  const countBadge = document.getElementById('screenerResultCount');
+  if (countBadge) {
+    countBadge.innerText = `عرض ${filtered.length} من أصل ${allStocks.length} شركة`;
   }
 
   renderTableBody(filtered);
@@ -2353,13 +2683,10 @@ function applyTableFilters() {
 
 function sortTable(col) {
   if (currentSort.col === col) currentSort.asc = !currentSort.asc;
-  else { currentSort.col = col; currentSort.asc = false; }
+  else { currentSort.col = col; currentSort.asc = (col === 'symbol' || col === 'name' || col === 'sector' || col === 'settlement'); }
   try { localStorage.setItem('egx_screener_sort', JSON.stringify(currentSort)); } catch (e) {}
 
-  document.querySelectorAll('th span').forEach(el => el.innerText = '');
-  const icon = document.getElementById('sort_' + col);
-  if (icon) icon.innerText = currentSort.asc ? ' ▲' : ' ▼';
-
+  updateScreenerSortHeaders();
   applyTableFilters();
 }
 
@@ -2367,48 +2694,79 @@ const SCREENER_INITIAL_BATCH = 50;
 let remainingScreenerStocks = [];
 
 function buildScreenerRowHtml(s) {
-  const chg = Number(s.change || 0);
-  const chgAbs = Number(s.changeAbs || 0);
-  const price = Number(s.price || 0);
-  const isUp = chg > 0;
-  const color = isUp ? 'up' : (chg < 0 ? 'down' : 'neutral');
+  const symClean = cleanSymbol(s.cleanSymbol || s.symbol);
+  const hasPrice = s.price != null && Number.isFinite(Number(s.price)) && Number(s.price) > 0;
+  const price = hasPrice ? Number(s.price) : 0;
+  const hasChg = s.change != null && Number.isFinite(Number(s.change));
+  const chg = hasChg ? Number(s.change) : 0;
+  const chgAbs = (s.changeAbs != null && Number.isFinite(Number(s.changeAbs))) ? Number(s.changeAbs) : 0;
+  const isUp = chg > 0.001;
+  const color = isUp ? 'up' : (chg < -0.001 ? 'down' : 'neutral');
   const sign = isUp ? '+' : '';
-  const isFav = watchlist.includes(s.symbol);
-  const setCategory = escapeHtml(s.settlement || s.category || 'T0');
+  const isFav = isStockInActiveWatchlist(symClean);
+  const setCategory = escapeHtml(s.settlement || s.category || 'T2');
   const setClass = setCategory === 'T0' ? 'cat-t0' : (setCategory === 'T1' ? 'cat-t1' : 'cat-t2');
-  const safeSymAttr = escapeJsAttr(s.symbol);
-  const safeSymHtml = escapeHtml(s.symbol);
+  const safeSymAttr = escapeJsAttr(symClean);
+  const safeSymHtml = escapeHtml(symClean);
   const ratingClass = escapeHtml((s.rating && s.rating.class) || 'neutral');
-  const ratingText = escapeHtml((s.rating && s.rating.text) || '-');
+  const ratingText = (s.rating && s.rating.text && s.rating.text !== 'غير محدد') ? escapeHtml(s.rating.text) : '—';
+
+  const openStr = (s.open != null && Number(s.open) > 0) ? Number(s.open).toFixed(2) : '—';
+  const highStr = (s.high != null && Number(s.high) > 0) ? Number(s.high).toFixed(2) : '—';
+  const lowStr = (s.low != null && Number(s.low) > 0) ? Number(s.low).toFixed(2) : '—';
+  const volNum = Number(s.volume || 0);
+  const volStr = volNum > 0 ? formatCompactVol(volNum) : '—';
+  const valNum = Number(s.valueTraded || 0);
+  const valStr = valNum > 0 ? formatCompactEgp(valNum) : '—';
+  const peStr = (s.pe != null && Number.isFinite(Number(s.pe)) && Number(s.pe) > 0) ? Number(s.pe).toFixed(1) + 'x' : '—';
+  const epsNum = (s.eps != null && Number.isFinite(Number(s.eps))) ? Number(s.eps) : null;
+  const epsStr = epsNum !== null ? epsNum.toFixed(2) : '—';
+  const epsClr = epsNum !== null ? (epsNum > 0 ? 'var(--green)' : (epsNum < 0 ? 'var(--red)' : 'var(--text-muted)')) : 'var(--text-muted)';
+  const divStr = (s.divYield != null && Number.isFinite(Number(s.divYield)) && Number(s.divYield) > 0) ? Number(s.divYield).toFixed(2) + '%' : '—';
+  const capNum = Number(s.marketCap || 0);
+  const capStr = capNum > 0 ? formatCompactEgp(capNum) : '—';
+  const rsiNum = (s.rsi != null && Number.isFinite(Number(s.rsi))) ? Number(s.rsi) : null;
+  const rsiStr = rsiNum !== null ? rsiNum.toFixed(1) : '—';
+  const rsiClr = rsiNum !== null ? (rsiNum < 30 ? 'var(--green)' : (rsiNum > 70 ? 'var(--red)' : 'var(--text)')) : 'var(--text-muted)';
+
+  const idxTags = [];
+  if (s.isEgx30) idxTags.push('<span class="scr-idx-tag idx30">30</span>');
+  else if (s.isEgx70) idxTags.push('<span class="scr-idx-tag idx70">70</span>');
+  if (s.isEgx33) idxTags.push('<span class="scr-idx-tag idx33">☪</span>');
+
+  const displayName = s.nameAr || s.name || symClean;
 
   return `
       <tr onclick="selectStockForChart('${safeSymAttr}')">
         <td class="sticky-td-fav" onclick="event.stopPropagation(); toggleFav('${safeSymAttr}')">
-          <span class="star-btn ${isFav ? 'active' : ''}">${isFav ? '★' : '☆'}</span>
+          <button type="button" class="star-btn ${isFav ? 'active' : ''}" aria-label="إضافة أو إزالة ${safeSymHtml} من المفضلة">${isFav ? '★' : '☆'}</button>
         </td>
-        <td class="sticky-td-sym"><span class="sym-badge">${safeSymHtml}</span></td>
-        <td><strong>${price.toFixed(2)}</strong></td>
-        <td class="${color}"><strong>${sign}${chg.toFixed(2)}%</strong></td>
-        <td class="${color}">${chgAbs > 0 ? '+' : ''}${chgAbs.toFixed(2)}</td>
-        <td>${s.open ? Number(s.open).toFixed(2) : '-'}</td>
-        <td>${s.high ? Number(s.high).toFixed(2) : '-'}</td>
-        <td>${s.low ? Number(s.low).toFixed(2) : '-'}</td>
-        <td>${Number(s.volume || 0).toLocaleString()}</td>
-        <td>${(Number(s.valueTraded || 0) / 1000000).toFixed(2)}M</td>
-        <td>${s.pe ? Number(s.pe).toFixed(1) : '-'}</td>
-        <td>${s.eps ? Number(s.eps).toFixed(2) : '-'}</td>
-        <td>${s.divYield ? Number(s.divYield).toFixed(2) + '%' : '-'}</td>
-        <td>${s.marketCap ? (Number(s.marketCap) / 1000000000).toFixed(2) + 'B' : '-'}</td>
-        <td style="font-weight:700; color:${s.rsi < 30 ? 'var(--green)' : (s.rsi > 70 ? 'var(--red)' : 'var(--text)')};">
-          ${s.rsi ? Number(s.rsi).toFixed(1) : '-'}
+        <td class="sticky-td-sym">
+          <div class="scr-sym-cell">
+            <span class="sym-badge" dir="ltr">${safeSymHtml}</span>
+            ${idxTags.length ? `<span class="scr-idx-tags">${idxTags.join('')}</span>` : ''}
+          </div>
         </td>
-        <td><span class="badge-tag ${ratingClass}">${ratingText}</span></td>
+        <td><strong dir="ltr">${hasPrice ? price.toFixed(2) : '—'}</strong></td>
+        <td class="${color}"><strong dir="ltr">${hasChg ? `${sign}${chg.toFixed(2)}%` : '—'}</strong></td>
+        <td class="${color}"><span dir="ltr">${hasChg ? `${chgAbs > 0 ? '+' : ''}${chgAbs.toFixed(2)}` : '—'}</span></td>
+        <td><span dir="ltr">${openStr}</span></td>
+        <td><span dir="ltr">${highStr}</span></td>
+        <td><span dir="ltr">${lowStr}</span></td>
+        <td title="${volNum > 0 ? volNum.toLocaleString('en-US') + ' سهم' : ''}"><span dir="ltr">${volStr}</span></td>
+        <td title="${valNum > 0 ? Math.round(valNum).toLocaleString('en-US') + ' ج.م' : ''}"><span dir="ltr">${valStr}</span></td>
+        <td><span dir="ltr">${peStr}</span></td>
+        <td style="color:${epsClr}; font-weight:700;"><span dir="ltr">${epsStr}</span></td>
+        <td><span dir="ltr">${divStr}</span></td>
+        <td><span dir="ltr">${capStr}</span></td>
+        <td style="font-weight:700; color:${rsiClr};"><span dir="ltr">${rsiStr}</span></td>
+        <td>${ratingText === '—' ? '<span style="color:var(--text-muted);">—</span>' : `<span class="badge-tag ${ratingClass}">${ratingText}</span>`}</td>
         <td>
-          <button class="btn-alert-bell" onclick="event.stopPropagation(); openAlertModal('${safeSymAttr}', ${price})" title="ضبط تنبيه سعري لحظي">🔔</button>
+          <button type="button" class="btn-alert-bell" onclick="event.stopPropagation(); openAlertModal('${safeSymAttr}', ${price})" title="ضبط تنبيه سعري لحظي" aria-label="ضبط تنبيه لسهم ${safeSymHtml}">🔔</button>
         </td>
-        <td class="col-name" style="text-align:right; font-weight:700;">${escapeHtml(s.name)}</td>
-        <td class="col-sector" style="color:var(--text-muted); font-size:12px; text-align:right;">${escapeHtml(s.sector)}</td>
-        <td><span class="cat-badge ${setClass}">${setCategory}</span></td>
+        <td class="col-name" style="text-align:right; font-weight:700;" title="${escapeHtml(s.nameEn || displayName)}">${escapeHtml(displayName)}</td>
+        <td class="col-sector" style="color:var(--text-muted); font-size:12px; text-align:right;">${escapeHtml(s.sector || '—')}</td>
+        <td><span class="cat-badge ${setClass}" dir="ltr">${setCategory}</span></td>
       </tr>
     `;
 }
@@ -2430,7 +2788,7 @@ function renderTableBody(stocks) {
 
   if (!stocks.length) {
     remainingScreenerStocks = [];
-    tbody.innerHTML = '<tr><td colspan="20" style="text-align:center; padding:30px; color:var(--text-muted);">لا توجد أسهم تطابق الشروط</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="20" style="text-align:center; padding:30px; color:var(--text-muted);">لا توجد أسهم تطابق شروط البحث الحالية — <button type="button" onclick="resetAllScreenerFilters()" style="margin-right:8px; padding:5px 12px; border-radius:6px; background:rgba(56,189,248,0.16); border:1px solid rgba(56,189,248,0.4); color:#38bdf8; font-weight:700; cursor:pointer;">إعادة ضبط الفلاتر</button></td></tr>';
     return;
   }
 
@@ -2444,11 +2802,11 @@ function renderTableBody(stocks) {
 }
 
 function toggleFav(sym) {
-  const clean = String(sym || '').replace(/^EGX:/i, '').trim();
+  const clean = cleanSymbol(sym);
   const active = getActiveWatchlist();
   if (!Array.isArray(active.symbols)) active.symbols = [];
-  if (active.symbols.includes(clean)) {
-    active.symbols = active.symbols.filter(s => s.replace(/^EGX:/i, '') !== clean);
+  if (active.symbols.some(s => cleanSymbol(s) === clean)) {
+    active.symbols = active.symbols.filter(s => cleanSymbol(s) !== clean);
   } else {
     active.symbols.push(clean);
   }
@@ -3453,15 +3811,16 @@ function setupChartBarSearch() {
       dropdown.classList.remove('hidden');
       return;
     }
-    dropdown.innerHTML = items.slice(0, 15).map(s => {
-      const clean = (s.symbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '');
-      const isUp = s.change > 0;
-      const clr = isUp ? 'var(--color-bid)' : (s.change < 0 ? 'var(--color-ask)' : 'var(--text-muted)');
+    dropdown.innerHTML = items.slice(0, 20).map(s => {
+      const clean = cleanSymbol(s.cleanSymbol || s.symbol);
+      const isUp = Number(s.change) > 0;
+      const clr = isUp ? 'var(--color-bid)' : (Number(s.change) < 0 ? 'var(--color-ask)' : 'var(--text-muted)');
+      const displayName = s.nameAr || s.name || clean;
       return `
-        <div class="cbs-item" onclick="onSelectFromChartBar('${escapeJsAttr(s.symbol)}')">
-          <span class="cbs-sym">${escapeHtml(clean)}</span>
-          <span class="cbs-name">${escapeHtml(s.nameAr || s.name || '')}</span>
-          <span class="cbs-price" style="color:${clr}; font-family:var(--font-mono);">${Number(s.price || 0).toFixed(2)}</span>
+        <div class="cbs-item" onclick="onSelectFromChartBar('${escapeJsAttr(clean)}')">
+          <span class="cbs-sym" dir="ltr">${escapeHtml(clean)}</span>
+          <span class="cbs-name">${escapeHtml(displayName)}</span>
+          <span class="cbs-price" dir="ltr" style="color:${clr}; font-family:var(--font-mono);">${Number(s.price || 0).toFixed(2)}</span>
         </div>
       `;
     }).join('');
@@ -3470,19 +3829,23 @@ function setupChartBarSearch() {
 
   input.addEventListener('focus', () => {
     input.select();
-    renderDropdown(allStocks);
+    renderDropdown(getSearchableUniverse());
   });
 
   input.addEventListener('input', (e) => {
     const q = (e.target.value || '').trim().toLowerCase();
+    const universe = getSearchableUniverse();
     if (!q) {
-      renderDropdown(allStocks);
+      renderDropdown(universe);
       return;
     }
-    const filtered = allStocks.filter(s => {
-      const sym = (s.symbol || '').toLowerCase();
-      const name = (s.nameAr || s.name || '').toLowerCase();
-      return sym.includes(q) || name.includes(q);
+    const filtered = universe.filter(s => {
+      const sym = cleanSymbol(s.cleanSymbol || s.symbol).toLowerCase();
+      const nameAr = (s.nameAr || s.name || '').toLowerCase();
+      const nameEn = (s.nameEn || '').toLowerCase();
+      const isin = (s.isin || '').toLowerCase();
+      const sec = (s.sector || '').toLowerCase();
+      return sym.includes(q) || nameAr.includes(q) || nameEn.includes(q) || isin.includes(q) || sec.includes(q);
     });
     renderDropdown(filtered);
   });
@@ -3500,18 +3863,32 @@ function onSelectFromChartBar(symbol) {
   selectStockForChart(symbol);
 }
 
+function syncChartSymbolLabels(symbol) {
+  const clean = cleanSymbol(symbol || currentChartSymbol);
+  const symEl = document.getElementById('proPanelSymbol');
+  if (symEl) symEl.innerText = clean;
+  const mstEl = document.getElementById('mstSymbol');
+  if (mstEl) mstEl.innerText = clean;
+  const modalLbl = document.getElementById('modalStockLabel');
+  if (modalLbl) modalLbl.innerText = clean;
+  updateChartBarInputValue(clean);
+}
+
 // تحديث اسم السهم في خانة البحث العلوية عند تغيير السهم (مختصر للموبايل ومفصل للكمبيوتر)
 function updateChartBarInputValue(symbol) {
   const input = document.getElementById('chartBarSearchInput');
   if (!input) return;
-  const clean = (symbol || currentChartSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').toUpperCase();
+  if (document.activeElement === input) return;
+  const clean = cleanSymbol(symbol || currentChartSymbol);
   const isMobile = window.innerWidth <= 768;
-  const stock = allStocks.find(s => (s.symbol || '').replace(/^EGX:/i, '').toUpperCase() === clean);
+  const stock = findStockMetaClient(clean);
   if (isMobile) {
     input.value = clean;
   } else {
-    input.value = stock && stock.nameAr ? `${clean} — ${stock.nameAr}` : clean;
+    const stockName = stock ? (stock.nameAr || stock.name) : '';
+    input.value = (stockName && stockName.toUpperCase() !== clean) ? `${clean} — ${stockName}` : clean;
   }
+  input.scrollLeft = 0;
 }
 
 
