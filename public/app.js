@@ -560,8 +560,8 @@ function renderQuickMarketSwitcher() {
 
   if (currentQuickStripMode === 'watchlist') {
     items = wlSyms.map(sym => {
-      const rawSym = sym.replace(/^EGX:/i, '');
-      const st = allStocks.find(s => s.symbol === rawSym);
+      const rawSym = cleanSymbol(sym);
+      const st = allStocks.find(s => cleanSymbol(s.symbol) === rawSym || s.cleanSymbol === rawSym);
       return {
         symbol: rawSym,
         name: st ? st.name : rawSym,
@@ -642,16 +642,16 @@ function renderSideWatchlist() {
   }
 
   const wlSig = `${activeList.id}|${activeClean}|` + symbols.map(sym => {
-    const rawSym = sym.replace(/^EGX:/i, '');
-    const stock = allStocks.find(s => s.symbol === rawSym);
+    const rawSym = cleanSymbol(sym);
+    const stock = allStocks.find(s => cleanSymbol(s.symbol) === rawSym || s.cleanSymbol === rawSym);
     return `${rawSym}:${stock && stock.price ? stock.price.toFixed(2) : '--'}:${stock && stock.change != null ? Number(stock.change).toFixed(2) : '0'}`;
   }).join(';');
   if (wlSig === lastSideWatchlistSig && container.children.length > 0) return;
   lastSideWatchlistSig = wlSig;
 
   const itemsHtml = symbols.map(sym => {
-    const rawSym = sym.replace(/^EGX:/i, '');
-    const stock = allStocks.find(s => s.symbol === rawSym);
+    const rawSym = cleanSymbol(sym);
+    const stock = allStocks.find(s => cleanSymbol(s.symbol) === rawSym || s.cleanSymbol === rawSym);
     const name = stock ? stock.name : rawSym;
     const price = stock && stock.price ? stock.price.toFixed(2) : '--';
     const chg = stock && stock.change != null ? stock.change : 0;
@@ -831,13 +831,18 @@ async function pollWatchlistQuotes() {
   const active = typeof getActiveWatchlist === 'function' ? getActiveWatchlist() : { symbols: [] };
   const symbolsList = active.symbols || [];
   if (symbolsList.length === 0) return;
-  const syms = symbolsList.map(s => s.replace(/^EGX:/i, '')).join(',');
+  const syms = symbolsList.map(s => cleanSymbol(s)).join(',');
   try {
     const res = await fetch(`/api/halan/watchlist-quotes?symbols=${encodeURIComponent(syms)}`).then(r => r.json()).catch(() => null);
     if (res && res.success && res.quotes) {
       let updatedAny = false;
       for (const [sym, q] of Object.entries(res.quotes)) {
-        const stock = allStocks.find(s => s.symbol === sym || s.cleanSymbol === sym);
+        const cleanSym = cleanSymbol(sym);
+        let stock = allStocks.find(s => cleanSymbol(s.symbol) === cleanSym || s.cleanSymbol === cleanSym);
+        if (!stock && q.price > 0) {
+          stock = { symbol: cleanSym, cleanSymbol: cleanSym, name: cleanSym, price: q.price, change: Number(q.changePct || 0), changeAbs: Number(q.changeAbs || 0), volume: Number(q.volume || 0), valueTraded: Number(q.valueTraded || 0), sector: 'أخرى', settlement: 'T0' };
+          allStocks.push(stock);
+        }
         if (stock && q.price > 0) {
           stock.price = q.price;
           if (q.changePct != null) stock.change = q.changePct;
@@ -863,12 +868,16 @@ async function fetchMarketData() {
   isFetchingStocks = true;
   try {
     const res = await fetch('/api/stocks');
+    if (!res.ok) return;
     const data = await res.json();
+    if (!data || !Array.isArray(data.stocks) || data.stocks.length === 0) return;
 
-    allStocks = data.stocks || [];
-    allSectors = data.sectors || [];
-    top10Data = data.top10 || {};
-    highlightCards = data.highlightCards || {};
+    allStocks = data.stocks;
+    allSectors = Array.isArray(data.sectors) ? data.sectors : allSectors;
+    top10Data = data.top10 || top10Data;
+    if (data.highlightCards && data.highlightCards.egx30) {
+      highlightCards = data.highlightCards;
+    }
 
     updateMarketStats();
     renderTopIndices();
@@ -1491,7 +1500,7 @@ async function loadCustomChartCandles(isUserAction = false) {
   }
 }
 
-// تحميل مسبق هادئ للفريمات المتبقية لنفس السهم بعد استقرار الشارت
+// تحميل مسبق هادئ للفريمات الأساسية لنفس السهم بعد استقرار الشارت وبدون مزاحمة العمق والصفقات
 function scheduleTimeframePrefetch(cleanSym, activeTf, reqSeq) {
   if (_tfPrefetchTimer) clearTimeout(_tfPrefetchTimer);
   if (typeof document !== 'undefined' && document.hidden) return;
@@ -1503,7 +1512,7 @@ function scheduleTimeframePrefetch(cleanSym, activeTf, reqSeq) {
     if (currentClean !== cleanSym) return;
     const cCache = getClientSymbolCache(cleanSym);
     const sig = getSymbolSignal();
-    const order = ['15', '5', '1', 'D', '60', 'W'].filter(t => t !== activeTf && !cCache.candles.has(t));
+    const order = ['15', 'D'].filter(t => t !== activeTf && !cCache.candles.has(t));
     for (const tf of order) {
       if (reqSeq !== symbolSwitchSeq || (sig && sig.aborted)) break;
       try {
@@ -1518,7 +1527,7 @@ function scheduleTimeframePrefetch(cleanSym, activeTf, reqSeq) {
         if (e && (e.name === 'AbortError' || e.message === 'Aborted')) break;
       }
     }
-  }, 350);
+  }, 3500);
 }
 
 // ============================================================================
@@ -2768,36 +2777,50 @@ async function pollMarketSummary() {
     const res = await fetch('/api/market-summary').then(r => r.json()).catch(() => null);
     if (!res || !res.success) return;
 
-    if (res.indices && highlightCards) {
-      if (res.indices.egx30 && highlightCards.egx30 && res.indices.egx30.price > 0) {
+    if (!highlightCards || typeof highlightCards !== 'object') highlightCards = {};
+    if (!highlightCards.egx30) highlightCards.egx30 = { price: 0, change: 0, changeAbs: 0 };
+    if (!highlightCards.egx70) highlightCards.egx70 = { price: 0, change: 0, changeAbs: 0 };
+    if (!highlightCards.egx100) highlightCards.egx100 = { price: 0, change: 0, changeAbs: 0 };
+    if (!highlightCards.gold) highlightCards.gold = { price21: 0, price24: 0, ounceUsd: 0, change: 0 };
+    if (!highlightCards.usd) highlightCards.usd = { price: 0, change: 0 };
+
+    if (res.indices) {
+      if (res.indices.egx30 && res.indices.egx30.price > 0) {
         highlightCards.egx30.price = res.indices.egx30.price;
         highlightCards.egx30.change = res.indices.egx30.changePct;
         highlightCards.egx30.changeAbs = res.indices.egx30.changeAbs;
       }
-      if (res.indices.egx70 && highlightCards.egx70 && res.indices.egx70.price > 0) {
+      if (res.indices.egx70 && res.indices.egx70.price > 0) {
         highlightCards.egx70.price = res.indices.egx70.price;
         highlightCards.egx70.change = res.indices.egx70.changePct;
         highlightCards.egx70.changeAbs = res.indices.egx70.changeAbs;
       }
-      if (res.indices.egx100 && highlightCards.egx100 && res.indices.egx100.price > 0) {
+      if (res.indices.egx100 && res.indices.egx100.price > 0) {
         highlightCards.egx100.price = res.indices.egx100.price;
         highlightCards.egx100.change = res.indices.egx100.changePct;
         highlightCards.egx100.changeAbs = res.indices.egx100.changeAbs;
       }
     }
-    if (res.gold && highlightCards && highlightCards.gold) {
-      highlightCards.gold.price21 = res.gold.price21;
-      highlightCards.gold.price24 = res.gold.price24;
+    if (res.gold) {
+      if (res.gold.price21 > 0) highlightCards.gold.price21 = res.gold.price21;
+      if (res.gold.price24 > 0) highlightCards.gold.price24 = res.gold.price24;
       if (res.gold.ounceUsd > 0) highlightCards.gold.ounceUsd = res.gold.ounceUsd;
-      highlightCards.gold.change = res.gold.change;
+      if (res.gold.change != null) highlightCards.gold.change = res.gold.change;
     }
-    if (res.usd && highlightCards && highlightCards.usd) {
-      highlightCards.usd.price = res.usd.price;
-      highlightCards.usd.change = res.usd.change;
+    if (res.usd) {
+      if (res.usd.price > 0) highlightCards.usd.price = res.usd.price;
+      if (res.usd.change != null) highlightCards.usd.change = res.usd.change;
     }
     if (res.marketLiquidity > 0) {
-      if (highlightCards) highlightCards.marketLiquidity = res.marketLiquidity;
+      highlightCards.marketLiquidity = res.marketLiquidity;
       updatePinnedBarLiquidity(res.marketLiquidity);
+    }
+    if (res.marketStats && res.marketStats.tradedSymbols > 0 && (!allStocks || allStocks.length === 0)) {
+      const ms = res.marketStats;
+      if (document.getElementById('totalCountDisplay')) document.getElementById('totalCountDisplay').innerText = ms.tradedSymbols;
+      if (document.getElementById('gainersCount')) document.getElementById('gainersCount').innerText = ms.advancers || 0;
+      if (document.getElementById('losersCount')) document.getElementById('losersCount').innerText = ms.decliners || 0;
+      if (document.getElementById('unchangedCount')) document.getElementById('unchangedCount').innerText = ms.unchanged || 0;
     }
     if (res.younitStatus) updateLiveStreamUI(res.younitStatus);
     renderTopIndices();

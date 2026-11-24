@@ -434,6 +434,7 @@ function fetchTradingViewScanner(endpoint, payload) {
     const body = JSON.stringify(payload);
     const req = https.request(endpoint, {
       method: 'POST',
+      timeout: 7000,
       headers: {
         'Content-Type': 'application/json',
         'Content-Length': Buffer.byteLength(body),
@@ -441,14 +442,26 @@ function fetchTradingViewScanner(endpoint, payload) {
       }
     }, res => {
       let data = '';
-      res.on('data', chunk => data += chunk);
+      res.on('data', chunk => { data += chunk; });
       res.on('end', () => {
+        const trimmed = String(data || '').trim();
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          reject(new Error(`TradingView scanner HTTP ${res.statusCode}`));
+          return;
+        }
+        if (!trimmed || (trimmed[0] !== '{' && trimmed[0] !== '[')) {
+          reject(new Error('TradingView scanner returned empty or non-JSON body'));
+          return;
+        }
         try {
-          resolve(JSON.parse(data));
+          resolve(JSON.parse(trimmed));
         } catch (e) {
           reject(e);
         }
       });
+    });
+    req.setTimeout(7000, () => {
+      req.destroy(new Error('TradingView scanner timeout (7000ms)'));
     });
     req.on('error', reject);
     req.write(body);
@@ -1206,16 +1219,16 @@ const HalanBrokerage = {
 
   pruneMemoryCaches() {
     const tKeys = Object.keys(this.tradesCache);
-    if (tKeys.length > 25) {
+    if (tKeys.length > 12) {
       tKeys.sort((a, b) => (this.tradesCache[a]?.lastFetched || 0) - (this.tradesCache[b]?.lastFetched || 0));
-      for (const k of tKeys.slice(0, tKeys.length - 25)) {
+      for (const k of tKeys.slice(0, tKeys.length - 12)) {
         delete this.tradesCache[k];
       }
     }
     const dKeys = Object.keys(this.depthCache);
-    if (dKeys.length > 25) {
+    if (dKeys.length > 12) {
       dKeys.sort((a, b) => (this.depthCache[a]?.cachedAt || 0) - (this.depthCache[b]?.cachedAt || 0));
-      for (const k of dKeys.slice(0, dKeys.length - 25)) {
+      for (const k of dKeys.slice(0, dKeys.length - 12)) {
         delete this.depthCache[k];
       }
     }
@@ -1320,6 +1333,8 @@ const HalanBrokerage = {
 
   async getTrades(isin, symbol) {
     if (!isin) return [];
+    const opts = (arguments.length > 2 && arguments[2] && typeof arguments[2] === 'object') ? arguments[2] : {};
+    const orderFlowOnly = Boolean(opts.orderFlowOnly);
     const todayStr = getCairoNow().dateStr;
     if (!this.tradesCache[isin] || this.tradesCache[isin].sessionDate !== todayStr) {
       this.tradesCache[isin] = {
@@ -1336,8 +1351,11 @@ const HalanBrokerage = {
     const now = Date.now();
 
     // إذا كانت بيانات الصفقات موجودة ومسحوبة خلال آخر 3 ثوانٍ، نرجعها فوراً
-    if (cache.trades && cache.trades.length && (now - cache.lastFetched < 3000)) {
+    if (!orderFlowOnly && cache.trades && cache.trades.length && (now - cache.lastFetched < 3000)) {
       return cache.trades;
+    }
+    if (orderFlowOnly && (now - cache.lastFetched < 25000)) {
+      return cache.trades || [];
     }
     if (cache.isFetching && cache.inFlightPromise) {
       return cache.inFlightPromise;
@@ -1355,7 +1373,7 @@ const HalanBrokerage = {
           console.warn(`[Halan] order book fetch failed for ${isin}:`, err.message);
           return null;
         }),
-        liveYQ
+        (orderFlowOnly || liveYQ)
           ? Promise.resolve(liveYQ)
           : (typeof this.getSharedQuote === 'function'
               ? this.getSharedQuote(isin, 2000, 4500).catch(() => null)
@@ -1434,6 +1452,26 @@ const HalanBrokerage = {
       // تمرير مستقل لحساب نسبة التنفيذ الفعلية ومؤشر السحب/التلاعب
       const flowStats = OrderFlowAnalyzer.analyze(orders);
       SessionRamStore.recordOrderFlow(symbol || isin, flowStats);
+
+      // عند عمل بث Younit اللحظي، نكتفي بتحديث رادار السحب والتنفيذ في O(N) بدون إجهاد المعالج بإعادة بناء صفقات V39
+      if (orderFlowOnly) {
+        if (history && history.nextRecSerial) {
+          cache.lastRecSerial = history.nextRecSerial;
+        } else if (newOrders.length > 0) {
+          const maxSer = newOrders.reduce((m, o) => Math.max(m, Number(o.recSerial || 0)), cache.lastRecSerial || 0);
+          if (maxSer > 0) cache.lastRecSerial = maxSer;
+        }
+        if (cache.rawOrdersMap.size > 6000) {
+          const overflow = cache.rawOrdersMap.size - 6000;
+          let dropped = 0;
+          for (const k of cache.rawOrdersMap.keys()) {
+            cache.rawOrdersMap.delete(k);
+            if (++dropped >= overflow) break;
+          }
+        }
+        cache.lastFetched = Date.now();
+        return cache.trades || [];
+      }
 
       const refPrice = Number(quote.refPrice || (quote.source === 'YOUNIT_LIVE' ? quote.closePrice : 0) || 0);
       const closePrice = Number(quote.closePrice || quote.lastTradePrice || refPrice || 0);
@@ -2307,6 +2345,26 @@ const WatchlistAutoTracker = {
       }
     }
     if (!isin || !this.activeSymbols.has(sym)) return;
+
+    const yHealthy = (typeof YounitEngine !== 'undefined' && typeof YounitEngine.isStreamHealthy === 'function' && YounitEngine.isStreamHealthy());
+    if (yHealthy) {
+      YounitEngine.ensureSubscribed(sym).catch(() => false);
+      const yq = YounitEngine.getLiveQuote(sym);
+      const livePrice = Number(yq?.lastTradePrice || HalanBrokerage.lastKnownPrice[isin] || 0);
+      if (livePrice > 0) {
+        HalanBrokerage.lastKnownPrice[isin] = livePrice;
+        if (TrackRecordStore.getActiveSignalForSymbol(sym)) {
+          TrackRecordStore.manageActiveTrades(sym, livePrice);
+        }
+      }
+      const cacheEntry = HalanBrokerage.tradesCache[isin];
+      const cacheAge = cacheEntry ? (Date.now() - (cacheEntry.lastFetched || 0)) : Infinity;
+      if (cacheAge > 30000) {
+        await HalanBrokerage.getTrades(isin, sym, { orderFlowOnly: true }).catch(() => []);
+      }
+      return;
+    }
+
     await HalanBrokerage.getTrades(isin, sym).catch(() => []);
     const livePrice = Number(HalanBrokerage.lastKnownPrice[isin] || 0);
     if (livePrice > 0 && TrackRecordStore.getActiveSignalForSymbol(sym)) {
@@ -2696,6 +2754,105 @@ const ALLOWED_CORS_ORIGINS = new Set([
   ...(process.env.PUBLIC_APP_URL ? [process.env.PUBLIC_APP_URL.trim().replace(/\/+$/, '')] : [])
 ]);
 
+// ============================================================================
+// مساعدات تحديث وتجهيز بيانات /api/stocks بسقوط احتياطي صفري (Zero-Downtime)
+// ============================================================================
+function refreshStocksPayloadRealtime(payload) {
+  if (!payload || typeof payload !== 'object') return payload;
+  try {
+    const ws30 = TVLiveStream.getQuote('EGX:EGX30');
+    const ws70 = TVLiveStream.getQuote('EGX:EGX70EWI');
+    const ws100 = TVLiveStream.getQuote('EGX:EGX100EWI');
+    const wsGold = TVLiveStream.getQuote('TVC:GOLD');
+    const wsUsd = TVLiveStream.getQuote('FX_IDC:USDEGP');
+    const yIdx30 = (typeof YounitEngine !== 'undefined' && YounitEngine.indicesStats?.egx30?.value > 0) ? YounitEngine.indicesStats.egx30 : null;
+    const yIdx70 = (typeof YounitEngine !== 'undefined' && YounitEngine.indicesStats?.egx70?.value > 0) ? YounitEngine.indicesStats.egx70 : null;
+
+    if (payload.highlightCards) {
+      const hc = payload.highlightCards;
+      if (hc.egx30 && (yIdx30 || (ws30 && ws30.price > 0))) {
+        hc.egx30.price = yIdx30 ? yIdx30.value : ws30.price;
+        hc.egx30.change = yIdx30 ? (yIdx30.changePct || 0) : (ws30.changePct || 0);
+      }
+      if (hc.egx70 && (yIdx70 || (ws70 && ws70.price > 0))) {
+        hc.egx70.price = yIdx70 ? yIdx70.value : ws70.price;
+        hc.egx70.change = yIdx70 ? (yIdx70.changePct || 0) : (ws70.changePct || 0);
+      }
+      if (hc.egx100 && ws100 && ws100.price > 0) {
+        hc.egx100.price = ws100.price;
+        hc.egx100.change = ws100.changePct || 0;
+      }
+      const usdP = (wsUsd && wsUsd.price > 0) ? wsUsd.price : (hc.usd?.price || 0);
+      if (hc.usd && wsUsd && wsUsd.price > 0) {
+        hc.usd.price = wsUsd.price;
+        hc.usd.change = wsUsd.changePct || 0;
+      }
+      if (hc.gold && wsGold && wsGold.price > 0) {
+        hc.gold.ounceUsd = wsGold.price;
+        hc.gold.change = wsGold.changePct || 0;
+        if (usdP > 0) {
+          hc.gold.price24 = Math.round((wsGold.price * usdP) / 31.1034768);
+          hc.gold.price21 = Math.round(hc.gold.price24 * (21 / 24));
+        }
+      }
+      hc.marketLiquidity = MarketLiquidityTracker.getLiquidity() || hc.marketLiquidity || 0;
+    }
+
+    if (Array.isArray(payload.stocks) && typeof YounitEngine !== 'undefined' && YounitEngine.summaryBySymbol && YounitEngine.summaryBySymbol.size > 0) {
+      for (const st of payload.stocks) {
+        const yLiveQ = YounitEngine.getLiveQuote(st.cleanSymbol || st.symbol);
+        if (yLiveQ && yLiveQ.lastTradePrice > 0) {
+          st.price = yLiveQ.lastTradePrice;
+          if (yLiveQ.changePct != null) st.change = yLiveQ.changePct;
+          if (yLiveQ.change != null) st.changeAbs = yLiveQ.change;
+          if (yLiveQ.highPrice > 0) st.high = yLiveQ.highPrice;
+          if (yLiveQ.lowPrice > 0) st.low = yLiveQ.lowPrice;
+          if (yLiveQ.cumVolume > 0) st.volume = yLiveQ.cumVolume;
+          if (yLiveQ.cumTradeValue > 0) st.valueTraded = yLiveQ.cumTradeValue;
+        }
+      }
+    }
+    payload.marketLiquidity = MarketLiquidityTracker.getLiquidity() || payload.marketLiquidity || 0;
+    payload.dataFreshness = { receivedAt: Date.now(), status: 'LIVE' };
+  } catch (_) {}
+  return payload;
+}
+
+function buildYounitFallbackRows() {
+  const rows = [];
+  if (typeof YounitEngine === 'undefined' || !YounitEngine.symbolToMeta || YounitEngine.symbolToMeta.size === 0) {
+    return rows;
+  }
+  const seen = new Set();
+  for (const [cleanSym, meta] of YounitEngine.symbolToMeta.entries()) {
+    if (!cleanSym || seen.has(cleanSym)) continue;
+    seen.add(cleanSym);
+    const yq = YounitEngine.getLiveQuote(cleanSym);
+    const price = Number(yq?.lastTradePrice || meta.lastPrice || meta.closePrice || 0);
+    const vol = Number(yq?.cumVolume || 0);
+    const val = Number(yq?.cumTradeValue || 0);
+    if (price <= 0 && vol <= 0 && val <= 0) continue;
+    rows.push({
+      s: `EGX:${cleanSym}`,
+      d: [
+        `EGX:${cleanSym}`,
+        meta.nameAr || meta.name || cleanSym,
+        price,
+        Number(yq?.changePct || 0),
+        Number(yq?.change || 0),
+        Number(yq?.openPrice || price),
+        Number(yq?.highPrice || price),
+        Number(yq?.lowPrice || price),
+        vol,
+        val,
+        meta.sector || 'Miscellaneous',
+        null, null, null, null, null, null, ''
+      ]
+    });
+  }
+  return rows;
+}
+
 const server = http.createServer(async (req, res) => {
   SERVER_STABILITY_METRICS.totalRequests += 1;
   SERVER_STABILITY_METRICS.activeRequests += 1;
@@ -2732,6 +2889,35 @@ const server = http.createServer(async (req, res) => {
       res.end();
       return;
     }
+  }
+
+  // API 8 (أولوية قصوى): فحص صحة السيرفر والذاكرة بأقل من 1ms لمنع تأخير Render Health Check
+  if (pathname === '/api/health') {
+    const mem = process.memoryUsage();
+    const cairo = getCairoNow();
+    sendJsonResponse(req, res, 200, {
+      success: true,
+      ok: true,
+      phase: 'phase1-ready',
+      uptimeSec: Math.round(process.uptime()),
+      memoryMB: {
+        rss: Math.round(mem.rss / 1048576),
+        heapUsed: Math.round(mem.heapUsed / 1048576)
+      },
+      cairoDate: cairo.dateStr,
+      isAwakeWindow: isEgxAwakeWindow(),
+      isTradingSession: isEgxContinuousTradingNow(),
+      marketPhase: getEgxMarketPhase(),
+      trackedStocksInRam: SessionRamStore.stocks.size,
+      watchlistAutoTracker: WatchlistAutoTracker.getStatus(),
+      activeSignalsCount: TrackRecordStore.getAllActiveSignals().length,
+      geminiKeyConfigured: Boolean(resolveGeminiApiKey()),
+      halanTokenConfigured: Boolean(HalanBrokerage.getToken()),
+      younitStatus: YounitEngine.getStatus(),
+      githubSyncConfigured: GitHubSync.isConfigured(),
+      stabilityMetrics: SERVER_STABILITY_METRICS
+    });
+    return;
   }
 
   // API 0: البث المباشر الفوري للمؤشرات العامة والسيولة ثانية بثانية (Live Market Summary)
@@ -2781,50 +2967,76 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // API 1: جميع بيانات السوق المصري من TradingView Scanner (مع كاش ذكي وضغط Gzip الفائق)
+  // API 1: جميع بيانات السوق المصري (كاش ذكي 12ث + توحيد الطلبات + سقوط احتياطي صفري على YounitEngine)
   if (pathname === '/api/stocks') {
-    if (global._stocksApiCache && (Date.now() - global._stocksApiCache.at < 5000)) {
-      sendJsonResponse(req, res, 200, global._stocksApiCache.payload);
+    if (global._stocksApiCache && (Date.now() - global._stocksApiCache.at < 12000)) {
+      sendJsonResponse(req, res, 200, refreshStocksPayloadRealtime(global._stocksApiCache.payload));
       return;
     }
     try {
-      // 1. مؤشرات البورصة المصرية
-      const egxIndicesReq = fetchTradingViewScanner('https://scanner.tradingview.com/egypt/scan', {
-        symbols: { tickers: ['EGX:EGX30', 'EGX:EGX70EWI', 'EGX:EGX100EWI'] },
-        columns: ['name', 'description', 'close', 'change', 'change_abs', 'volume']
-      }).catch(() => ({ data: [] }));
+      if (!global._stocksInFlight) {
+        global._stocksInFlight = (async () => {
+          const yIdx30 = (typeof YounitEngine !== 'undefined' && YounitEngine.indicesStats?.egx30?.value > 0) ? YounitEngine.indicesStats.egx30 : null;
+          const yIdx70 = (typeof YounitEngine !== 'undefined' && YounitEngine.indicesStats?.egx70?.value > 0) ? YounitEngine.indicesStats.egx70 : null;
+          const wsEgx30Pre = TVLiveStream.getQuote('EGX:EGX30');
+          const wsEgx70Pre = TVLiveStream.getQuote('EGX:EGX70EWI');
+          const wsEgx100Pre = TVLiveStream.getQuote('EGX:EGX100EWI');
+          const wsGoldPre = TVLiveStream.getQuote('TVC:GOLD');
+          const wsUsdPre = TVLiveStream.getQuote('FX_IDC:USDEGP');
 
-      // 2. سعر الدولار الأمريكي مقابل الجنيه
-      const usdReq = fetchTradingViewScanner('https://scanner.tradingview.com/forex/scan', {
-        symbols: { tickers: ['FX_IDC:USDEGP'] },
-        columns: ['name', 'description', 'close', 'change', 'change_abs']
-      }).catch(() => ({ data: [] }));
+          const needIndicesScan = !((yIdx30 || (wsEgx30Pre && wsEgx30Pre.price > 0)) && (yIdx70 || (wsEgx70Pre && wsEgx70Pre.price > 0)) && (wsEgx100Pre && wsEgx100Pre.price > 0));
+          const egxIndicesReq = needIndicesScan
+            ? fetchTradingViewScanner('https://scanner.tradingview.com/egypt/scan', {
+                symbols: { tickers: ['EGX:EGX30', 'EGX:EGX70EWI', 'EGX:EGX100EWI'] },
+                columns: ['name', 'description', 'close', 'change', 'change_abs', 'volume']
+              }).catch(() => ({ data: [] }))
+            : Promise.resolve({ data: [] });
 
-      // 3. سعر الذهب العالمي
-      const goldReq = fetchTradingViewScanner('https://scanner.tradingview.com/cfd/scan', {
-        symbols: { tickers: ['TVC:GOLD'] },
-        columns: ['name', 'description', 'close', 'change', 'change_abs']
-      }).catch(() => ({ data: [] }));
+          const usdReq = (wsUsdPre && wsUsdPre.price > 0)
+            ? Promise.resolve({ data: [] })
+            : fetchTradingViewScanner('https://scanner.tradingview.com/forex/scan', {
+                symbols: { tickers: ['FX_IDC:USDEGP'] },
+                columns: ['name', 'description', 'close', 'change', 'change_abs']
+              }).catch(() => ({ data: [] }));
 
-      // 4. مسح كافة الأسهم المصرية (حوالي 296 سهم)
-      const allStocksReq = fetchTradingViewScanner('https://scanner.tradingview.com/egypt/scan', {
-        filter: [],
-        options: { lang: 'ar' },
-        symbols: { query: { types: [] }, tickers: [] },
-        columns: [
-          'name', 'description', 'close', 'change', 'change_abs',
-          'open', 'high', 'low', 'volume', 'Value.Traded',
-          'sector', 'market_cap_basic', 'price_earnings_ttm',
-          'price_52_week_high', 'price_52_week_low', 'RSI', 'Recommend.All',
-          'logoid'
-        ],
-        sort: { sortBy: 'volume', sortOrder: 'desc' },
-        range: [0, 350]
-      });
+          const goldReq = (wsGoldPre && wsGoldPre.price > 0)
+            ? Promise.resolve({ data: [] })
+            : fetchTradingViewScanner('https://scanner.tradingview.com/cfd/scan', {
+                symbols: { tickers: ['TVC:GOLD'] },
+                columns: ['name', 'description', 'close', 'change', 'change_abs']
+              }).catch(() => ({ data: [] }));
 
-      const [indicesRes, usdRes, goldRes, allRes] = await Promise.all([
-        egxIndicesReq, usdReq, goldReq, allStocksReq
-      ]);
+          const allStocksReq = fetchTradingViewScanner('https://scanner.tradingview.com/egypt/scan', {
+            filter: [],
+            options: { lang: 'ar' },
+            symbols: { query: { types: [] }, tickers: [] },
+            columns: [
+              'name', 'description', 'close', 'change', 'change_abs',
+              'open', 'high', 'low', 'volume', 'Value.Traded',
+              'sector', 'market_cap_basic', 'price_earnings_ttm',
+              'price_52_week_high', 'price_52_week_low', 'RSI', 'Recommend.All',
+              'logoid'
+            ],
+            sort: { sortBy: 'volume', sortOrder: 'desc' },
+            range: [0, 350]
+          }).catch((err) => {
+            console.warn('[StocksScanner] TradingView scan fallback triggered:', err.message);
+            return null;
+          });
+
+          const [indicesRes, usdRes, goldRes, allResRaw] = await Promise.all([
+            egxIndicesReq, usdReq, goldReq, allStocksReq
+          ]);
+
+          // إذا فشل ماسح TradingView مع وجود كاش سابق سليم، نحدثه لحظياً ونرجعه فوراً بدون أي خطأ 500
+          const hasLiveRows = Boolean(allResRaw && Array.isArray(allResRaw.data) && allResRaw.data.length > 0);
+          if (!hasLiveRows && global._stocksLastGoodPayload && Array.isArray(global._stocksLastGoodPayload.stocks) && global._stocksLastGoodPayload.stocks.length > 0) {
+            const refreshed = refreshStocksPayloadRealtime(global._stocksLastGoodPayload);
+            global._stocksApiCache = { at: Date.now() - 4000, payload: refreshed };
+            return refreshed;
+          }
+
+          const allRes = hasLiveRows ? allResRaw : { data: buildYounitFallbackRows() };
 
       // معالجة المؤشرات الرئيسية (الأولوية للبث الحي الفوري من WebSocket تريدنج فيو)
       const wsEgx30 = TVLiveStream.getQuote('EGX:EGX30');
@@ -3106,14 +3318,34 @@ const server = http.createServer(async (req, res) => {
         marketLiquidity,
         dataFreshness: {
           receivedAt: Date.now(),
-          status: 'LIVE'
+          status: hasLiveRows ? 'LIVE' : 'YOUNIT_FALLBACK'
         }
       };
+      if (stocks.length > 0) {
+        global._stocksLastGoodPayload = fullPayload;
+      }
       global._stocksApiCache = { at: Date.now(), payload: fullPayload };
-      sendJsonResponse(req, res, 200, fullPayload);
+      return fullPayload;
+        })().finally(() => {
+          global._stocksInFlight = null;
+        });
+      }
+      const outPayload = await global._stocksInFlight;
+      sendJsonResponse(req, res, 200, outPayload);
     } catch (err) {
-      res.writeHead(500, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: err.message }));
+      if (global._stocksLastGoodPayload) {
+        sendJsonResponse(req, res, 200, refreshStocksPayloadRealtime(global._stocksLastGoodPayload));
+        return;
+      }
+      sendJsonResponse(req, res, 200, {
+        highlightCards: { egx30: { price: 0, change: 0 }, egx70: { price: 0, change: 0 }, egx100: { price: 0, change: 0 }, gold: { price21: 0, price24: 0, ounceUsd: 0, change: 0 }, usd: { price: 0, change: 0 }, marketLiquidity: MarketLiquidityTracker.getLiquidity() || 0 },
+        stocks: [],
+        sectors: [],
+        top10: { gainers: [], losers: [], byVolume: [], byValue: [] },
+        marketStatus: { isOpen: false, statusText: '' },
+        marketLiquidity: MarketLiquidityTracker.getLiquidity() || 0,
+        dataFreshness: { receivedAt: Date.now(), status: 'DEGRADED', error: err.message }
+      });
     }
     return;
   }
@@ -3436,9 +3668,10 @@ const server = http.createServer(async (req, res) => {
         if (ys && ys.price > 0) younitSummary = ys;
       }
 
+      const hasYounitBBO = Boolean(younitSummary && younitSummary.bestBid > 0 && younitSummary.bestAsk > 0);
       const [halanQuote, bbo] = await Promise.all([
         younitSummary ? Promise.resolve(null) : HalanBrokerage.getSharedQuote(isin, 1200, 3500),
-        HalanBrokerage.getSharedBBO(isin, 1200, 3000)
+        hasYounitBBO ? Promise.resolve(null) : HalanBrokerage.getSharedBBO(isin, 1200, 3000)
       ]);
 
       const quote = younitSummary ? {
@@ -3601,8 +3834,8 @@ const server = http.createServer(async (req, res) => {
               totalAskQty,
               aggBids,
               aggAsks,
-              rawBids: rawBids.slice(0, 250),
-              rawAsks: rawAsks.slice(0, 250),
+              rawBids: rawBids.filter((b, idx) => idx < 30 || Number(b.qty) >= 10000).slice(0, 60),
+              rawAsks: rawAsks.filter((a, idx) => idx < 30 || Number(a.qty) >= 10000).slice(0, 60),
               iep
             };
 
@@ -3811,12 +4044,12 @@ const server = http.createServer(async (req, res) => {
       const isin = await HalanBrokerage.resolveIsin(clean);
       const hybrid = await YounitEngine.getTradesWithFailover(clean, isin, () => HalanBrokerage.getTrades(isin, clean));
 
-      // أثناء بث Younit الحقيقي، نحدث إحصائيات تدفق الأوامر ونسبة السحب من سجل الأوامر في الخلفية بدون تأخير للاستجابة
+      // أثناء بث Younit الحقيقي، نحدث إحصائيات تدفق الأوامر ونسبة السحب من سجل الأوامر في الخلفية بأقل استهلاك للمعالج
       if (hybrid.source === 'YOUNIT_LIVE' && isin) {
         const ramEntry = SessionRamStore.stocks.get(clean);
         const ofAge = ramEntry?.orderFlow?.updatedAt ? (Date.now() - ramEntry.orderFlow.updatedAt) : Infinity;
-        if (!ramEntry?.orderFlow || ofAge > 15000) {
-          HalanBrokerage.getTrades(isin, clean).catch(() => {});
+        if (!ramEntry?.orderFlow || ofAge > 30000) {
+          HalanBrokerage.getTrades(isin, clean, { orderFlowOnly: true }).catch(() => {});
         }
       }
 
@@ -3892,35 +4125,6 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: e.message }));
     }
-    return;
-  }
-
-  // API 8: فحص صحة السيرفر والذاكرة (Render Keep-Alive & Health Check)
-  if (pathname === '/api/health') {
-    const mem = process.memoryUsage();
-    const cairo = getCairoNow();
-    sendJsonResponse(req, res, 200, {
-      success: true,
-      ok: true,
-      phase: 'phase1-ready',
-      uptimeSec: Math.round(process.uptime()),
-      memoryMB: {
-        rss: Math.round(mem.rss / 1048576),
-        heapUsed: Math.round(mem.heapUsed / 1048576)
-      },
-      cairoDate: cairo.dateStr,
-      isAwakeWindow: isEgxAwakeWindow(),
-      isTradingSession: isEgxContinuousTradingNow(),
-      marketPhase: getEgxMarketPhase(),
-      trackedStocksInRam: SessionRamStore.stocks.size,
-      watchlistAutoTracker: WatchlistAutoTracker.getStatus(),
-      activeSignalsCount: TrackRecordStore.getAllActiveSignals().length,
-      geminiKeyConfigured: Boolean(resolveGeminiApiKey()),
-      halanTokenConfigured: Boolean(HalanBrokerage.getToken()),
-      younitStatus: YounitEngine.getStatus(),
-      githubSyncConfigured: GitHubSync.isConfigured(),
-      stabilityMetrics: SERVER_STABILITY_METRICS
-    });
     return;
   }
 

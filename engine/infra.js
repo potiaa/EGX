@@ -486,9 +486,12 @@ const GitHubSync = {
       if (existing.exists) existingSha = existing.sha;
     } catch (e) {}
 
+    const finalCommitMsg = (String(commitMessage).includes('[skip render]') || String(commitMessage).includes('[skip ci]'))
+      ? commitMessage
+      : `${commitMessage} [skip render] [skip ci]`;
     const contentBase64 = Buffer.from(JSON.stringify(dataObj, null, 2), 'utf8').toString('base64');
     const payload = {
-      message: commitMessage,
+      message: finalCommitMsg,
       content: contentBase64,
       branch
     };
