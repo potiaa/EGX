@@ -20,6 +20,10 @@ services:
         sync: false
       - key: COARENA_API_KEY
         sync: false
+      - key: COARENA_BASE_URL
+        value: "https://coarena.ai/api/v1"
+      - key: COARENA_ANTHROPIC_BASE_URL
+        value: "https://coarena.ai/api"
       - key: HALAN_ACCESS_TOKEN
         sync: false
       - key: TELEGRAM_BOT_TOKEN

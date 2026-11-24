@@ -9,7 +9,7 @@ This repository hosts the **EGX Pro Trading Platform** and REA engine at `C:\Use
 - **Physical UI & Ergonomics Audits (Full Hallmark Workflow):** For any UI/UX design or modification, always execute the full `hallmark` skill workflow (including `references/redesign.md`, `The Floor` rules, and `sloplint --render` verification) alongside `tests/ui_ergonomics_audit.js` and E2E suites.
 
 ## 2. Active AI Architecture (Latest Baseline)
-- **Primary AI Provider:** Coarena Model API (`https://coarena.ai/api/v1`)
+- **Primary AI Provider:** Coarena Model API (`OpenAI`: `https://coarena.ai/api/v1`, `Anthropic`: `https://coarena.ai/api`)
   - **Copilot Model:** `gpt-6-luna`
   - **Fast Scalping Summaries:** `gemini-3-8-flash`
   - **Fallback Model:** `deepseek-v4-1-flash-1017`

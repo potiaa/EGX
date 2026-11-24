@@ -58,7 +58,7 @@
    - اجتياز حزم الاختبارات الأربعة (`phase1_test.js` إلى `phase4_test.js`) بنجاح تام 100%.
 
 8. **تكامل محرك الذكاء الاصطناعي وبوابة Coarena Model API (أحدث تحديث معتمد):**
-   - **النماذج النشطة والربط:** تفعيل بوابة `Coarena Model API` (`https://coarena.ai/api/v1`) عبر متغير البيئة `COARENA_API_KEY` فقط (مُزال من الشفرة المصدرية).
+   - **النماذج النشطة والربط:** تفعيل بوابة `Coarena Model API` عبر مسارَي `OpenAI-compatible` (`https://coarena.ai/api/v1`) و`Anthropic-compatible` (`https://coarena.ai/api`) باستخدام متغير البيئة `COARENA_API_KEY` فقط (مُزال من الشفرة المصدرية).
    - **توزيع الأدوار الذكية:**
      - `gpt-6-luna`: التحليل المؤسسي المعمق والـ Copilot التفاعلي داخل المنصة (`engine/aiAnalyst.js`).
      - `gemini-3-8-flash`: التلخيص السريع والاسكالبنج اللحظي (`fastSummary`).

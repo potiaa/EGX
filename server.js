@@ -6,7 +6,7 @@ const zlib = require('zlib');
 const { URL } = require('url');
 const { exec } = require('child_process');
 const { runQuantAnalysis } = require('./engine/quant');
-const { generateAutoSignalSummary, answerCopilotQuestion, TrackRecordStore, resolveGeminiApiKey, setRuntimeGeminiKey, sendCoarenaFeedback } = require('./engine/aiAnalyst');
+const { generateAutoSignalSummary, answerCopilotQuestion, TrackRecordStore, resolveGeminiApiKey, resolveCoarenaApiKey, setRuntimeGeminiKey, sendCoarenaFeedback } = require('./engine/aiAnalyst');
 const { TelegramBot, NotificationLedger } = require('./engine/telegram');
 const { YounitEngine, parseJwtExpMs } = require('./engine/younit');
 const { runGate1Evaluation } = require('./engine/gate1');
@@ -3158,6 +3158,7 @@ const server = http.createServer(async (req, res) => {
       trackedStocksInRam: SessionRamStore.stocks.size,
       watchlistAutoTracker: WatchlistAutoTracker.getStatus(),
       activeSignalsCount: TrackRecordStore.getAllActiveSignals().length,
+      coarenaKeyConfigured: Boolean(resolveCoarenaApiKey()),
       geminiKeyConfigured: Boolean(resolveGeminiApiKey()),
       halanTokenConfigured: Boolean(HalanBrokerage.getToken()),
       younitStatus: YounitEngine.getStatus(),
@@ -5264,6 +5265,7 @@ async function evaluateStockUnified(symbol, options = {}) {
           success: true,
           symbol: evalRes.symbol,
           gate1: evalRes.gate1,
+          coarenaKeyConfigured: Boolean(resolveCoarenaApiKey()),
           geminiKeyConfigured: Boolean(resolveGeminiApiKey()),
           ...reply
         });

@@ -42,6 +42,7 @@ let runtimeGeminiKeyOverride = null;
 let runtimeCoarenaKeyOverride = null;
 
 const COARENA_BASE_URL = (process.env.COARENA_BASE_URL || 'https://coarena.ai/api/v1').replace(/\/+$/, '');
+const COARENA_ANTHROPIC_BASE_URL = (process.env.COARENA_ANTHROPIC_BASE_URL || 'https://coarena.ai/api').replace(/\/+$/, '');
 const COARENA_FLASH_MODEL = (process.env.COARENA_FLASH_MODEL || 'gemini-3-8-flash').trim();
 const COARENA_PRO_MODEL = (process.env.COARENA_PRO_MODEL || 'gpt-6-luna').trim();
 const COARENA_FALLBACK_MODEL = (process.env.COARENA_FALLBACK_MODEL || 'deepseek-v4-1-flash-1017').trim();
@@ -109,7 +110,7 @@ async function callCoarena(prompt, { model = COARENA_PRO_MODEL, systemInstructio
         model: targetModel,
         messages,
         temperature: 0.3,
-        max_tokens: 1200
+        max_tokens: 4096
       }),
       signal: AbortSignal.timeout(timeoutMs)
     });
@@ -132,7 +133,52 @@ async function callCoarena(prompt, { model = COARENA_PRO_MODEL, systemInstructio
       throw new Error(`Coarena (${targetModel}) returned empty content`);
     }
 
-    const requestId = json?.id || res.headers.get('x-coarena-request-id') || null;
+    const rawId = res.headers.get('x-coarena-request-id') || res.headers.get('x-request-id') || json?.id || null;
+    const requestId = rawId ? String(rawId).trim().replace(/^chatcmpl-/, 'req_') : null;
+    return {
+      ok: true,
+      provider: 'coarena',
+      model: json?.model || targetModel,
+      text: content.trim(),
+      requestId
+    };
+  };
+
+  const runAnthropicCompatible = async (targetModel) => {
+    const url = `${COARENA_ANTHROPIC_BASE_URL}/v1/messages`;
+    const body = {
+      model: targetModel,
+      max_tokens: 4096,
+      temperature: 0.3,
+      messages: [{ role: 'user', content: prompt }]
+    };
+    if (systemInstruction) body.system = systemInstruction;
+
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'x-api-key': apiKey,
+        'Authorization': `Bearer ${apiKey}`,
+        'anthropic-version': '2023-06-01',
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+
+    if (!res.ok) {
+      const errTxt = await res.text().catch(() => '');
+      throw new Error(`Coarena Anthropic (${targetModel}) -> HTTP ${res.status}: ${errTxt.slice(0, 140)}`);
+    }
+    const json = await res.json();
+    const content = Array.isArray(json?.content)
+      ? json.content.filter(b => b && b.type === 'text').map(b => b.text).join('\n')
+      : '';
+    if (!content.trim()) {
+      throw new Error(`Coarena Anthropic (${targetModel}) returned empty content`);
+    }
+    const rawId = res.headers.get('x-coarena-request-id') || res.headers.get('x-request-id') || json?.id || null;
+    const requestId = rawId ? String(rawId).trim().replace(/^msg_/, 'req_') : null;
     return {
       ok: true,
       provider: 'coarena',
@@ -154,6 +200,11 @@ async function callCoarena(prompt, { model = COARENA_PRO_MODEL, systemInstructio
       return await runModel(m);
     } catch (err) {
       errors.push(err.message);
+      try {
+        return await runAnthropicCompatible(m);
+      } catch (anthErr) {
+        errors.push(anthErr.message);
+      }
     }
   }
   return { ok: false, keyMissing: false, error: errors.join(' | ') };
@@ -163,17 +214,20 @@ async function callCoarena(prompt, { model = COARENA_PRO_MODEL, systemInstructio
 async function sendCoarenaFeedback(requestId, rating = 'up', note = null) {
   if (!requestId) return { ok: false, error: 'request_id is required' };
   const apiKey = resolveCoarenaApiKey();
-  const cleanRating = (rating === 'down' || rating === -1 || rating === false || rating === 'bad') ? 'down' : 'up';
+  if (!apiKey) return { ok: false, error: 'COARENA_API_KEY غير متاح' };
+  const cleanReqId = String(requestId).trim().replace(/^chatcmpl-/, 'req_');
+  const rawRating = String(rating || 'up').trim().toLowerCase();
+  const cleanRating = (rawRating === 'down' || rawRating === 'bad' || rawRating === '-1' || rawRating === 'false') ? 'bad' : 'good';
 
   try {
-    const res = await fetch('https://coarena.ai/api/v1/feedback', {
+    const res = await fetch(`${COARENA_BASE_URL}/feedback`, {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${apiKey}`,
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        request_id: requestId,
+        request_id: cleanReqId,
         rating: cleanRating,
         ...(note ? { note } : {})
       }),

@@ -4299,7 +4299,7 @@ async function rateCopilotReply(requestId, rating, btn) {
     btn.disabled = true;
     const res = await fetch('/api/ai/feedback', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ requestId, rating })
     }).then(r => r.json());
     if (res && (res.ok || res.success || res.status === 200)) {
