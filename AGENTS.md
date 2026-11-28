@@ -24,5 +24,6 @@ This repository hosts the **EGX Pro Trading Platform** and REA engine at `C:\Use
 - **Security & Auth:** Bearer token authentication (`PIN: 2210` verified via `/api/verify-pin`, stored as token only), strict `CORS` allowlist, fail-closed `CRON_SECRET` enforcement.
 - **Render 512MB RAM & Test Isolation:** `MAX_TRADES_BUFFER = 6000`, `--max-old-space-size=384`, static `Gzip` caching, and mandatory isolated testing (`EGX_DATA_DIR` temp dir + `EGX_DRY_RUN=1`) so real `data/*.json` and `halan_token.json` remain untouched.
 
-## 4. Reference Documentation
-Consult `GEMINI.md` and `AUDIT_REPORT.md` for complete architectural baselines, memory limits (512MB RAM on Render), and audit remediation verifications.
+## 4. Reference Documentation & Master Handoff History
+- **MUST READ FIRST in any new conversation:** `PLATFORM_HANDOFF_HISTORY.md` (contains the complete chronological engineering history from beginning to latest commit, why each architectural mechanism is written the way it is, and strict anti-regression rules for bugs already solved).
+- Also consult `GEMINI.md`, `PROJECT_SYNC_STATUS.md`, and `AUDIT_REPORT.md` for complete architectural baselines and memory limits (512MB RAM on Render).

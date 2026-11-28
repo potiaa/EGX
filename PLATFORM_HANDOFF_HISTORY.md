@@ -1,0 +1,145 @@
+# الدليل المرجعي الشامل وتاريخ تطوير منصة EGX PRO (Master Engineering Handoff & Anti-Regression Guide)
+
+> **تعليمات إلزامية لأي محادثة أو وكيل ذكي جديد (Mandatory Onboarding for New Sessions):**  
+> اقرأ هذا الملف بالكامل قبل إجراء أي فحص أو تعديل في المشروع. يوثّق هذا الملف **كل ما تم بناؤه وتعديله من البداية حتى آخر تحديث**، و**لماذا صُمم كل جزء بهذا الشكل تحديداً**، و**الأخطاء الدقيقة التي تلافيناها ويُمنع تكرارها أو كسرها**.
+
+---
+
+## 1. الثوابت المطلقة وقواعد العمل الدائمة (Absolute Constraints)
+
+1. **المسار المباشر حصرياً (No OneDrive Ever):**
+   - المسار الوحيد المعتمد للمشروع هو: `C:\Users\cavo center\Desktop\REA`
+   - يُمنع منعاً باتاً استخدام أو قراءة أو تعديل أي مسار يحتوي على `OneDrive`.
+2. **المزامنة والرفع التلقائي دائماً (Auto-Push & Auto-Deploy):**
+   - بعد أي تعديل برمجي ونجاح الاختبارات، يجب فوراً وتلقائياً تنفيذ `git add` و`git commit` و`git push origin main` إلى المستودع `https://github.com/potiaa/EGX.git` لتحديث المنصة أونلاين على `Render` (`https://egx-vuyy.onrender.com`) بدون انتظار طلب يدوي.
+   - في التعديلات التوثيقية فقط التي لا تتطلب إعادة تشغيل السيرفر السحابي، يُضاف `[skip render]` في رسالة الـ Commit.
+3. **تنسيق الردود وشريط الأدوات (Pure Arabic RTL):**
+   - جميع الردود منسقة من اليمين إلى اليسار (`RTL`) باللغة العربية الواضحة مع وضع المصطلحات البرمجية داخل `` `code` `` وعزل النصوص الإنجليزية في الواجهة بـ `dir="ltr"`.
+   - نصوص `toolSummary` و`update_focus` و`update_steps` يجب أن تُكتب **بالعربية الخالصة فقط دون أي حروف إنجليزية (`ASCII`) في منتصف الجملة** (مثل: `فحص حالة الخادم في ريندر`، `تحديث محرك يونيت`) مع الامتناع التام عن كتابة سطر نصي عادي قبل استدعاء الأداة.
+4. **الأمان وحماية المفاتيح السرية (Zero Hardcoded Secrets):**
+   - المفاتيح السرية (`COARENA_API_KEY`, `GEMINI_API_KEY`, `YOUNIT_API_KEY`, `HALAN_ACCESS_TOKEN`, `TELEGRAM_BOT_TOKEN`, `GITHUB_TOKEN`) تُقرأ حصرياً من `.env` المحلي أو متغيرات بيئة `Render`، ويُمنع كتابتها نصياً داخل أي ملف متتبع في `Git`.
+5. **إدارة النسخ الاحتياطية (On-Demand Major Backups Only):**
+   - يُمنع إنشاء نسخ احتياطية تلقائية مع التعديلات الروتينية؛ فقط بعد المحطات الكبرى يُقترح عمل نسخة احتياطية ولا تُنفذ إلا بعد موافقة المستخدم.
+
+---
+
+## 2. التسلسل التاريخي لتطوير المنصة من البداية حتى آخر تعديل
+
+### المرحلة 1: التأسيس وحماية الذاكرة والأتمتة السحابية (`Phase 1` & `Stage 1, 4`)
+- **الاستضافة المزدوجة:** تشغيل محلي على `http://localhost:3000` وسحابي مجاني على `Render Free Tier (512MB RAM)` بحد `--max-old-space-size=384 --expose-gc` في `render.yaml`.
+- **ضبط التوقيت الرسمي للبورصة المصرية (`engine/infra.js`):**
+  - حساب توقيت القاهرة (`Africa/Cairo`) بدقة فائقة السرعة عبر `CAIRO_DTF` و`getCairoOffsetSec` و`fastCairoParts` مع مراعاة التوقيت الصيفي (`DST`).
+  - مراحل الجلسة الرسمية (الأحد – الخميس): الجلسة الاستكشافية `09:00–10:00`، التداول المستمر `10:00–14:15`، مزاد الإغلاق (`IEP`) `14:15–14:30`.
+- **إدارة الذاكرة الصارمة (`Zero-Cost Persistence`):**
+  - `MemoryRingBuffer` (حد أقصى `100` لقطة دفتر أوامر لكل سهم).
+  - `SessionRamStore` (حد أقصى `35` سهماً نشطاً في الرام مع تفريغ الأقدم `LRU`).
+  - `GitHubSync` لمزامنة ملفات `data/*.json` مع مستودع `GitHub` مباشرة مع `[skip render] [skip ci]`، وضغط استجابات الـ HTTP والملفات الثابتة بـ `Gzip`.
+- **الأتمتة الكاملة بدون متصفح (`.github/workflows/egx-session.yml`):**
+  - `09:15 ص`: `/api/ai/pre-session-init`
+  - `10:00 ص – 14:35 م`: `/api/ai/session-pulse` كل `15` دقيقة + `SelfPingManager` داخلي كل `10` دقائق.
+  - `14:40 م`: `/api/ai/post-session-archive`.
+- **الأمان والمصادقة:**
+  - بوابة قفل إلزامية بالرقم السري (`PIN: 2210` افتراضياً) تصدر توكن جلسة `Bearer` عبر `/api/verify-pin`، مع حارس `checkApiRateLimit` وتقييد `CORS` وإلزامية `CRON_SECRET` لمسارات الأتمتة.
+
+### المرحلة 2: المحرك الكمي الفوري، بصمة السهم، وبوابة الانضباط المؤسسية (`Phase 2` & `Stage 2`)
+- **محرك الحسابات الكمية الحتمية (`engine/quant.js`):**
+  - يعمل فورياً بدون استهلاك أي كوتا خارجية: `VWAP ±1σ/±2σ`, `5-Session MVWAP`, `TTM Squeeze`, `SMC (BOS/CHoCH/Order Blocks/FVG)`, `RVOL`, `RS vs EGX30`, وتحليل شريط الصفقات (`CVD`, `CVD Divergence`, `Order Splitting`, `Multi-Level Ask Sweeps`, `Whale Trades`) وتحليل دفتر الأوامر (`Heat-Zones`, `Liquidity Vacuum`, `Real Wall Consumption vs Fake Pulling`).
+  - حساب درجة التوافق `Confluence Score (0-100)` وتوليد خطة الصفقة (`Entry / SL / TP1 / TP2`) مع **حارس عمولة البورصة المصرية** (`DEFAULT_BREAKEVEN_PCT = 0.55%` وشرط `netTp1Pct >= 0.4%`) ومعايرة الوقف حسب التسوية (`T+0` مقابل `T+1/T+2`).
+- **محلل تدفق الأوامر (`OrderFlowAnalyzer` في `engine/infra.js`):**
+  - يحسب نسبة التنفيذ الحقيقي (`fillRatePct`) ومؤشر السحب الوهمي والتلاعب (`spoofIndexPct`).
+- **بصمة السهم (`engine/stockDna.js`):**
+  - تحليل سلوك صانع السوق عبر نوافذ الجلسة الزمنية، احتمالية النفضة الصباحية (`Morning Shakeout`)، والاندفاع الختامي قبل الإغلاق (`Pre-Close Surge`).
+- **بوابة الانضباط المؤسسية (`engine/gate1.js`) والتعلم التكيفي (`engine/learner.js`):**
+  - `Gate 1` يفحص قواطع السحب (`Drawdown Circuit Breaker`: `2%` يومي، خسارتان متتاليتان، `5%` أسبوعي، `8%` شهري)، سقف التعرض للسوق، الفلتر الفني السلبي، وحظر التداول الانتقامي لنفس السهم خلال `24` ساعة.
+  - `LearnerStore` يعدل أوزان العوامل ضمن النطاق الآمن `[0.5, 1.5]` مع `Rollback` تلقائي إذا تراجعت نسبة النجاح.
+  - توحيد جميع مسارات التحليل والماسح والمحادثة والنبضات عبر الدالة الموحدة `evaluateStockUnified` في `server.js`.
+
+### المرحلة 3: البث الهجين (`Younit Live 0ms` + `Halan V39`) والقاموس الموحد (`545` سهماً)
+- **محرك البث المباشر `YounitEngine` (`engine/younit.js`):**
+  - اتصال حي عبر `Lightstreamer` (`https://iengine138.hermesonline.com/`, adapter `MARKETWATCH`) لبث السوق الكلي (`mk1`)، والمؤشرات (`ix3` لـ `EGX30` و`ix70` لـ `EGX70`)، وإحصائيات الأسهم (`sy{securityId}` في وضع `MERGE`)، وشريط الصفقات اللحظي (`ts{securityId}` في وضع `COMMAND`).
+  - سقف ذاكرة دائري `MAX_TRADES_BUFFER = 6000` صفقة لكل سهم، وحد أقصى `MAX_ACTIVE_SUBS = 25` اشتراكاً كاملاً + `MAX_QUOTE_ONLY_SUBS = 110` اشتراك أسعار خفيف.
+  - مراقب صحة البث (`Zombie Stream Watchdog`) وتنبيه استباقي قبل انتهاء صلاحية التوكن، وتحويل فوري (`0ms Failover`) إلى محرك `Halan V39` عند انقطاع البث.
+- **محرك مطابقة الصفقات المعاير `Halan V39` (`HalanBrokerage.getTrades` في `server.js`):**
+  - إعادة بناء تذاكر التنفيذ الفردية والجزئية (`Live Stateful Delta Slices`) وتطبيق قاعدة التيك الرسمية للبورصة المصرية (`EGX Tick Rule`) بمطابقة `100%` مع البروكر.
+- **القاموس المحلي الموحد لجميع أسهم البورصة (`data/younit_market_stocks.json`):**
+  - يضم **`545` ورقة مالية مدرجة**، جميعها مكتملة بنسبة `100%` في الحقول: `symbol`, `isin`, `securityId`, `sector`, و`nameAr` (`0` أسهم بدون اسم عربي بعد تعريب كافة الأسهم وحقوق الاكتتاب وأذون وسندات الخزانة).
+
+### المرحلة 4: الواجهة المؤسسية، الشارت السلس (`60fps Web Worker`)، وتجربة الموبايل
+- **الشارت المخصص و`public/quant-worker.js`:**
+  - نقل حسابات `Volume Profile (POC/VAH/VAL)` و`9` مؤشرات `VIP` مؤسسية إلى `Web Worker` للحفاظ على سرعة `60fps`.
+  - شريط `OHLC` علوي من سطر واحد بخطوط واضحة، وعلامة مائية احترافية في خلفية الشارت تعرض الرمز والاسم العربي والفريم، ومزامنة دائمة لمربع البحث أعلى الشارت مع السهم المعروض.
+  - دعم كامل لرسم الأدوات الفنية وتحديدها من أي جزء أو امتداد وفتح إعداداتها بالنقر المزدوج دون قص خارج حدود الشارت.
+- **تطوير قوائم المتصدرين، الخريطة الحرارية، والماسح (`public/app.js` و `server.js`):**
+  - فصل قوائم المتصدرين (`الأعلى ارتفاعاً / انخفاضاً / سيولة / حجماً`) لتُشتق من السوق الكلي الفعلي وليس من أسهم المفضلة.
+  - خريطة حرارية موزونة بسيولة وقيمة التداول (`hm-tier-xl/lg/md/sm`) وألوان متدرجة حسب نسبة التغير مع تلميحات (`Tooltips`) وتجاوب كامل على الموبايل.
+  - إصلاح نافذة إضافة سهم للمفضلة على الموبايل (`position: fixed` متمركزة داخل الشاشة مع خلفية معتمة وتمرير لمسي سلس).
+  - إصلاح الشريط العلوي لسجل التنفيذات على الموبايل (`⚡ الصفقات الحية` + العداد + شارة `0ms/V39` + أزرار `50` و`100` و`الكل`) ليظهر كاملاً في سطر واحد متناسق دون أي قص جانبي أو رأسي على شاشات `320px–430px`.
+
+### المرحلة 5: الذكاء الاصطناعي (`Coarena Model API`) وحلقة التقييم وتليجرام (`Phase 4` & `9b73f9b`)
+- **بوابة `Coarena Model API` (`engine/aiAnalyst.js`):**
+  - الربط عبر المسار الأساسي المتوافق مع `OpenAI` (`https://coarena.ai/api/v1/chat/completions`) والمسار الاحتياطي المتوافق مع `Anthropic` (`https://coarena.ai/api/v1/messages`) باستخدام `COARENA_API_KEY` من `.env`.
+  - النماذج المجانية الثلاثة المعتمدة على الحساب:
+    1. `gpt-6-luna`: للتحليل المؤسسي المعمق ومساعد التداول `Copilot` (`COARENA_PRO_MODEL`).
+    2. `gemini-3-8-flash`: للملخصات اللحظية السريعة (`COARENA_FLASH_MODEL`).
+    3. `deepseek-v4-1-flash-1017`: البديل الفوري عند الضغط (`COARENA_FALLBACK_MODEL`).
+  - سلسلة الاحتياط التلقائية: `Coarena API` ⬅️ `Google Gemini API` ⬅️ `Deterministic Local Quant Engine` (تقرير كمي محلي مفصل بالكامل بدون انقطاع).
+  - حلقة التقييم الذاتي: أزرار `👍 دقيق` و`👎 غير دقيق` تحت كل رد في `Copilot` ترسل التقييم بترويسة المصادقة `getAuthHeaders` إلى `POST /api/ai/feedback` ومنه إلى `POST https://coarena.ai/api/v1/feedback` (`rating: "good" | "bad"`).
+- **تنبيهات تليجرام وإدارة الصفقات (`engine/telegram.js` و `TrackRecordStore`):**
+  - تحريك وقف الخسارة تلقائياً لنقطة التعادل الشاملة للعمولة بعد تحقيق الهدف الأول (`TP1_HIT`)، وإرسال تنبيهات تليجرام عربية منسقة مع سجل منع التكرار `NotificationLedger`.
+
+---
+
+## 3. لماذا كُتب الكود بالشكل الحالي؟ (أخطاء تلافيناها يُمنع كسرها — Anti-Regression Rules)
+
+هذا القسم هو الأهم لأي تعديل قادم؛ كل نقطة هنا وُضعت بعد تجربة حقيقية وفحص دقيق:
+
+1. **ممنوع تعديل منطق `execTime` أو `timeStr` داخل `HalanBrokerage.getTrades` (`server.js:1385-2300`):**
+   - **السبب:** خادم حالا يرسل طابع `execTime` كساعة القاهرة محمولة داخل نص `ISO UTC` (مثلاً `10:15:00.000Z` تعني `10:15:00` صباحاً بتوقيت القاهرة)، واختبار `tests/trades_matching_test.js` يستخرج جسم الدالة `getTrades` نصياً بـ `Regex` ويتحقق من فلتر `timeStr < "10:00:00"` ومطابقة الـ `10` تذاكر بحجم `32,000` سهم.
+   - **كيف عالجنا فرق التوقيت بأمان؟** تركنا `HalanBrokerage.getTrades` كما هي تماماً، وقمنا بتطبيع طابع وقت صفقات حالا (`normTime -= getCairoOffsetSec(normTime) * 1000`) فقط عند دمجها في `YounitEngine.getTradesWithFailover` (`engine/younit.js:1108-1140`) وعند دمجها مع شموع `TradingView` في `enrichCandlesWithHalanRealtime` (`server.js:2740-2752`)، مع إدراج صفقات حالا بالترتيب العكسي قبل الفرز حتى لا تنعكس أولوية الأحدث قبل القطع عند `MAX_TRADES_BUFFER`.
+
+2. **ممنوع تغيير معادلة حارس العمولة `tp1` في `engine/quant.js:736`:**
+   - **السبب:** السطر `const tp1 = Math.max(rawTp1, Number((entry * (1 + (breakevenPct + 0.6) / 100)).toFixed(priceDec)));` موضوع عمداً ليضمن أن صافي الربح بعد عمولة البورصة (`0.55%`) لا يقل أبداً عن `0.4%` (`netTp1Pct >= 0.4%`)، وإلا ستُرفض الصفقة وتصبح `tradeSetup = null` وينكسر اختبار `tests/phase2_test.js`.
+   - **دقة الأسعار العشرية:** نستخدم `const priceDec = curPrice < 2 ? 3 : 2;` بحيث تظل كل الأسهم التي سعرها `>= 2` جنيه بخانتين عشريتين (`.toFixed(2)`) وتستفيد أسهم القروش فقط (`< 2` جنيه) من الخانة العشرية الثالثة (`.toFixed(3)`).
+
+3. **ممنوع استبدال `getMergedWatchlistStock(rawSym)` بـ `findStockMetaClient(rawSym) || watchlistQuotesMap.get(rawSym)` في `public/app.js`:**
+   - **السبب:** بعد تحميل قاموس الـ `545` سهماً في `masterDictionaryMap`، أصبحت `findStockMetaClient(rawSym)` ترجع كائناً موجوداً دائماً (`truthy`). لو استُخدم المعامل `||`، لن يصل الكود أبداً إلى السعر الحي في `watchlistQuotesMap` عندما تتأخر `allStocks`، فتظهر المفضلة والشريط العلوي بـ `-- 0.00%`!
+   - **الحل المعتمد:** استخدام `getMergedWatchlistStock(rawSym)` (`public/app.js:31-60`) التي تأخذ الاسم العربي والقطاع من القاموس ولكن تعطي الأولوية القصوى للسعر ونسبة التغير الحية من `allStocks` و`watchlistQuotesMap`.
+
+4. **ممنوع وضع `clearTimeout(timer)` قبل `await res.text()` في `HalanBrokerage.callTool` (`server.js:1110-1163`):**
+   - **السبب:** خادم حالا يستخدم `text/event-stream` (`SSE`)، فيُرجع الترويسة `HTTP 200` فوراً ثم يبث البيانات في الجسم. لو أُلغي المؤقت قبل `await res.text()` وتباطأ البث، ستتعلق الدالة إلى ما لا نهاية! يجب أن يبقى `clearTimeout(timer)` في كتلة `finally` فقط، مع الإبقاء على شرط `if (String(process.env.EGX_DRY_RUN || '') === '1') return null;` في أول الدالة لعدم تعليق الاختبارات المعزولة.
+
+5. **ممنوع تجاهل `yIdx30` و`yIdx70` في `/api/stocks` (`server.js:3214, 3297-3306`):**
+   - **السبب:** عندما يتوفر مؤشر `EGX30` و`EGX70` من بث `YounitEngine`، يصبح `needIndicesScan = false` لتوفير طلب `TradingView`. لذلك يجب دائماً قراءة `yIdx30` و`yIdx70` كبديل مباشر عند بناء كائنَي `egx30` و`egx70` في `/api/stocks`، وإلا سيظهران `0` (`-- --`) في الشريط العلوي.
+
+6. **قواعد إدارة اشتراكات `Lightstreamer` والذاكرة (`engine/younit.js` و `server.js:5581`):**
+   - قبل إعادة الاشتراك في `mkSub` أو `ixSub` أو `quoteOnlySubs` عند عودة الاتصال، يجب استدعاء `this.lsClient.unsubscribe(...)` على الكائنات القديمة لمنع تضاعف التحديثات وتسرب الذاكرة.
+   - خريطة `secIdToSymbol` مفهرسة بأرقام `Number(meta.securityId)`، لذلك عند البحث فيها من اسم العنصر `sy123` يجب تحويل المفتاح إلى `Number(rawSecId)`.
+   - في `ensureSubscribed`، لا يجوز طرد أقدم سهم إلا إذا كان السهم الجديد غير مشترك بالفعل (`if (!existing && this.subscriptions.size >= this.MAX_ACTIVE_SUBS)`).
+   - في `memoryGuardTimer` (`server.js:5581-5605`)، لا تمسح `TV_CANDLES_CACHE` بالكامل بل احذف أقدم نصف (`LRU`)، وعند تقليص `YounitEngine.tradesBySymbol` عند سقف `25` احذف الأسهم غير المشتركة في `YounitEngine.subscriptions` أولاً حتى لا يُمسح شريط الصفقات للسهم المفتوح أمام المتداول.
+
+7. **قواعد استدعاء `Coarena Model API` وتقييم الردود (`engine/aiAnalyst.js` و `public/app.js`):**
+   - النماذج المجانية على `Coarena` هي `gpt-6-luna`, `gemini-3-8-flash`, `deepseek-v4-1-flash-1017` فقط (النماذج الأخرى مثل `gemini-4-argon` أو `gpt-6-2-astra` ترجع `HTTP 402` على الحساب المجاني).
+   - يجب الإبقاء على `max_tokens: 4096` في `callCoarena` لأن نموذج `gpt-6-luna` نموذج استدلالي (`reasoning`)، وإذا خُفّض `max_tokens` إلى `1200` قد يستهلكها في التفكير ويرجع `content: null`.
+   - معرّف الطلب الصالح للتقييم في `POST https://coarena.ai/api/v1/feedback` يبدأ بـ `req_` ويؤخذ من الترويسة `x-coarena-request-id` أو `x-request-id` (أو تحويل البادئة `chatcmpl-` إلى `req_`)، وقيم التقييم المعتمدة هي `"good"` و`"bad"`.
+   - في `public/app.js:4300` (`rateCopilotReply`)، يجب دائماً إرسال `headers: getAuthHeaders({ 'Content-Type': 'application/json' })` لأن مسار `/api/ai/feedback` محمي بـ `requirePinAuth`.
+
+8. **قواعد شريط سجل التنفيذات على الموبايل (`public/style.css:10343-10404`):**
+   - الفئة `.subcard-header` العامة تحتوي `flex-direction: column !important`؛ لذلك يجب أن يحتفظ `.subcard-header.tape-header-slim` بـ `flex-direction: row !important; min-height: 36px !important; max-height: none !important; overflow: visible !important;` مع عدم وضع `max-height: 520px` على `.pro-trading-panel` في الموبايل حتى تظل أزرار `50` و`100` و`الكل` ظاهرة بالكامل.
+
+---
+
+## 4. حزم الاختبار والتحقق الإلزامية قبل أي رفع (Verification Suite)
+
+قبل اعتبار أي تعديل ناجحاً، يجب تشغيل الأوامر التالية من المسار `C:\Users\cavo center\Desktop\REA` والتأكد من نجاحها بنسبة `100%`:
+
+1. **الحزم الأساسية الست (`npm test`):**
+   - `node tests/phase1_test.js`
+   - `node tests/phase2_test.js`
+   - `node tests/phase3_test.js`
+   - `node tests/phase4_test.js`
+   - `node tests/trades_matching_test.js`
+   - `node tests/younit_hybrid_test.js`
+2. **فحص الإرجونوميا المادي للواجهة (`9/9`):**
+   - `node tests/ui_ergonomics_audit.js`
+3. **حزمة اختبارات النهاية للنهاية الشاملة (`275/275` عبر `Tier 1..5`):**
+   - `node tests/e2e/runner.js`

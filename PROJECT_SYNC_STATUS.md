@@ -1,43 +1,37 @@
 # حالة مزامنة المشروع والتحديثات الأخيرة (Project Sync Status)
 
-**تاريخ التحديث:** 22 نوفمبر 2026  
+**تاريخ آخر تحديث:** 28 نوفمبر 2026  
 **المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main`)  
-**آخر Commit مرفوع:** `ddb780b`  
-**المسار الفعلي المعتمد:** `C:\Users\cavo center\Desktop\REA` (ممنوع استخدام OneDrive نهائياً)
+**المسار الفعلي المعتمد:** `C:\Users\cavo center\Desktop\REA` (ممنوع استخدام OneDrive نهائياً)  
+**المرجع التاريخي والهندسي الكامل:** [`PLATFORM_HANDOFF_HISTORY.md`](file:///C:/Users/cavo%20center/Desktop/REA/PLATFORM_HANDOFF_HISTORY.md)
 
 ---
 
-## 1. ما تم إنجازه وتفعيله في جلسة المزامنة والتدقيق الحالية
+## 1. ملخص الحالة الراهنة للمنصة (Current Production Baseline)
 
-### أ. ربط وتفعيل بوابة Coarena Model API:
-- تم ربط المنصة رسمياً ببوابة النماذج الذكية المجانية من `Coarena`:
-  - **Base URL:** `https://coarena.ai/api/v1`
-  - **API Key:** يُضبط بأمان عبر متغير البيئة `COARENA_API_KEY` (تمت إزالة المفتاح الثابت من الكود والمستودع)
-  - **Feedback Endpoint:** `https://coarena.ai/api/v1/feedback`
-- **توزيع النماذج حسب التخصص:**
-  - `gpt-6-luna`: محرك الاستدلال والتحليل المؤسسي المعمق ومساعد التداول الذكي (`Copilot`).
-  - `gemini-3-8-flash`: محرك التلخيص السريع والاسكالبنج اللحظي لبطاقات الأسهم (`fastSummary`).
-  - `deepseek-v4-1-flash-1017`: المحرك البديل في حال الضغط.
-- **سلسلة الاحتياط التلقائي (Hybrid Fallback Chain):**
-  `Coarena Model API` ⬅️ في حال الانقطاع ⬅️ `Google Gemini API` ⬅️ في حال الانقطاع ⬅️ `Local Quant Engine` (حسابات كمية محلية حتمية فورية دون توقف).
+1. **البث الهجين والبيانات اللحظية (`Younit Live 0ms` + `Halan V39` + `TradingView`):**
+   - اتصال `Lightstreamer` حي ببث السوق (`mk1`)، والمؤشرات (`ix3` / `ix70`)، والأسهم (`sy` / `ts`) بسقف `MAX_TRADES_BUFFER = 6000` وحماية كاملة من تسرب الاشتراكات عند إعادة الاتصال.
+   - تحويل تلقائي فوري (`0ms Failover`) إلى محرك `Halan V39` مع تطبيع فروق التوقيت الصيفي/الشتوي، وحماية مهلة قراءة بث `SSE` داخل `finally`.
+   - ربط `evaluateStockUnified` و`/api/ai/session-pulse` ببث `YounitEngine` الحي مع إبقاء `HalanBrokerage` كاحتياطي حتى لا يتوقف المحلل أو التنبيهات عند انتهاء توكن حالا.
 
-### ب. حلقة التقييم الذاتي للذكاء الاصطناعي (Continuous Feedback Loop):
-- إضافة مسار خادم مخصص: `POST /api/ai/feedback` يستقبل `{ requestId, rating }` ويُمرره تلقائياً إلى سيرفر Coarena.
-- تحديث واجهة المستخدم (`public/app.js` و `public/style.css`):
-  - تزويد كل رسالة صادرة من المحلل بأزرار تقييم فورية (`👍 دقيق` / `👎 غير دقيق`).
-  - شارة خضراء تفاعلية توضح الاتصال المباشر بالنموذج النشط (`● متصـل بـ gpt-6-luna (Coarena Model API)`).
+2. **القاموس المحلي الموحد (`data/younit_market_stocks.json`):**
+   - يضم **`545` سهماً وورقة مالية** مدرجة في البورصة المصرية، مكتملة الأسماء العربية (`nameAr`) والقطاعات والـ `ISIN` بنسبة `100%` (`0` نواقص).
+   - دمج الأسعار اللحظية مع بيانات القاموس في الواجهة عبر `getMergedWatchlistStock` لمنع ظهور `-- 0.00%` في المفضلة والشريط العلوي، وربط مؤشرَي `EGX 30` و`EGX 70` ببيانات `YounitEngine` عند تخطي ماسح `TradingView`.
 
-### ج. نتائج تدقيق ومطابقة الصفقات (Sunday Session Audit):
-- معالجة التنفيذ الجزئي (`consumedVolume`) وتطابق سجلات الصفقات اللحظية بدقة 100% مع هيرميس وثاندر.
-- حساب مؤشر السحب الوهمي (`spoofIndexPct`) ومعدل تدفق الأوامر في `OrderFlowAnalyzer`.
-- اجتياز جميع حزم الاختبارات الأربعة (`phase1_test.js` إلى `phase4_test.js`) واختبارات الإرجونوميا بنسبة 100%.
+3. **الذكاء الاصطناعي وبوابة `Coarena Model API` (`engine/aiAnalyst.js`):**
+   - دعم مزدوج لمسار `OpenAI-compatible` (`https://coarena.ai/api/v1`) ومسار `Anthropic-compatible` (`https://coarena.ai/api`) عبر متغير البيئة `COARENA_API_KEY` المحفوظ في `.env` المحلي وإعدادات `Render` فقط.
+   - النماذج المجانية الثلاثة النشطة: `gpt-6-luna` (التحليل المعمق والـ `Copilot` بسقف `max_tokens: 4096`)، `gemini-3-8-flash` (الملخصات السريعة)، و`deepseek-v4-1-flash-1017` (الاحتياطي)، يليها `Google Gemini API` ثم المحرك الكمي المحلي.
+   - تقييم الردود الحي عبر `POST /api/ai/feedback` -> `POST https://coarena.ai/api/v1/feedback` بمعرّفات `req_` الرسمية وترويسة المصادقة `getAuthHeaders`.
+
+4. **تجاوب الموبايل والواجهة (`Desktop & Mobile 390×844`):**
+   - ظهور الشريط العلوي لسجل التنفيذات (`⚡ الصفقات الحية` + العداد + `0ms/V39` + أزرار `50` و`100` و`الكل`) كاملاً بدون أي قص على جميع شاشات الموبايل، مع تصيير تدريجي (`Chunked RAF`) لوضع `الكل`.
+   - دعم `3` خانات عشرية لأسهم القروش (`< 2` جنيه) مع الحفاظ على خانتين لبقية الأسهم وعلى حارس عمولة البورصة (`0.55%`).
+
+5. **حالة الاختبارات الآلية (`100% Pass`):**
+   - نجاح الحزم الأساسية الست (`phase1_test.js` إلى `phase4_test.js`، `trades_matching_test.js`، `younit_hybrid_test.js`).
+   - نجاح فحص الإرجونوميا `tests/ui_ergonomics_audit.js` (`9/9`) واختبارات النهاية للنهاية `tests/e2e/runner.js` (`275/275`).
 
 ---
 
-## 2. كيفية اطلاع أي شات أو وكيل ذكي على هذا التحديث
-- تم تثبيت التحديثات في ملفات المشروع الأساسية:
-  1. `C:\Users\cavo center\Desktop\REA\GEMINI.md`
-  2. `C:\Users\cavo center\Desktop\REA\AGENTS.md`
-  3. `C:\Users\cavo center\Desktop\REA\PROJECT_SYNC_STATUS.md`
-  4. مستودع GitHub `potiaa/EGX`.
-- بمجرد أن يقوم شات "EGX" أو أي محادثة أخرى ببدء أي دورة عمل في هذا المسار، يتم تلقائياً حقن ملفات التوجيه هذه ليعلم بالوضع الراهن فوراً وبدون أي تناقض.
+## 2. أين يبدأ أي وكيل ذكي في محادثة جديدة؟
+- يجب قراءة [`PLATFORM_HANDOFF_HISTORY.md`](file:///C:/Users/cavo%20center/Desktop/REA/PLATFORM_HANDOFF_HISTORY.md) و[`GEMINI.md`](file:///C:/Users/cavo%20center/Desktop/REA/GEMINI.md) و[`AGENTS.md`](file:///C:/Users/cavo%20center/Desktop/REA/AGENTS.md) قبل أي تعديل لمعرفة أسباب التصميم الحالية وتجنب تكرار أي خطأ سابق.
