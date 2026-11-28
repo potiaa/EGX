@@ -30,7 +30,9 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   
-  <link rel="stylesheet" href="/style.css?v=25.1">
+  <link rel="stylesheet" href="/tokens.css?v=26.0">
+  <link rel="stylesheet" href="/base.css?v=26.0">
+  <link rel="stylesheet" href="/style.css?v=26.0">
 </head>
 <body>
 
@@ -54,7 +56,7 @@
 
         <div class="gpt-stat-divider"></div>
         <div class="gpt-stat-item gpt-stat-liquidity" title="إجمالي حجم التداول بالجنيه في السوق المصري">
-          <span class="gpt-stat-icon">💧</span>
+          <span class="gpt-stat-icon" aria-hidden="true"><svg class="hm-ico hm-ico-sm" viewBox="0 0 24 24"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg></span>
           <span class="gpt-stat-lbl"><span class="lbl-desktop">السيولة</span></span>
           <span class="gpt-stat-val" id="mMarketLiquidity">--</span>
         </div>
@@ -67,10 +69,10 @@
           <span class="lsb-dot"></span>
           <span class="lsb-text">
             <span class="lsb-desktop">Halan V39 (Fallback)</span>
-            <span class="lsb-mobile">🛡️ Halan</span>
+            <span class="lsb-mobile">Halan</span>
           </span>
         </button>
-        <button class="btn-gpt-refresh" onclick="fetchMarketData()" title="تحديث فوري للبيانات">⟳ <span class="gpt-btn-text">تحديث فوري</span></button>
+        <button class="btn-gpt-refresh" onclick="fetchMarketData()" title="تحديث فوري للبيانات"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg> <span class="gpt-btn-text">تحديث فوري</span></button>
       </div>
 
     </div>
@@ -81,11 +83,11 @@
   <!-- شريط التنبيه الاستباقي لانتهاء صلاحية Younit API -->
   <div id="younitExpiryBanner" class="younit-expiry-banner hidden">
     <div class="yeb-content">
-      <span class="yeb-icon">⚠️</span>
-      <span id="younitExpiryText" class="yeb-text">تنبيه: صلاحية Younit API على وشك الانتهاء — تعمل المنصة الآن بخط Halan V39 الاحتياطي.</span>
+      <span class="yeb-icon" aria-hidden="true"><svg class="hm-ico" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></span>
+      <span id="younitExpiryText" class="yeb-text">تنبيه: صلاحية Younit API على وشك الانتهاء، وتعمل المنصة الآن بخط Halan V39 الاحتياطي.</span>
     </div>
     <div class="yeb-actions">
-      <button type="button" class="yeb-btn-renew" onclick="openYounitModal()">🔑 تجديد بيانات Younit الآن</button>
+      <button type="button" class="yeb-btn-renew" onclick="openYounitModal()"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg> تجديد بيانات Younit الآن</button>
       <button type="button" class="yeb-btn-close" onclick="dismissYounitBanner()" title="إخفاء مؤقت">✕</button>
     </div>
   </div>
@@ -94,9 +96,9 @@
   <div id="mandatoryPinGate" class="pin-gate-backdrop">
     <div class="pin-gate-card">
       <div class="pin-gate-header">
-        <div class="pin-gate-shield">🔒</div>
+        <div class="pin-gate-shield" aria-hidden="true"><svg class="hm-ico" style="width:36px;height:36px;" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
         <h2>منصة EGX <span>PRO</span> الرسمية</h2>
-        <p>المنصة محمية برقم سري — يرجى تسجيل الدخول للوصول لكافة البيانات والأسعار اللحظية</p>
+        <p>المنصة محمية برقم سري: يرجى تسجيل الدخول للوصول لكافة البيانات والأسعار اللحظية</p>
       </div>
 
       <div class="pin-gate-form">
@@ -112,7 +114,7 @@
           </label>
         </div>
         <div id="gatePinError" class="pin-gate-error-text"></div>
-        <button type="button" class="btn-gate-submit" onclick="submitGatePin()">دخول المنصة وتأكيد الهوية 🔓</button>
+        <button type="button" class="btn-gate-submit" onclick="submitGatePin()">دخول المنصة وتأكيد الهوية <svg class="hm-ico" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg></button>
       </div>
 
     </div>
@@ -167,9 +169,9 @@
     </div>
 
     <div class="nav-actions">
-      <button type="button" class="btn-refresh" onclick="fetchMarketData()" title="تحديث فوري للبيانات"><span class="nav-btn-ico">⟳</span><span class="nav-btn-text">تحديث فوري</span></button>
-      <button type="button" class="btn-pin-lock" onclick="openPinModal()" title="إدارة الرقم السري"><span class="nav-btn-ico">🔑</span><span class="nav-btn-text">إدارة PIN</span></button>
-      <button type="button" class="btn-logout-lock" onclick="lockPlatformNow()" title="قفل المنصة والخروج"><span class="nav-btn-ico">🔒</span><span class="nav-btn-text">قفل المنصة</span></button>
+      <button type="button" class="btn-refresh" onclick="fetchMarketData()" title="تحديث فوري للبيانات"><span class="nav-btn-ico"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg></span><span class="nav-btn-text">تحديث فوري</span></button>
+      <button type="button" class="btn-pin-lock" onclick="openPinModal()" title="إدارة الرقم السري"><span class="nav-btn-ico"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg></span><span class="nav-btn-text">إدارة PIN</span></button>
+      <button type="button" class="btn-logout-lock" onclick="lockPlatformNow()" title="قفل المنصة والخروج"><span class="nav-btn-ico"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span><span class="nav-btn-text">قفل المنصة</span></button>
     </div>
   </nav>
 
@@ -186,7 +188,7 @@
       <div class="a-ribbon-top-bar">
         <div class="a-ribbon-left">
           <div class="a-ribbon-title-group">
-            <span class="a-pulse-dot">🎯</span>
+            <span class="a-pulse-dot" aria-hidden="true"><svg class="hm-ico hm-ico-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg></span>
             <span class="a-ribbon-title">جلسة المزاد والاستكشاف (IEP)</span>
             <span class="a-ribbon-phase" id="auctionPhaseTag">الجلسة العادية</span>
           </div>
@@ -211,8 +213,8 @@
             <span class="a-val" id="astatImbalance">--</span>
           </div>
           <button type="button" id="auctionDrawerToggleBtn" class="btn-auction-drawer-toggle" onclick="toggleAuctionDetailsDrawer()" title="عرض تفاصيل فائض المزاد ورادار تدفق الأوامر">
-            <span>🛡️ رادار الأوامر</span>
-            <span id="auctionDrawerArrow" class="drawer-arrow">▼</span>
+            <span><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg> رادار الأوامر</span>
+            <span id="auctionDrawerArrow" class="drawer-arrow">▾</span>
           </button>
         </div>
       </div>
@@ -239,7 +241,7 @@
           </div>
           <div class="auction-radar-box">
             <div class="radar-header">
-              <span>🛡️ رادار تدفق الأوامر والتلاعب بالمزاد:</span>
+              <span><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg> رادار تدفق الأوامر والتلاعب بالمزاد:</span>
             </div>
             <div class="radar-logs-list" id="auctionRadarLogs">
               <div class="radar-log-item">
@@ -258,11 +260,11 @@
       <!-- شريط الوصول السريع التفاعلي للمفضلة والمتصدرين أعلى الشارت مباشرة (للكمبيوتر والموبايل) -->
       <div class="quick-market-switcher" id="quickMarketSwitcher">
         <div class="qms-tabs">
-          <button class="qms-tab active" data-qms="watchlist" onclick="switchQuickStripMode('watchlist')">⭐ المفضلة (<span id="qmsWlCount">0</span>)</button>
+          <button class="qms-tab active" data-qms="watchlist" onclick="switchQuickStripMode('watchlist')"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg> المفضلة (<span id="qmsWlCount">0</span>)</button>
           <button class="qms-tab" data-qms="gainers" onclick="switchQuickStripMode('gainers')">▲ الرابحة</button>
           <button class="qms-tab" data-qms="losers" onclick="switchQuickStripMode('losers')">▼ الخاسرة</button>
-          <button class="qms-tab" data-qms="value" onclick="switchQuickStripMode('value')">💰 السيولة</button>
-          <button class="qms-tab" data-qms="volume" onclick="switchQuickStripMode('volume')">📊 الكمية</button>
+          <button class="qms-tab" data-qms="value" onclick="switchQuickStripMode('value')"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg> السيولة</button>
+          <button class="qms-tab" data-qms="volume" onclick="switchQuickStripMode('volume')"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> الكمية</button>
         </div>
         <div class="qms-tickers-track" id="qmsTickersTrack">
           <!-- تملأ تلقائياً ببطاقات مصغرة تفاعلية للأسهم -->
@@ -282,7 +284,7 @@
                 <div class="tv-bar-right-group">
                   <div class="chart-inline-sym-search" id="chartInlineSymSearch">
                     <input type="text" id="chartBarSearchInput" class="chart-bar-search-input" value="" placeholder="بحث عن سهم..." autocomplete="off" aria-label="بحث وتبديل رمز السهم على الشارت">
-                    <span class="chart-bar-search-icon" aria-hidden="true">🔍</span>
+                    <span class="chart-bar-search-icon" aria-hidden="true"><svg class="hm-ico hm-ico-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></span>
                     <div class="chart-bar-search-dropdown hidden" id="chartBarSearchDropdown"></div>
                   </div>
 
@@ -329,17 +331,17 @@
                     <div class="tv-ind-dropdown-menu hidden" id="tvIndDropdownMenu">
                       <div class="ind-drop-header">
                         <div class="ind-drop-top-row">
-                          <span class="ind-drop-title"><span class="tv-fx-symbol" style="color:#38bdf8; font-weight:bold;">𝑓(𝑥)</span> المؤشرات الفنية</span>
+                          <span class="ind-drop-title"><span class="tv-fx-symbol ind-fx-accent">𝑓(𝑥)</span> المؤشرات الفنية</span>
                           <button class="ind-drop-close-btn" onclick="closeIndicatorsDropdown(event)">✕</button>
                         </div>
                         <div class="ind-drop-search-wrap">
                           <input type="text" id="indDropSearchInput" class="ind-drop-search-input" placeholder="بحث سريع في المؤشرات..." oninput="filterIndDropdown(this.value)" autocomplete="off">
-                          <span class="ind-drop-search-icon">🔍</span>
+                          <span class="ind-drop-search-icon" aria-hidden="true"><svg class="hm-ico hm-ico-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></span>
                         </div>
                         <div class="ind-drop-tabs">
                           <button class="ind-drop-tab active" id="tabDropAll" onclick="switchIndDropTab('all')">الكل (19)</button>
                           <button class="ind-drop-tab" id="tabDropStd" onclick="switchIndDropTab('std')">فنية (10)</button>
-                          <button class="ind-drop-tab" id="tabDropVip" onclick="switchIndDropTab('vip')">👑 VIP (9)</button>
+                          <button class="ind-drop-tab" id="tabDropVip" onclick="switchIndDropTab('vip')">VIP (9)</button>
                         </div>
                       </div>
                       <div class="ind-drop-list" id="indDropList"></div>
@@ -357,16 +359,16 @@
                 <div class="tv-bar-left-group">
                   <!-- زر تحويل الشارت مقسوم نصين لحظي و TV مع تمييز الزر المفعل -->
                   <div class="engine-toggle-group">
-                    <button class="engine-btn active" id="btnCustomEngine" onclick="switchChartEngine('custom')" title="شارت لحظي متطور بدون قيود">⚡ لحظي</button>
+                    <button class="engine-btn active" id="btnCustomEngine" onclick="switchChartEngine('custom')" title="شارت لحظي متطور بدون قيود"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> لحظي</button>
                     <button class="engine-btn" id="btnTvEngine" onclick="switchChartEngine('tv')" title="شارت TradingView الرسمي">TV</button>
                   </div>
 
                   <div class="tv-bar-sep"></div>
 
-                  <button class="tv-bar-icon-btn" id="btnToggleVolProfile" onclick="CustomChartEngine.toggleVolumeProfile()" title="بروفايل الحجم POC">📊</button>
-                  <button class="tv-bar-icon-btn tv-camera-btn" onclick="CustomChartEngine.takeChartSnapshot()" title="لقطة شاشة عالية الدقة للشارت">📷</button>
-                  <button class="tv-bar-icon-btn" onclick="openExcelModal()" title="تحميل الشموع إكسيل CSV">📥</button>
-                  <button class="tv-bar-icon-btn" onclick="toggleChartFullscreen()" title="ملء الشاشة">⛶</button>
+                  <button class="tv-bar-icon-btn" id="btnToggleVolProfile" onclick="CustomChartEngine.toggleVolumeProfile()" title="بروفايل الحجم POC"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></button>
+                  <button class="tv-bar-icon-btn tv-camera-btn" onclick="CustomChartEngine.takeChartSnapshot()" title="لقطة شاشة عالية الدقة للشارت"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
+                  <button class="tv-bar-icon-btn" onclick="openExcelModal()" title="تحميل الشموع إكسيل CSV"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button>
+                  <button class="tv-bar-icon-btn" onclick="toggleChartFullscreen()" title="ملء الشاشة"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg></button>
                   <button class="tv-bar-icon-btn" id="btnToggleTradingDock" onclick="toggleProPanel()" title="لوحة الأوامر وعمق السوق">◀</button>
                 </div>
               </div>
@@ -897,7 +899,7 @@
             <div class="ai-tactical-dock ai-dock-pro" id="aiTacticalDock">
               <div class="ai-dock-top-row">
                 <div class="ai-dock-brand">
-                  <span class="ai-pulse-icon">🤖</span>
+                  <span class="ai-pulse-icon" aria-hidden="true"><svg class="hm-ico hm-ico-sm" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg></span>
                   <span class="ai-dock-label">رادار الذكاء الاصطناعي</span>
                   <span class="ai-status-pill" id="aiStatusPill">نشط</span>
                   <span class="ai-dock-badge" id="aiGradeBadge">AI Ready</span>
@@ -910,11 +912,11 @@
                 </div>
 
                 <div class="ai-dock-actions">
-                  <button class="ai-dock-btn ai-dock-btn-gold" onclick="openAiCopilotModal()" title="المساعد الذكي المدمج لتحليل الأسهم">🤖 المحلل الذكي</button>
-                  <button class="ai-dock-btn ai-dock-btn-gold" onclick="openAlphaScannerModal()" title="ماسح الفرص الحية Grade A+">⚡ ماسح Alpha</button>
-                  <button class="ai-dock-btn" onclick="openStockDnaModal()" title="بطاقة بصمة السهم التاريخية">🧬 بصمة السهم</button>
-                  <button class="ai-dock-btn" onclick="openTrackRecordModal()" title="كشف حساب أداء التوصيات">📈 سجل الأداء</button>
-                  <button class="ai-dock-btn" id="btnToggleTradeOverlay" onclick="toggleChartTradeSetup()" title="إظهار/إخفاء صفقة Entry/SL/TP">🎯 الصفقة</button>
+                  <button class="ai-dock-btn ai-dock-btn-gold" onclick="openAiCopilotModal()" title="المساعد الذكي المدمج لتحليل الأسهم"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> المحلل الذكي</button>
+                  <button class="ai-dock-btn ai-dock-btn-gold" onclick="openAlphaScannerModal()" title="ماسح الفرص الحية Grade A+"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> ماسح Alpha</button>
+                  <button class="ai-dock-btn" onclick="openStockDnaModal()" title="بطاقة بصمة السهم التاريخية"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 15c6.667-6 13.333 0 20-6"/><path d="M9 22c1.798-1.998 2.518-3.995 2.807-5.993"/><path d="M15 2c-1.798 1.998-2.518 3.995-2.807 5.993"/><path d="M17 6l-2.5-2.5"/><path d="M14 8l-1-1"/><path d="M7 18l2.5 2.5"/><path d="M10 16l1 1"/></svg> بصمة السهم</button>
+                  <button class="ai-dock-btn" onclick="openTrackRecordModal()" title="كشف حساب أداء التوصيات"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg> سجل الأداء</button>
+                  <button class="ai-dock-btn" id="btnToggleTradeOverlay" onclick="toggleChartTradeSetup()" title="إظهار/إخفاء صفقة Entry/SL/TP"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg> الصفقة</button>
                 </div>
               </div>
 
@@ -954,7 +956,7 @@
                 <div class="trading-subcard depth-main-card">
                   <div class="subcard-header depth-header-pro">
                     <div class="depth-header-top-row">
-                      <div class="subcard-title">📊 عمق السوق ودفتر الأوامر</div>
+                      <div class="subcard-title"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> عمق السوق ودفتر الأوامر</div>
                       <div class="depth-mode-pills">
                         <button class="dmode-btn active" data-mode="top5" onclick="setDepthViewMode('top5')">5</button>
                         <button class="dmode-btn" data-mode="top10" onclick="setDepthViewMode('top10')">10</button>
@@ -973,21 +975,17 @@
                           <div class="power-ask-pro" id="powerAskBar" style="width: 50%;">عرض 50%</div>
                         </div>
                       </div>
-
-                      <!-- مقياس التلاعب ونسبة التنفيذ الحقيقي (Live Spoofing & Real Fill Meter) -->
-                      <div class="spoof-meter-card" id="spoofMeterCard">
+                      <div class="spoof-meter-card hidden" id="spoofMeterCard" aria-hidden="true">
                         <div class="spoof-meter-header">
                           <span class="spoof-lbl-fill">تنفيذ حقيقي: <b id="spoofFillVal">100%</b></span>
-                          <span class="spoof-lbl-title">🛡️ رادار التلاعب وسحب الأوامر</span>
+                          <span class="spoof-lbl-title">رادار التلاعب وسحب الأوامر</span>
                           <span class="spoof-lbl-pull">سحب وهمي: <b id="spoofPullVal">0%</b></span>
                         </div>
                         <div class="spoof-meter-bar-box">
-                          <div class="spoof-fill-bar" id="spoofFillBar" style="width: 100%;">تنفيذ 100%</div>
-                          <div class="spoof-pull-bar" id="spoofPullBar" style="width: 0%;">سحب 0%</div>
+                          <div class="spoof-fill-bar" id="spoofFillBar">100%</div>
+                          <div class="spoof-pull-bar" id="spoofPullBar">0%</div>
                         </div>
-                        <div class="spoof-trap-alert hidden" id="spoofTrapAlert">
-                          🚨 تحذير: مخاطر فخ التصفيرة وسحب الطلبات الوهمية!
-                        </div>
+                        <div class="spoof-trap-alert hidden" id="spoofTrapAlert"></div>
                       </div>
                     </div>
                   </div>
@@ -1020,7 +1018,7 @@
                   <div class="subcard-header tape-header-slim">
                     <div class="tape-header-top-row">
                       <div class="subcard-title-group">
-                        <span class="subcard-title" style="font-size:12.5px; font-weight:800; color:#F8FAFC;">⚡ الصفقات الحية</span>
+                        <span class="subcard-title tape-title-clean"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> الصفقات الحية</span>
                         <span class="tape-count-pill" id="tradesBadgeCount">0</span>
                         <span class="tape-src-micro-pill src-live" id="tapeStreamSourceDot" title="بث Younit فوري (0ms)"><span class="dot-pulse"></span>0ms</span>
                       </div>
@@ -1079,7 +1077,7 @@
               <!-- محدد القائمة النشطة المنسدل السريع -->
               <div class="wl-selector-group">
                 <button class="wl-current-list-btn" id="wlCurrentListBtn" onclick="toggleWatchlistsDropdown(event)" title="تبديل قائمة المراقبة">
-                  <span class="wl-star-ico">⭐</span>
+                  <span class="wl-star-ico" aria-hidden="true"><svg class="hm-ico hm-ico-sm" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></span>
                   <span id="wlActiveListName">المفضلة الرئيسية</span>
                   <span class="wl-badge-count" id="sideWatchlistCount">0</span>
                   <span class="wl-arrow-down">▾</span>
@@ -1090,9 +1088,9 @@
               </div>
 
               <!-- أزرار إدارة القوائم الأنيقة والسريعة -->
-              <button class="wl-icon-btn" onclick="promptCreateNewWatchlist()" title="إنشاء قائمة جديدة">➕</button>
-              <button class="wl-icon-btn" onclick="renameActiveWatchlist()" title="تعديل اسم القائمة الحالية">✏️</button>
-              <button class="wl-icon-btn wl-del-btn" id="btnDeleteWatchlist" onclick="deleteActiveWatchlist()" title="حذف القائمة الحالية">🗑️</button>
+              <button class="wl-icon-btn" onclick="promptCreateNewWatchlist()" title="إنشاء قائمة جديدة"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
+              <button class="wl-icon-btn" onclick="renameActiveWatchlist()" title="تعديل اسم القائمة الحالية"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
+              <button class="wl-icon-btn wl-del-btn" id="btnDeleteWatchlist" onclick="deleteActiveWatchlist()" title="حذف القائمة الحالية"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
             </div>
 
             <!-- الجانب الأيسر: زر إضافة سهم سريع للقائمة النشطة -->
@@ -1104,7 +1102,7 @@
                 </button>
                 <div class="wl-add-popover hidden" id="wlAddStockPopover" role="dialog" aria-label="إضافة سهم إلى قائمة المراقبة">
                   <div class="wl-add-popover-head">
-                    <span class="wl-add-popover-title">➕ إضافة سهم للمراقبة</span>
+                    <span class="wl-add-popover-title"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> إضافة سهم للمراقبة</span>
                     <button type="button" class="wl-add-close-btn" id="btnCloseWlAddPopover" onclick="closeWlAddStockPopover(event)" aria-label="إغلاق قائمة إضافة سهم">✕</button>
                   </div>
                   <input type="text" id="wlStockSearchInput" placeholder="بحث بالرمز أو اسم الشركة أو القطاع..." oninput="filterWatchlistAddOptions(this.value)" autocomplete="off" aria-label="بحث عن سهم لإضافته للمراقبة">
@@ -1122,12 +1120,12 @@
         <!-- لوحة المتصدرين العشرة Top 10 -->
         <div class="leaders-panel deck-card">
           <div class="leaders-header">
-            <div class="card-h-title">🏆 المتصدرون (Top 10)</div>
+            <div class="card-h-title"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg> المتصدرون (Top 10)</div>
             <div class="leaders-tabs">
               <button class="leader-tab active" data-type="gainers" onclick="switchLeaderTab('gainers')">صعوداً ▲</button>
               <button class="leader-tab" data-type="losers" onclick="switchLeaderTab('losers')">هبوطاً ▼</button>
-              <button class="leader-tab" data-type="volume" onclick="switchLeaderTab('volume')">كمية 📊</button>
-              <button class="leader-tab" data-type="value" onclick="switchLeaderTab('value')">سيولة 💰</button>
+              <button class="leader-tab" data-type="volume" onclick="switchLeaderTab('volume')">كمية</button>
+              <button class="leader-tab" data-type="value" onclick="switchLeaderTab('value')">سيولة</button>
             </div>
           </div>
           <div class="leaders-list compact-leaders-list" id="leadersList"></div>
@@ -1139,13 +1137,13 @@
     <div class="sectors-panel">
       <div class="sectors-title-row">
         <div class="sectors-title-main">
-          <h2>🗺️ الخريطة الحرارية للقطاعات الرسمية (EGX Sector Heatmap)</h2>
+          <h2><svg class="hm-ico hm-ico-lg" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg> الخريطة الحرارية للقطاعات الرسمية (EGX Sector Heatmap)</h2>
           <span class="active-sec-badge" id="activeSectorLabel">اضغط على أي قطاع لاستعراض أسهمه المدققة مباشرة</span>
         </div>
         <div class="sectors-controls-bar">
           <div class="hm-mode-pills" role="group" aria-label="معيار حجم الخريطة الحرارية">
-            <button type="button" class="hm-mode-btn active" data-hm-mode="value" onclick="switchHeatmapWeightMode('value')">💰 وزن السيولة</button>
-            <button type="button" class="hm-mode-btn" data-hm-mode="cap" onclick="switchHeatmapWeightMode('cap')">🏛️ القيمة السوقية</button>
+            <button type="button" class="hm-mode-btn active" data-hm-mode="value" onclick="switchHeatmapWeightMode('value')">وزن السيولة</button>
+            <button type="button" class="hm-mode-btn" data-hm-mode="cap" onclick="switchHeatmapWeightMode('cap')">القيمة السوقية</button>
           </div>
           <div class="hm-color-legend" aria-hidden="true">
             <span class="hm-leg-lbl" dir="ltr">-4%</span>
@@ -1175,19 +1173,19 @@
     <div class="screener-box" id="screenerSection">
       <div class="screener-header">
         <div class="screener-title-group">
-          <h2>📋 ماسح السوق المصري الشامل (الأسهم المقيدة داخل المقصورة)</h2>
+          <h2><svg class="hm-ico hm-ico-lg" aria-hidden="true" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg> ماسح السوق المصري الشامل (الأسهم المقيدة داخل المقصورة)</h2>
           <span class="screener-count-badge" id="screenerResultCount">جاري التحميل...</span>
         </div>
         <div class="quick-tags-row">
           <!-- 1. كل الأسهم -->
           <button class="qtag-btn active" id="btnQuickAll" data-tag="all" onclick="selectMainQuickFilter('all', this)">
-            📋 كل الأسهم
+            كل الأسهم
           </button>
 
           <!-- 2. قائمة المؤشرات الرئيسية المنسدلة -->
           <div class="qtag-dropdown-wrapper" id="indicesDropdownWrapper">
             <button class="qtag-btn qtag-dropdown-trigger" id="btnIndicesDropdown" type="button" onclick="toggleDropdownMenu('indicesDropdownMenu')">
-              <span id="indicesDropdownLabel">📊 المؤشرات</span> <span class="qtag-arrow">▾</span>
+              <span id="indicesDropdownLabel">المؤشرات</span> <span class="qtag-arrow">▾</span>
             </button>
             <div class="qtag-dropdown-menu" id="indicesDropdownMenu">
               <div class="qtag-dropdown-item" onclick="selectDropdownTag('egx30', '📊 EGX 30', 'indicesDropdownMenu')">
@@ -1243,13 +1241,13 @@
 
           <!-- 3. المفضلة -->
           <button class="qtag-btn" id="btnQuickWatchlist" data-tag="watchlist" onclick="selectMainQuickFilter('watchlist', this)">
-            ⭐ المفضلة (<span id="favCount">0</span>)
+            <svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg> المفضلة (<span id="favCount">0</span>)
           </button>
 
           <!-- 4. قائمة الفلاتر والقوائم المنسدلة -->
           <div class="qtag-dropdown-wrapper" id="filtersDropdownWrapper">
             <button class="qtag-btn qtag-dropdown-trigger" id="btnFiltersDropdown" type="button" onclick="toggleDropdownMenu('filtersDropdownMenu')">
-              <span id="filtersDropdownLabel">⚡ فلتر</span> <span class="qtag-arrow">▾</span>
+              <span id="filtersDropdownLabel">فلتر</span> <span class="qtag-arrow">▾</span>
             </button>
             <div class="qtag-dropdown-menu" id="filtersDropdownMenu">
               <div class="qtag-dropdown-header">نشاط التداول والسيولة</div>
@@ -1564,8 +1562,8 @@
 
       <!-- تبويبات سريعة للموبايل والكمبيوتر -->
       <div class="ind-modal-tabs">
-        <button class="ind-tab-btn active" id="tabBtnStd" onclick="switchIndicatorModalTab('std')">⚡ مؤشرات فنية (10)</button>
-        <button class="ind-tab-btn" id="tabBtnVip" onclick="switchIndicatorModalTab('vip')">👑 مؤشرات VIP المؤسسية (9)</button>
+        <button class="ind-tab-btn active" id="tabBtnStd" onclick="switchIndicatorModalTab('std')">مؤشرات فنية (10)</button>
+        <button class="ind-tab-btn" id="tabBtnVip" onclick="switchIndicatorModalTab('vip')">مؤشرات VIP المؤسسية (9)</button>
       </div>
 
       <div class="ind-modal-scroll-body">
@@ -1709,23 +1707,23 @@
   <!-- شريط تنقل سفلي ثابت ومريح لشاشات الموبايل (Thumb-friendly Bottom Nav) -->
   <nav class="mobile-bottom-nav" id="mobileBottomNav">
     <button class="mobile-nav-btn active" onclick="scrollToMobileSection('chartStudioContainer', this)">
-      <span class="nav-icon">📈</span>
+      <span class="nav-icon" aria-hidden="true"><svg class="hm-ico hm-ico-lg" viewBox="0 0 24 24"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg></span>
       <span class="nav-label">الشارت</span>
     </button>
     <button class="mobile-nav-btn" onclick="scrollToMobileSection('proTradingPanel', this)">
-      <span class="nav-icon">📊</span>
+      <span class="nav-icon" aria-hidden="true"><svg class="hm-ico hm-ico-lg" viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></span>
       <span class="nav-label">الأوامر</span>
     </button>
     <button class="mobile-nav-btn" onclick="scrollToMobileSection('sideWatchlistList', this)">
-      <span class="nav-icon">⭐</span>
+      <span class="nav-icon" aria-hidden="true"><svg class="hm-ico hm-ico-lg" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></span>
       <span class="nav-label">المراقبة</span>
     </button>
     <button class="mobile-nav-btn" onclick="scrollToMobileSection('sectorsHeatmapGrid', this)">
-      <span class="nav-icon">🗺️</span>
+      <span class="nav-icon" aria-hidden="true"><svg class="hm-ico hm-ico-lg" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg></span>
       <span class="nav-label">القطاعات</span>
     </button>
     <button class="mobile-nav-btn" onclick="scrollToMobileSection('screenerSection', this)">
-      <span class="nav-icon">📋</span>
+      <span class="nav-icon" aria-hidden="true"><svg class="hm-ico hm-ico-lg" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg></span>
       <span class="nav-label">الرادار</span>
     </button>
   </nav>
@@ -1747,7 +1745,7 @@
   <div class="modal-backdrop hidden" id="stockDnaModal">
     <div class="modal-box modal-lg-egx">
       <div class="modal-header">
-        <div class="modal-title" id="dnaModalTitle">🧬 بطاقة بصمة السهم (Stock DNA)</div>
+        <div class="modal-title" id="dnaModalTitle">بطاقة بصمة السهم (Stock DNA)</div>
         <button class="btn-close-sm" onclick="closeStockDnaModal()">✕</button>
       </div>
       <div class="modal-body" id="stockDnaBody" style="padding:16px;">جاري تحميل البصمة...</div>
@@ -1758,13 +1756,13 @@
   <div class="modal-backdrop hidden" id="alphaScannerModal">
     <div class="modal-box modal-lg-egx">
       <div class="modal-header">
-        <div class="modal-title">⚡ ماسح الفرص الحية الشامل (Alpha Scanner)</div>
+        <div class="modal-title">ماسح الفرص الحية الشامل (Alpha Scanner)</div>
         <button class="btn-close-sm" onclick="closeAlphaScannerModal()">✕</button>
       </div>
       <div class="modal-body" style="padding:16px;">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
           <span style="font-size:12px; color:var(--text-muted);">فرز تلقائي لأعلى الفرص اللحظية حسب درجة التوافق المؤسسي (Confluence Score)</span>
-          <button class="ai-dock-btn ai-dock-btn-gold" onclick="refreshAlphaScanner()">🔄 تحديث الآن</button>
+          <button class="ai-dock-btn ai-dock-btn-gold" onclick="refreshAlphaScanner()">تحديث الآن</button>
         </div>
         <div id="alphaScannerBody">جاري المسح...</div>
       </div>
@@ -1775,14 +1773,14 @@
   <div class="modal-backdrop hidden" id="aiCopilotModal">
     <div class="modal-box modal-lg-egx">
       <div class="modal-header">
-        <div class="modal-title" id="copilotTitle">🤖 المحلل الذكي المدمج (Gemini AI Copilot)</div>
+        <div class="modal-title" id="copilotTitle">المحلل الذكي المدمج (AI Copilot)</div>
         <button class="btn-close-sm" onclick="closeAiCopilotModal()">✕</button>
       </div>
       <div class="modal-body" style="padding:14px;">
         <div class="copilot-quick-chips">
-          <button class="ai-dock-btn ai-dock-btn-gold" onclick="askCopilotPreset('اعطني خطة سكالبينج لحظية دقيقة للسهم الآن مع الدخول والهدف والوقف')">⚡ خطة سكالبينج الآن</button>
-          <button class="ai-dock-btn" onclick="askCopilotPreset('هل الميكر يجمع أم يصرف في الدفتر والصفقات الآن؟')">🕵️ كشف نية الميكر</button>
-          <button class="ai-dock-btn" onclick="askCopilotPreset('ما تقييمك للاتجاه قصير الأجل مقارنة ببصمة السهم وEGX30؟')">📊 تقييم الاتجاه القصير</button>
+          <button class="ai-dock-btn ai-dock-btn-gold" onclick="askCopilotPreset('اعطني خطة سكالبينج لحظية دقيقة للسهم الآن مع الدخول والهدف والوقف')">خطة سكالبينج الآن</button>
+          <button class="ai-dock-btn" onclick="askCopilotPreset('هل الميكر يجمع أم يصرف في الدفتر والصفقات الآن؟')">كشف نية الميكر</button>
+          <button class="ai-dock-btn" onclick="askCopilotPreset('ما تقييمك للاتجاه قصير الأجل مقارنة ببصمة السهم وEGX30؟')">تقييم الاتجاه القصير</button>
         </div>
         <div id="copilotChatLog" class="copilot-chat-log">
           <div class="copilot-msg bot">أهلاً بك! الذاكرة الحية للسهم (دفتر الأوامر، التنفيذات، المؤشرات، وبصمة الجلسات السابقة) محقونة عندي تلقائياً. اسألني أي سؤال!</div>
@@ -1799,7 +1797,7 @@
   <div class="modal-backdrop hidden" id="trackRecordModal">
     <div class="modal-box modal-lg-egx">
       <div class="modal-header">
-        <div class="modal-title">📈 كشف حساب أداء الـ AI الحية (Track Record)</div>
+        <div class="modal-title">كشف حساب أداء الذكاء الاصطناعي (Track Record)</div>
         <button class="btn-close-sm" onclick="closeTrackRecordModal()">✕</button>
       </div>
       <div class="modal-body" id="trackRecordBody" style="padding:16px;">جاري التحميل...</div>
@@ -1812,7 +1810,7 @@
       <div class="modal-header conn-modal-header">
         <div class="conn-modal-title-wrap">
           <div class="modal-title conn-modal-title">إدارة الاتصال والمفاتيح السحابية</div>
-          <span class="conn-modal-subtitle" dir="ltr">Younit Live • Halan V39 • Render Sync</span>
+          <span class="conn-modal-subtitle" dir="ltr">Younit Live | Halan V39 | Render Sync</span>
         </div>
         <button type="button" class="btn-close-sm" onclick="closeYounitModal()" aria-label="إغلاق">✕</button>
       </div>

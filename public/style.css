@@ -1,6 +1,6 @@
+/* Hallmark · v2.0.0 · shape: app screen · genre: atmospheric · theme: EGX Obsidian Terminal (brand) · redesign: full */
 /* ==========================================================================
-   نظام السمات والتوزيع المكاني المتكامل (5 Architectural Layout & Themes System)
-   التصميم الافتراضي: Concept 5 (Darkroom Minimalist — الحد الأدنى النقي)
+   نظام السمات والتوزيع المكاني المتكامل (EGX Obsidian Terminal v26)
    ========================================================================== */
 
 /* 5. الحد الأدنى النقي (Darkroom Minimalist) — التصميم الافتراضي المعتمد DEFAULT */
@@ -98,9 +98,9 @@ textarea:focus-visible,
 .pin-gate-backdrop {
   position: fixed;
   inset: 0;
-  width: 100vw;
+  width: 100%;
   height: 100vh;
-  background: rgba(3, 7, 18, 0.96);
+  background: rgba(2, 4, 8, 0.96);
   backdrop-filter: blur(18px);
   z-index: 999999;
   display: flex;
@@ -384,7 +384,7 @@ textarea:focus-visible,
   position: fixed !important;
   inset: 0 !important;
   z-index: 99999 !important;
-  width: 100vw !important;
+  width: 100% !important;
   height: 100vh !important;
   border-radius: 0 !important;
   padding: 6px 8px !important;
@@ -535,9 +535,9 @@ textarea:focus-visible,
   color: #fff;
 }
 .fixed-engine-toggle .engine-btn.active {
-  background: #0284c7;
-  color: #fff;
-  box-shadow: 0 0 8px rgba(2, 132, 199, 0.4);
+  background: #0369a1;
+  color: #e6edf7;
+  box-shadow: none;
 }
 
 /* مجموعة أدوات الشارت الخاص بنا (تظهر فقط عند استخدام الشارت بدون قيود) */
@@ -660,7 +660,7 @@ textarea:focus-visible,
   cursor: pointer;
   transition: all 0.2s;
 }
-.btn-dock-toggle:hover { background: #0284c7; color: #fff; }
+.btn-dock-toggle:hover { background: #0369a1; color: #e6edf7; }
 
 .btn-fullscreen {
   background: var(--bg-input); color: #fff; border: 1px solid var(--border);
@@ -1300,8 +1300,9 @@ textarea:focus-visible,
 .large-iep-box .iep-main-price {
   font-size: 26px;
   font-weight: 900;
-  color: #fff;
+  color: var(--ink-primary);
   letter-spacing: 0.5px;
+  font-variant-numeric: tabular-nums;
 }
 .large-iep-box .iep-diff {
   font-size: 13.5px;
@@ -10434,3 +10435,274 @@ select:disabled {
     padding: 4px 8px !important;
   }
 }
+
+/* ==========================================================================
+   HALLMARK FULL REDESIGN v26: EGX OBSIDIAN TERMINAL
+   Ultra-crisp institutional surfaces, unified slim top chrome, zero glow clutter,
+   tabular numerals, and responsive desktop/mobile clarity.
+   ========================================================================== */
+body {
+  background: var(--bg-void);
+  color: var(--ink-primary);
+}
+
+/* 1. Unified Ultra-Slim Top Chrome (maximizes vertical chart real estate) */
+.global-pinned-top-bar {
+  background: #050912;
+  border-bottom: 1px solid var(--border-hairline);
+  min-height: 32px;
+  box-shadow: none;
+}
+
+.gpt-stat-item {
+  transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out);
+}
+
+.navbar {
+  background: var(--bg-surface-1);
+  border-bottom: 1px solid var(--border-hairline);
+  min-height: 44px;
+  padding: var(--sp-1) var(--sp-4);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.brand-egx {
+  color: var(--ink-primary);
+  letter-spacing: 0.02em;
+}
+
+.brand-pro {
+  color: var(--sig-accent);
+}
+
+.brand-badge-term {
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-hairline);
+  color: var(--ink-secondary);
+  font-weight: 700;
+}
+
+.navbar .btn-refresh,
+.navbar .btn-pin-lock,
+.navbar .btn-logout-lock {
+  height: 32px;
+  padding: 0 var(--sp-3);
+  border-radius: var(--rad-sm);
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-hairline);
+  color: var(--ink-primary);
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
+}
+
+.navbar .btn-refresh:hover,
+.navbar .btn-pin-lock:hover,
+.navbar .btn-logout-lock:hover {
+  background: var(--bg-surface-3);
+  border-color: var(--border-strong);
+  transform: none;
+  box-shadow: none;
+}
+
+/* 2. Obsidian Layered Cards & Zero Nested Card Clutter */
+.container {
+  max-width: 1680px;
+  margin-inline: auto;
+  padding-top: var(--sp-2);
+}
+
+.chart-studio,
+.pro-trading-panel,
+.trading-subcard,
+.depth-main-card,
+.tape-main-card,
+.deck-card,
+.sectors-panel,
+.screener-box,
+.ai-tactical-dock,
+.auction-iep-ribbon {
+  background: var(--bg-surface-1);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--rad-md);
+  box-shadow: none;
+}
+
+/* Flatten inner depth power box so it never looks like a card-inside-a-card */
+.depth-unified-power-card {
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--border-hairline);
+  border-radius: 0;
+  padding: var(--sp-2) 0 0;
+  margin-top: var(--sp-2);
+  box-shadow: none;
+}
+
+.spoof-meter-card {
+  display: none !important;
+}
+
+.pin-gate-card {
+  background: var(--bg-surface-1);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--rad-lg);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.65);
+}
+
+.pin-gate-shield {
+  color: var(--sig-accent);
+  filter: none;
+}
+
+/* 3. Crisp Chart Toolbar & Workspace Proportions */
+.quick-market-switcher {
+  background: var(--bg-surface-1);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--rad-md);
+  padding: var(--sp-1) var(--sp-2);
+  margin-bottom: var(--sp-2);
+}
+
+.qms-tab,
+.leader-tab,
+.hm-mode-btn,
+.qtag-btn,
+.dmode-btn,
+.btn-limit {
+  border-radius: var(--rad-sm);
+  transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
+}
+
+.qms-tab.active,
+.leader-tab.active,
+.hm-mode-btn.active,
+.qtag-btn.active,
+.dmode-btn.active,
+.btn-limit.active {
+  background: var(--sig-accent-soft);
+  border-color: var(--sig-accent);
+  color: var(--ink-primary);
+}
+
+.chart-unified-tv-header {
+  background: var(--bg-surface-2);
+  border-bottom: 1px solid var(--border-hairline);
+  min-height: 40px;
+}
+
+.tv-tf-current-btn,
+.tv-bar-btn,
+.tv-bar-icon-btn {
+  background: var(--bg-surface-1);
+  border: 1px solid var(--border-hairline);
+  color: var(--ink-primary);
+  border-radius: var(--rad-sm);
+  transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out);
+}
+
+.tv-tf-current-btn:hover,
+.tv-bar-btn:hover,
+.tv-bar-icon-btn:hover {
+  background: var(--bg-surface-3);
+  border-color: var(--border-strong);
+}
+
+.engine-toggle-group .engine-btn.active {
+  background: #0369a1;
+  color: var(--ink-primary);
+}
+
+/* 4. AI Tactical Dock Bar */
+.ai-tactical-dock {
+  background: var(--bg-surface-1);
+  border-top: 1px solid var(--border-hairline);
+  padding: var(--sp-2) var(--sp-3);
+}
+
+.ai-dock-btn {
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-hairline);
+  color: var(--ink-primary);
+  border-radius: var(--rad-sm);
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out);
+}
+
+.ai-dock-btn:hover {
+  background: var(--bg-surface-3);
+  border-color: var(--border-strong);
+  transform: none;
+}
+
+.ai-dock-btn-gold {
+  border-color: rgba(245, 158, 11, 0.38);
+  background: rgba(245, 158, 11, 0.08);
+  color: #fde68a;
+}
+
+.ai-dock-btn-gold:hover {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: var(--sig-amber);
+}
+
+.tape-title-clean {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--ink-primary);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ind-fx-accent {
+  color: var(--sig-accent);
+  font-weight: 700;
+}
+
+/* 5. Mobile Polish & Clarity (390x844 & <=768px) */
+@media (max-width: 768px) {
+  .navbar {
+    min-height: 40px !important;
+    padding: 4px 8px !important;
+    gap: 6px !important;
+  }
+  .quick-market-switcher {
+    padding: 4px 6px !important;
+    margin-bottom: 6px !important;
+  }
+  .qms-tab {
+    font-size: 11px !important;
+    padding: 5px 8px !important;
+    min-height: 32px !important;
+  }
+  .ai-dock-actions {
+    gap: 6px !important;
+  }
+  .ai-dock-btn {
+    min-height: 34px !important;
+    padding: 0 10px !important;
+    font-size: 11.5px !important;
+  }
+  .mobile-bottom-nav {
+    background: rgba(8, 13, 22, 0.96) !important;
+    border-top: 1px solid var(--border-strong) !important;
+    backdrop-filter: blur(12px) !important;
+    height: 58px !important;
+  }
+  .mobile-nav-btn {
+    color: var(--ink-secondary) !important;
+    transition: color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out);
+  }
+  .mobile-nav-btn.active {
+    color: var(--sig-accent) !important;
+  }
+}
+

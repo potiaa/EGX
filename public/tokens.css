@@ -1,0 +1,59 @@
+/* Hallmark · v2.0.0 · shape: app screen · genre: atmospheric · theme: EGX Obsidian Terminal (brand) · redesign: full */
+:root {
+  /* Obsidian layered surfaces */
+  --bg-void: #020408;
+  --bg-surface-1: #080d16;
+  --bg-surface-2: #0f1624;
+  --bg-surface-3: #151f32;
+  --bg-elevated: #111927;
+
+  /* Typography & comfortable off-white hierarchy (no pure #fff glare) */
+  --ink-primary: #e6edf7;
+  --ink-secondary: #9fb0c7;
+  --ink-muted: #70839e;
+
+  /* Hairline structural borders */
+  --border-hairline: rgba(148, 176, 212, 0.14);
+  --border-strong: rgba(148, 176, 212, 0.26);
+
+  /* Financial semantic signals (WCAG AA+) */
+  --sig-up: #10b981;
+  --sig-up-soft: rgba(16, 185, 129, 0.14);
+  --sig-down: #f43f5e;
+  --sig-down-soft: rgba(244, 63, 94, 0.14);
+  --sig-accent: #38bdf8;
+  --sig-accent-soft: rgba(56, 189, 248, 0.14);
+  --sig-accent-ink: #020408;
+  --sig-amber: #f59e0b;
+  --sig-amber-soft: rgba(245, 158, 11, 0.14);
+
+  /* 4px spacing scale */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+
+  /* Consistent corner radii */
+  --rad-sm: 6px;
+  --rad-md: 10px;
+  --rad-lg: 14px;
+  --rad-pill: 999px;
+
+  /* Typography & Motion */
+  --font-ui: 'Cairo', system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --dur-micro: 120ms;
+  --dur-short: 180ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* Ordered Z-index stack */
+  --z-sticky: 20;
+  --z-topbar: 40;
+  --z-nav: 50;
+  --z-popover: 80;
+  --z-modal: 120;
+  --z-gate: 200;
+}

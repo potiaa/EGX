@@ -1,0 +1,70 @@
+/* Hallmark · v2.0.0 · EGX Obsidian Terminal Base Floor */
+html,
+body {
+  overflow-x: clip;
+  background-color: var(--bg-void);
+  color: var(--ink-primary);
+  font-family: var(--font-ui);
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--sig-accent);
+  outline-offset: 2px;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  text-wrap: balance;
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+
+.tabular-nums,
+.large-iep-box .iep-main-price,
+.gpt-stat-val,
+.gpt-stat-chg,
+.adrawer-stat-val,
+.depth-grid-table td,
+.trades-grid-table td {
+  font-variant-numeric: tabular-nums;
+}
+
+.hm-ico {
+  width: 15px;
+  height: 15px;
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: -2px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.hm-ico-sm {
+  width: 13px;
+  height: 13px;
+}
+
+.hm-ico-lg {
+  width: 18px;
+  height: 18px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
