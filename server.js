@@ -3163,6 +3163,10 @@ const server = http.createServer(async (req, res) => {
       halanTokenConfigured: Boolean(HalanBrokerage.getToken()),
       younitStatus: YounitEngine.getStatus(),
       githubSyncConfigured: GitHubSync.isConfigured(),
+      telegramConfigured: TelegramBot.isConfigured(),
+      renderSyncConfigured: Boolean((process.env.RENDER_API_KEY || '').trim() && (process.env.RENDER_SERVICE_ID || '').trim()),
+      cronSecretConfigured: Boolean((process.env.CRON_SECRET || '').trim()),
+      customPinConfigured: Boolean((process.env.APP_PIN || '').trim()),
       stabilityMetrics: SERVER_STABILITY_METRICS
     });
     return;
