@@ -315,9 +315,10 @@ const YounitEngine = {
     if (!force && this.isTokenValid()) return this.accessToken;
     if (this.authInFlight) return this.authInFlight;
 
-    // Rate-limiting & WAF flood protection: minimum 60s between automated auth calls unless user forced
+    // Rate-limiting & WAF flood protection: minimum 60s between automated auth calls (5m backoff on 400/401)
     const now = Date.now();
-    if (!force && this.lastAuthAttempt > 0 && (now - this.lastAuthAttempt < 60000)) {
+    const cooldownMs = (this.lastAuthStatus === 400 || this.lastAuthStatus === 401) ? 300000 : 60000;
+    if (!force && this.lastAuthAttempt > 0 && (now - this.lastAuthAttempt < cooldownMs)) {
       return this.accessToken;
     }
 
@@ -346,12 +347,18 @@ const YounitEngine = {
 
         if (!res.ok) {
           const errTxt = await res.text().catch(() => '');
-          this.lastAuthError = `فشل مصادقة Younit (${res.status})`;
+          const errSnippet = String(errTxt || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+          this.lastAuthStatus = res.status;
+          this.lastAuthError = errSnippet
+            ? `فشل مصادقة Younit (${res.status}): ${errSnippet}`
+            : `فشل مصادقة Younit (${res.status})`;
           // Only invalidate token if it is already expired or unauthorized (401).
           // 403 can be transient WAF rate limit; do NOT destroy a currently valid token!
-          if (res.status === 401 || (res.status === 403 && !this.isTokenValid())) {
-            this.accessToken = null;
-            this.triggerProactiveAlert('AUTH_ERROR', `فشل مصادقة Younit API (${res.status}): يرجى تجديد المفتاح فوراً — ${errTxt.slice(0, 80)}`);
+          if (res.status === 400 || res.status === 401 || (res.status === 403 && !this.isTokenValid())) {
+            if (res.status === 401 || !this.isTokenValid()) {
+              this.accessToken = null;
+            }
+            this.triggerProactiveAlert('AUTH_ERROR', `فشل مصادقة Younit API (${res.status}): يرجى التحقق من المفاتيح أو تجديدها فوراً — ${errSnippet.slice(0, 80)}`);
           }
           return null;
         }
@@ -365,6 +372,7 @@ const YounitEngine = {
 
         this.accessToken = tok;
         this.lastAuthAt = Date.now();
+        this.lastAuthStatus = 200;
         this.lastAuthError = null;
         this.expiresAtMs = parseJwtExpMs(tok) || (Date.now() + 8 * 3600 * 1000);
         this.saveTokenCache(tok);

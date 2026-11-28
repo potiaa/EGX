@@ -452,35 +452,57 @@ function startApplication() {
     loadCustomChartCandles(true);
   }
 
-  // تحديث بيانات السوق الشاملة كل 20 ثانية (مع إيقاف التحديث في الخلفية لتخفيف الحمل)
-  setInterval(() => { if (!document.hidden) fetchMarketData(); }, 20000);
+  const _smartPollLastRun = new Map();
+  const isEgxLivePollingWindow = () => {
+    try {
+      const cairo = new Date(new Date().toLocaleString('en-US', { timeZone: 'Africa/Cairo' }));
+      const day = cairo.getDay();
+      if (day === 5 || day === 6) return false;
+      const mins = cairo.getHours() * 60 + cairo.getMinutes();
+      return mins >= (8 * 60 + 50) && mins <= (14 * 60 + 40);
+    } catch (e) {
+      return true;
+    }
+  };
+  const shouldRunSmartPoll = (key, closedIntervalMs = 60000) => {
+    if (document.hidden) return false;
+    if (isEgxLivePollingWindow()) return true;
+    const now = Date.now();
+    const last = _smartPollLastRun.get(key) || 0;
+    if (now - last < closedIntervalMs) return false;
+    _smartPollLastRun.set(key, now);
+    return true;
+  };
+
+  // تحديث بيانات السوق الشاملة كل 20 ثانية (مع تخفيف الاستطلاع خارج أوقات التداول)
+  setInterval(() => { if (shouldRunSmartPoll('market', 120000)) fetchMarketData(); }, 20000);
 
   // 1. التغذية اللحظية الفائقة للسعر والشمعة كل 1.5 ثانية (MDF Live Feed)
   refreshLivePriceAndTick();
-  setInterval(() => { if (!document.hidden) refreshLivePriceAndTick(); }, 1500);
+  setInterval(() => { if (shouldRunSmartPoll('livePrice', 60000)) refreshLivePriceAndTick(); }, 1500);
 
   // 2. تحديث عمق السوق ودفتر الأوامر كل 2.5 ثانية
   refreshDepthBook();
-  setInterval(() => { if (!document.hidden) refreshDepthBook(); }, 2500);
+  setInterval(() => { if (shouldRunSmartPoll('depth', 60000)) refreshDepthBook(); }, 2500);
 
   // 3. تحديث شريط الصفقات المنفذة كل 4 ثوانٍ
   refreshTradesTape();
-  setInterval(() => { if (!document.hidden) refreshTradesTape(); }, 4000);
+  setInterval(() => { if (shouldRunSmartPoll('tape', 60000)) refreshTradesTape(); }, 4000);
 
   // 4. التحديث اللحظي الفوري لأسعار قائمة المراقبة المفضلة كل 3 ثوانٍ
   pollWatchlistQuotes();
-  setInterval(() => { if (!document.hidden) pollWatchlistQuotes(); }, 3000);
-  setInterval(() => { if (!document.hidden) checkWatchlistRealtimeUpdates(); }, 2500);
+  setInterval(() => { if (shouldRunSmartPoll('watchlistQuotes', 60000)) pollWatchlistQuotes(); }, 3000);
+  setInterval(() => { if (shouldRunSmartPoll('watchlistSync', 60000)) checkWatchlistRealtimeUpdates(); }, 2500);
   window.addEventListener('focus', () => { loadSharedWatchlist(true); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadSharedWatchlist(true); } });
 
   // 5. التحديث اللحظي الفائق للمؤشرات والسيولة ثانية بثانية
   pollMarketSummary();
-  setInterval(() => { if (!document.hidden) pollMarketSummary(); }, 2000);
+  setInterval(() => { if (shouldRunSmartPoll('marketSummary', 60000)) pollMarketSummary(); }, 2000);
 
   // 6. التحليل الكمي اللحظي ومؤشرات VIP ورسم الصفقات كل 6 ثوانٍ
   refreshQuantAnalysis();
-  setInterval(() => { if (!document.hidden) refreshQuantAnalysis(); }, 6000);
+  setInterval(() => { if (shouldRunSmartPoll('quantAnalysis', 60000)) refreshQuantAnalysis(); }, 6000);
 
   window.addEventListener('online', () => {
     if (typeof CustomChartEngine !== 'undefined') {

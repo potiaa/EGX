@@ -617,10 +617,11 @@ describe('Feature 6: Market Depth & IEP Algorithm', () => {
 // ============================================================================
 describe('Feature 7: Gate 1 & Gate 2 Institutional Discipline', () => {
   test('F7-1: Drawdown circuit breaker halts trading on excessive daily loss (<= -2%)', () => {
+    const middayMs = Date.parse('2026-11-29T10:00:00.000Z'); // 12:00 Cairo
     const signals = [
-      { status: 'SL_HIT', pnlPct: -2.5, sessionDate: getCairoNow().dateStr, closedAt: Date.now() - 3600000 }
+      { status: 'SL_HIT', pnlPct: -2.5, sessionDate: getCairoNow(middayMs).dateStr, closedAt: middayMs - 3600000 }
     ];
-    const res = evaluateDrawdownCircuitBreaker(signals, { maxDailyLossPct: -2.0 });
+    const res = evaluateDrawdownCircuitBreaker(signals, { maxDailyLossPct: -2.0, nowMs: middayMs });
     strictEqual(res.status, 'HALTED', 'Trading must be HALTED when daily loss exceeds -2%');
     ok(res.reason.includes('إيقاف يومي'), 'Reason must specify daily halt');
   });

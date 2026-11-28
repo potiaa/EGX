@@ -4931,8 +4931,14 @@ async function evaluateStockUnified(symbol, options = {}) {
     const summary = SessionRamStore.getExportSummary();
     const archiveSyms = Array.from(new Set([
       ...Object.keys(summary.stocks || {}),
-      ...TrackRecordStore.getAllActiveSignals().map(s => cleanEgxSymbol(s.symbol))
-    ])).slice(0, 35);
+      ...TrackRecordStore.getAllActiveSignals().map(s => cleanEgxSymbol(s.symbol)),
+      ...(WatchlistAutoTracker && WatchlistAutoTracker.activeSymbols
+        ? Array.from(WatchlistAutoTracker.activeSymbols).map(cleanEgxSymbol)
+        : []),
+      ...Array.from(StockDnaStore.profiles.entries())
+        .filter(([, p]) => !p || !Number(p.avgSessionVolume))
+        .map(([sym]) => cleanEgxSymbol(sym))
+    ].filter(Boolean))).slice(0, 35);
 
     const candlesBySymbol = {};
     await runBoundedConcurrency(archiveSyms, 4, async (sym) => {
