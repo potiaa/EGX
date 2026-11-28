@@ -2899,6 +2899,17 @@ function toggleFav(sym) {
 // ========================================================
 // 11. وحدة لوحة التداول اللحظي المتطورة المزدوجة
 // ========================================================
+function toggleAiDockCollapse() {
+  const dock = document.getElementById('aiTacticalDock');
+  const toggleBtn = document.getElementById('aiDockHeaderToggle');
+  if (!dock) return;
+  const collapsed = dock.classList.toggle('is-collapsed');
+  if (toggleBtn) {
+    toggleBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+  }
+}
+window.toggleAiDockCollapse = toggleAiDockCollapse;
+
 function toggleProPanelContent() {
   const panel = document.getElementById('proTradingPanel');
   const btn = document.getElementById('btnProPanelMinimize');

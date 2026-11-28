@@ -10704,5 +10704,177 @@ body {
   .mobile-nav-btn.active {
     color: var(--sig-accent) !important;
   }
+
+  /* Show Liquidity clearly in Mobile Pinned Top Bar alongside EGX30 & EGX70 */
+  .gpt-inner {
+    gap: 3px !important;
+  }
+  .gpt-indices-group {
+    gap: 3px !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    scrollbar-width: none !important;
+  }
+  .gpt-stat-item {
+    padding: 1px 3px !important;
+    gap: 2px !important;
+  }
+  .gpt-stat-lbl {
+    font-size: 9px !important;
+  }
+  .gpt-stat-val {
+    font-size: 9.5px !important;
+    letter-spacing: -0.3px !important;
+  }
+  .gpt-stat-chg {
+    font-size: 8.5px !important;
+    padding: 0 2px !important;
+  }
+  .gpt-stat-liquidity {
+    display: inline-flex !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+    padding: 1px 4px !important;
+    gap: 2px !important;
+    flex-shrink: 0 !important;
+  }
+  .gpt-stat-liquidity .gpt-stat-icon {
+    display: inline-flex !important;
+    align-items: center !important;
+    color: var(--sig-accent) !important;
+  }
+  .gpt-stat-liquidity .gpt-stat-val {
+    font-size: 9.5px !important;
+    color: var(--sig-accent) !important;
+  }
+  .live-stream-badge {
+    height: 20px !important;
+    padding: 0 5px !important;
+    font-size: 9px !important;
+  }
+  .btn-gpt-refresh {
+    width: 20px !important;
+    height: 20px !important;
+  }
+
+  /* Mobile AI Dock stacked header toggle */
+  .ai-tactical-dock .ai-dock-top-row {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 6px !important;
+  }
+  .ai-tactical-dock .ai-dock-brand {
+    width: 100% !important;
+    justify-content: space-between !important;
+  }
+  .ai-tactical-dock .ai-dock-extras-inner {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+  }
+  .ai-tactical-dock.is-collapsed {
+    padding: 6px 10px !important;
+  }
 }
+
+/* 6. Dynamic AI Tactical Dock Accordion Motion & Desktop OHLC Unwrap */
+.ai-tactical-dock .ai-dock-brand {
+  cursor: pointer !important;
+  user-select: none !important;
+  padding: 4px 8px !important;
+  border-radius: var(--rad-sm) !important;
+  border: 1px solid transparent !important;
+  transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out) !important;
+}
+.ai-tactical-dock .ai-dock-brand:hover {
+  background: rgba(56, 189, 248, 0.08) !important;
+  border-color: rgba(56, 189, 248, 0.24) !important;
+}
+.ai-dock-brand-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ai-dock-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(148, 176, 212, 0.1);
+  color: var(--ink-secondary);
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms ease, color 180ms ease;
+}
+.ai-tactical-dock.is-collapsed .ai-dock-chevron {
+  transform: rotate(180deg);
+  background: var(--sig-accent-soft);
+  color: var(--sig-accent);
+}
+.ai-dock-extras-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.ai-dock-extras-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ai-dock-collapsible {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition: grid-template-rows 340ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease, margin-top 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ai-dock-collapsible-inner {
+  overflow: hidden;
+  min-height: 0;
+  transform: translateY(0);
+  filter: blur(0);
+  transition: transform 340ms cubic-bezier(0.22, 1, 0.36, 1), filter 240ms ease;
+}
+.ai-tactical-dock.is-collapsed .ai-dock-collapsible {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  margin-top: 0 !important;
+  pointer-events: none;
+}
+.ai-tactical-dock.is-collapsed .ai-dock-collapsible-inner {
+  transform: translateY(-10px);
+  filter: blur(3px);
+}
+.ai-tactical-dock.is-collapsed .ai-dock-signal-row {
+  margin-top: 0 !important;
+}
+
+/* Desktop OHLC Telemetry Bar: display ALL metrics cleanly with ZERO horizontal scroll */
+@media (min-width: 769px) {
+  html body .lw-ohlc-bar {
+    height: auto !important;
+    min-height: 30px !important;
+    padding: 4px 10px !important;
+    overflow: visible !important;
+    white-space: normal !important;
+    max-width: calc(100% - 12px) !important;
+  }
+  html body .ohlc-items-wrap {
+    flex-wrap: wrap !important;
+    overflow-x: visible !important;
+    overflow-y: visible !important;
+    row-gap: 4px !important;
+    column-gap: 8px !important;
+    white-space: normal !important;
+  }
+  html body .ohlc-metrics-wrap {
+    display: inline-flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    row-gap: 2px !important;
+    column-gap: 6px !important;
+  }
+}
+
 

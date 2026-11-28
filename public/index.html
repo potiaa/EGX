@@ -898,31 +898,42 @@
             <!-- رادار الذكاء الاصطناعي وسلوك السهم اللحظي (AI Tactical Radar Dock Pro) أسفل الشارت مباشرة -->
             <div class="ai-tactical-dock ai-dock-pro" id="aiTacticalDock">
               <div class="ai-dock-top-row">
-                <div class="ai-dock-brand">
-                  <span class="ai-pulse-icon" aria-hidden="true"><svg class="hm-ico hm-ico-sm" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg></span>
-                  <span class="ai-dock-label">رادار الذكاء الاصطناعي</span>
-                  <span class="ai-status-pill" id="aiStatusPill">نشط</span>
-                  <span class="ai-dock-badge" id="aiGradeBadge">AI Ready</span>
+                <div class="ai-dock-brand" id="aiDockHeaderToggle" role="button" tabindex="0" aria-expanded="true" onclick="toggleAiDockCollapse()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleAiDockCollapse();}" title="اضغط لطي أو إظهار أدوات وإشارات رادار الذكاء الاصطناعي">
+                  <div class="ai-dock-brand-main">
+                    <span class="ai-pulse-icon" aria-hidden="true"><svg class="hm-ico hm-ico-sm" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg></span>
+                    <span class="ai-dock-label">رادار الذكاء الاصطناعي</span>
+                    <span class="ai-status-pill" id="aiStatusPill">نشط</span>
+                    <span class="ai-dock-badge" id="aiGradeBadge">AI Ready</span>
+                  </div>
+                  <span class="ai-dock-chevron" aria-hidden="true"><svg class="hm-ico hm-ico-sm" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></span>
                 </div>
 
-                <div class="ai-flow-radar-badge" id="tapeFlowStatusStrip">
-                  <span class="flow-pulse-dot">●</span>
-                  <span class="flow-label">التدفق:</span>
-                  <span class="flow-status" id="tapeFlowStatus">رصد لحظي...</span>
-                </div>
+                <div class="ai-dock-collapsible ai-dock-extras-wrap">
+                  <div class="ai-dock-collapsible-inner ai-dock-extras-inner">
+                    <div class="ai-flow-radar-badge" id="tapeFlowStatusStrip">
+                      <span class="flow-pulse-dot">●</span>
+                      <span class="flow-label">التدفق:</span>
+                      <span class="flow-status" id="tapeFlowStatus">رصد لحظي...</span>
+                    </div>
 
-                <div class="ai-dock-actions">
-                  <button class="ai-dock-btn ai-dock-btn-gold" onclick="openAiCopilotModal()" title="المساعد الذكي المدمج لتحليل الأسهم"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> المحلل الذكي</button>
-                  <button class="ai-dock-btn ai-dock-btn-gold" onclick="openAlphaScannerModal()" title="ماسح الفرص الحية Grade A+"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> ماسح Alpha</button>
-                  <button class="ai-dock-btn" onclick="openStockDnaModal()" title="بطاقة بصمة السهم التاريخية"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 15c6.667-6 13.333 0 20-6"/><path d="M9 22c1.798-1.998 2.518-3.995 2.807-5.993"/><path d="M15 2c-1.798 1.998-2.518 3.995-2.807 5.993"/><path d="M17 6l-2.5-2.5"/><path d="M14 8l-1-1"/><path d="M7 18l2.5 2.5"/><path d="M10 16l1 1"/></svg> بصمة السهم</button>
-                  <button class="ai-dock-btn" onclick="openTrackRecordModal()" title="كشف حساب أداء التوصيات"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg> سجل الأداء</button>
-                  <button class="ai-dock-btn" id="btnToggleTradeOverlay" onclick="toggleChartTradeSetup()" title="إظهار/إخفاء صفقة Entry/SL/TP"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg> الصفقة</button>
+                    <div class="ai-dock-actions">
+                      <button class="ai-dock-btn ai-dock-btn-gold" onclick="openAiCopilotModal()" title="المساعد الذكي المدمج لتحليل الأسهم"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> المحلل الذكي</button>
+                      <button class="ai-dock-btn ai-dock-btn-gold" onclick="openAlphaScannerModal()" title="ماسح الفرص الحية Grade A+"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> ماسح Alpha</button>
+                      <button class="ai-dock-btn" onclick="openStockDnaModal()" title="بطاقة بصمة السهم التاريخية"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 15c6.667-6 13.333 0 20-6"/><path d="M9 22c1.798-1.998 2.518-3.995 2.807-5.993"/><path d="M15 2c-1.798 1.998-2.518 3.995-2.807 5.993"/><path d="M17 6l-2.5-2.5"/><path d="M14 8l-1-1"/><path d="M7 18l2.5 2.5"/><path d="M10 16l1 1"/></svg> بصمة السهم</button>
+                      <button class="ai-dock-btn" onclick="openTrackRecordModal()" title="كشف حساب أداء التوصيات"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg> سجل الأداء</button>
+                      <button class="ai-dock-btn" id="btnToggleTradeOverlay" onclick="toggleChartTradeSetup()" title="إظهار/إخفاء صفقة Entry/SL/TP"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg> الصفقة</button>
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              <div class="ai-dock-signal-row" id="aiSignalsStream">
-                <div class="ai-signal-card ai-signal-card-pro">
-                  <span class="ai-signal-text" id="aiSignalText">جاري قراءة دفتر الأوامر وتدفق السيولة اللحظية...</span>
+              <div class="ai-dock-collapsible ai-dock-signal-wrap">
+                <div class="ai-dock-collapsible-inner">
+                  <div class="ai-dock-signal-row" id="aiSignalsStream">
+                    <div class="ai-signal-card ai-signal-card-pro">
+                      <span class="ai-signal-text" id="aiSignalText">جاري قراءة دفتر الأوامر وتدفق السيولة اللحظية...</span>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
