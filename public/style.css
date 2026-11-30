@@ -7286,13 +7286,21 @@ body {
   }
 
   /* 2-Row Desktop-Matching Transparent OHLC Bar & Collapsible Indicators Legend on Mobile */
+  html body .chart-left-toolbar {
+    width: 38px !important;
+  }
   html body .tv-canvas-overlay,
   html body #chartLeftToolbar.collapsed ~ #tvCanvasOverlay {
     left: 6px !important;
     top: 5px !important;
-    max-width: calc(100% - 64px) !important;
+    max-width: calc(100% - 68px) !important;
     z-index: 25 !important;
     gap: 3px !important;
+  }
+  html body #chartLeftToolbar:not(.collapsed) ~ #tvCanvasOverlay {
+    left: 46px !important;
+    top: 5px !important;
+    max-width: calc(100% - 108px) !important;
   }
   html body .lw-ohlc-bar {
     position: relative !important;

@@ -12,7 +12,7 @@ const chartCode = fs.readFileSync(path.join(ROOT, 'public', 'chart-engine.js'), 
 // 1. Verify Mobile CSS Rules (2-row layout, transparent bg, Row 1 + V visible)
 const mobileStart = cssCode.indexOf('/* 2-Row Desktop-Matching Transparent OHLC Bar');
 assert.ok(mobileStart !== -1, 'Missing mobile 2-row OHLC CSS section in style.css');
-const mobileSection = cssCode.slice(mobileStart, mobileStart + 3500);
+const mobileSection = cssCode.slice(mobileStart, mobileStart + 4200);
 
 assert.ok(mobileSection.includes('flex-direction: column !important'), 'Mobile .ohlc-items-wrap must stack Row 1 & Row 2 vertically');
 assert.ok(mobileSection.includes('background: transparent !important'), 'Mobile .lw-ohlc-bar must have transparent background');
