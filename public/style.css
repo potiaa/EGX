@@ -8714,10 +8714,14 @@ body {
   color: #34D399 !important;
 }
 
-.tape-src-micro-pill.src-fallback {
+.tape-src-micro-pill.src-fallback,
+.tape-src-micro-pill.src-stale {
   background: rgba(245, 158, 11, 0.14) !important;
   border: 1px solid rgba(245, 158, 11, 0.4) !important;
   color: #FBBF24 !important;
+}
+#proPanelPrice[data-stale="1"] {
+  color: var(--sig-amber) !important;
 }
 
 .tape-src-micro-pill .dot-pulse {

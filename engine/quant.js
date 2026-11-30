@@ -199,7 +199,15 @@ function calcTTMSqueeze(candles, period = 20, bbMult = 2.0, kcMult = 1.5) {
 
   const isSqueezed = bbUpper < kcUpper && bbLower > kcLower;
   const lastClose = closes[closes.length - 1];
-  const midHL = (Math.max(...slice.map(c => c.high)) + Math.min(...slice.map(c => c.low))) / 2;
+  let maxHigh = -Infinity;
+  let minLow = Infinity;
+  for (let i = 0; i < slice.length; i++) {
+    const h = Number(slice[i].high);
+    const l = Number(slice[i].low);
+    if (h > maxHigh) maxHigh = h;
+    if (l < minLow) minLow = l;
+  }
+  const midHL = (maxHigh + minLow) / 2;
   const momentum = Number((lastClose - (midHL + sma) / 2).toFixed(3));
 
   return { isSqueezed, squeezeOn: isSqueezed, fired: !isSqueezed && Math.abs(momentum) > 0, momentum };
@@ -316,20 +324,26 @@ function analyzeTapeMicrostructure(trades = []) {
     cvdSeries.push({ time: Number(t.time || 0), price: p, cvd, isBuy, qty: q });
   }
 
-  // CVD Divergence over last 30 trades
+  // CVD Divergence without spread-operator stack overflow or extra array allocations
   let cvdDivergence = 'none';
   if (cvdSeries.length >= 16) {
     const mid = Math.floor(cvdSeries.length / 2);
-    const firstHalf = cvdSeries.slice(0, mid);
-    const secondHalf = cvdSeries.slice(mid);
-    const minP1 = Math.min(...firstHalf.map(x => x.price));
-    const minP2 = Math.min(...secondHalf.map(x => x.price));
-    const minC1 = Math.min(...firstHalf.map(x => x.cvd));
-    const minC2 = Math.min(...secondHalf.map(x => x.cvd));
-    const maxP1 = Math.max(...firstHalf.map(x => x.price));
-    const maxP2 = Math.max(...secondHalf.map(x => x.price));
-    const maxC1 = Math.max(...firstHalf.map(x => x.cvd));
-    const maxC2 = Math.max(...secondHalf.map(x => x.cvd));
+    let minP1 = Infinity, minC1 = Infinity, maxP1 = -Infinity, maxC1 = -Infinity;
+    for (let i = 0; i < mid; i++) {
+      const x = cvdSeries[i];
+      if (x.price < minP1) minP1 = x.price;
+      if (x.price > maxP1) maxP1 = x.price;
+      if (x.cvd < minC1) minC1 = x.cvd;
+      if (x.cvd > maxC1) maxC1 = x.cvd;
+    }
+    let minP2 = Infinity, minC2 = Infinity, maxP2 = -Infinity, maxC2 = -Infinity;
+    for (let i = mid; i < cvdSeries.length; i++) {
+      const x = cvdSeries[i];
+      if (x.price < minP2) minP2 = x.price;
+      if (x.price > maxP2) maxP2 = x.price;
+      if (x.cvd < minC2) minC2 = x.cvd;
+      if (x.cvd > maxC2) maxC2 = x.cvd;
+    }
 
     if (minP2 <= minP1 && minC2 > minC1) cvdDivergence = 'bullish';
     else if (maxP2 >= maxP1 && maxC2 < maxC1) cvdDivergence = 'bearish';
@@ -379,6 +393,7 @@ function analyzeTapeMicrostructure(trades = []) {
   for (let i = 0; i < chrono.length; i++) {
     const startT = chrono[i];
     const startMs = Number(startT.time || 0);
+    if (sweeps.length && startMs - sweeps[sweeps.length - 1].endMs <= 3500) continue;
     const side = String(startT.type || '').toUpperCase();
     const lvls = new Set([Number(startT.price || 0)]);
     let qtySum = Number(startT.qty || 0);
@@ -396,16 +411,14 @@ function analyzeTapeMicrostructure(trades = []) {
       endMs = curMs;
     }
     if (lvls.size >= 2 && (qtySum >= 10000 || valSum >= 100000)) {
-      if (!sweeps.length || startMs - sweeps[sweeps.length - 1].endMs > 3500) {
-        sweeps.push({
-          side,
-          levelsCleared: lvls.size,
-          totalQty: qtySum,
-          totalVal: Math.round(valSum),
-          durationMs: endMs - startMs,
-          endMs
-        });
-      }
+      sweeps.push({
+        side,
+        levelsCleared: lvls.size,
+        totalQty: qtySum,
+        totalVal: Math.round(valSum),
+        durationMs: endMs - startMs,
+        endMs
+      });
     }
   }
 
@@ -547,6 +560,7 @@ function runQuantAnalysis({
   skipMemo = false
 }) {
   const hasCustomNow = arguments[0] && arguments[0].nowMs !== undefined;
+  const isHistoricalSim = Boolean(hasCustomNow && Math.abs(nowMs - Date.now()) > 120000);
   const curPrice = Number(
     stockMeta.price ||
     (candlesIntraday.length ? candlesIntraday[candlesIntraday.length - 1].close : 0) ||
@@ -559,7 +573,7 @@ function runQuantAnalysis({
   const settlementKey = stockMeta.settlement || 'T0';
   const nowMinBucket = Math.floor(nowMs / 60000);
   const memoSig = `${symbol}_${curPrice}_${stockMeta.volume || 0}_${stockMeta.change || 0}_${settlementKey}_${candlesIntraday.length}_${lastI ? lastI.time + ":" + lastI.close : 0}_${candlesDaily.length}_${lastD ? lastD.close : 0}_${trades.length}_${lastT ? lastT.orderNumber + ":" + lastT.qty : 0}_${depthData ? (depthData.bestBid + ":" + depthData.bestAsk + ":" + depthData.totalBidQty + ":" + depthData.totalAskQty) : "nd"}_${orderFlowStats ? orderFlowStats.fillRatePct : "nf"}_${egx30ChangePct}_${nowMinBucket}`;
-  if (!skipMemo && !hasCustomNow && !factorWeights) {
+  if (!skipMemo && !isHistoricalSim && !factorWeights) {
     const cachedQuant = QUANT_MEMO_CACHE.get(symbol);
     if (cachedQuant && cachedQuant.sig === memoSig && (Date.now() - cachedQuant.at < 15000)) {
       return { ...cachedQuant.result, computedAt: Date.now(), fromIncrementalCache: true };
@@ -847,10 +861,11 @@ function runQuantAnalysis({
     tradeSetup,
     computedAt: Date.now()
   };
-  if (symbol && !skipMemo && !hasCustomNow && !factorWeights) {
-    if (QUANT_MEMO_CACHE.size > 120) {
+  if (symbol && !skipMemo && !isHistoricalSim && !factorWeights) {
+    while (QUANT_MEMO_CACHE.size >= 60) {
       const firstKey = QUANT_MEMO_CACHE.keys().next().value;
-      if (firstKey) QUANT_MEMO_CACHE.delete(firstKey);
+      if (!firstKey) break;
+      QUANT_MEMO_CACHE.delete(firstKey);
     }
     QUANT_MEMO_CACHE.set(symbol, { sig: memoSig, at: Date.now(), result: finalResult });
   }

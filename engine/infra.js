@@ -153,9 +153,10 @@ function isEgxMarketActiveNow(nowMs = Date.now()) {
 }
 
 function isEgxAwakeWindow(nowMs = Date.now()) {
-  const { minutesOfDay } = getCairoNow(nowMs);
-  // إبقاء السيرفر نشطاً خلال ساعات النهار والمساء (08:30 ص إلى 23:55 بتوقيت القاهرة) مع توفير الدقائق ليلاً
-  return minutesOfDay >= 510 && minutesOfDay <= 1435;
+  const { day, minutesOfDay } = getCairoNow(nowMs);
+  // أيام التداول الرسمية (الأحد=0 إلى الخميس=4) من 08:35 ص حتى 15:30 م بتوقيت القاهرة (شاملة الأرشفة)
+  if (day < 0 || day > 4) return false;
+  return minutesOfDay >= 515 && minutesOfDay <= 930;
 }
 
 // ----------------------------------------------------------------------------

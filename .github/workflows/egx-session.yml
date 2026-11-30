@@ -54,7 +54,7 @@ jobs:
             # أيام التداول الرسمية في البورصة المصرية (الأحد إلى الخميس)
             if [ "$CAIRO_HM" -ge 0855 ] && [ "$CAIRO_HM" -lt 0950 ]; then
               TARGET="$BASE_URL/api/ai/pre-session-init"
-            elif [ "$CAIRO_HM" -ge 1433 ] && [ "$CAIRO_HM" -le 1520 ]; then
+            elif [ "$CAIRO_HM" -ge 1433 ] && [ "$CAIRO_HM" -le 1450 ]; then
               TARGET="$BASE_URL/api/ai/post-session-archive"
             elif [ "$CAIRO_HM" -ge 0950 ] && [ "$CAIRO_HM" -lt 1433 ]; then
               TARGET="$BASE_URL/api/ai/session-pulse"

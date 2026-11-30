@@ -1390,6 +1390,7 @@ function selectStockForChart(symbol) {
 
   // تصفير بصمة الصفقات والعمق لتهيئة السهم الجديد بنظافة تامة دون تداخل أو بقاء بيانات السهم السابق
   lastTradesList = [];
+  lastTradesTotalCount = 0;
   lastRenderedTradesSig = '';
   lastDepthData = null;
   lastRenderedDepthSig = '';
@@ -3015,6 +3016,14 @@ async function refreshLivePriceAndTick() {
     currentStockChangePct = chgPct;
 
     if (priceEl && livePrice > 0) {
+      if (res.dataFreshness && res.dataFreshness.isStale) {
+        const staleSec = Math.round(Number(res.dataFreshness.ageMs || 0) / 1000);
+        priceEl.setAttribute('data-stale', '1');
+        priceEl.title = `بيانات متأخرة منذ ${staleSec} ثانية`;
+      } else {
+        priceEl.removeAttribute('data-stale');
+        priceEl.removeAttribute('title');
+      }
       const prevP = prevLivePriceMap.get(sym);
       if (prevP != null && prevP > 0 && Math.abs(livePrice - prevP) >= 0.001) {
         const flashCls = livePrice > prevP ? 'tick-flash-up' : 'tick-flash-down';
@@ -3121,6 +3130,7 @@ async function refreshLivePriceAndTick() {
 function clearIndexDepthAndTrades() {
   lastDepthData = null;
   lastTradesList = [];
+  lastTradesTotalCount = 0;
   lastRenderedTradesSig = '';
 
   const tradesBody = document.getElementById('tradesGridBody');
@@ -3218,14 +3228,16 @@ async function refreshTradesTape() {
   isFetchingTrades = true;
   const reqSeq = symbolSwitchSeq;
   try {
-    const res = await fetchWithTimeout(`/api/halan/trades?symbol=${encodeURIComponent(sym)}`, { signal: getSymbolSignal() }, 20000).then(r => r.json()).catch(() => null);
+    const reqLimit = currentTradesLimit >= 6000 ? 6000 : Math.max(150, currentTradesLimit);
+    const res = await fetchWithTimeout(`/api/halan/trades?symbol=${encodeURIComponent(sym)}&limit=${reqLimit}`, { signal: getSymbolSignal() }, 20000).then(r => r.json()).catch(() => null);
     const activeClean = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
     if (sym !== activeClean || reqSeq !== symbolSwitchSeq) return;
     if (res && res.symbol && res.symbol.toUpperCase() !== activeClean.toUpperCase()) return;
     if (res && res.success && res.trades) {
       getClientSymbolCache(sym).trades = res.trades;
+      lastTradesTotalCount = Number(res.totalTrades || res.trades.length || 0);
       if (res.younitStatus) updateLiveStreamUI(res.younitStatus, res.fallbackReason);
-      renderTradesTape(res.trades, res.streamSource, res.fallbackReason);
+      renderTradesTape(res.trades, res.streamSource, res.fallbackReason, lastTradesTotalCount, res.dataFreshness);
       updateLivePaceBadge(res.trades);
     } else if (!lastTradesList.length) {
       const _tb = document.getElementById('tradesGridBody');
@@ -3494,6 +3506,7 @@ function renderDepthBook(data) {
 
 let currentTradesLimit = 100;
 let lastTradesList = [];
+let lastTradesTotalCount = 0;
 let lastRenderedTradesSig = '';
 
 function toggleAuctionDetailsDrawer(forceState) {
@@ -3520,9 +3533,12 @@ function setTradesDisplayLimit(limit) {
   document.querySelectorAll('.limit-buttons .btn-limit, .tape-limit-pills .btn-limit').forEach(b => {
     b.classList.toggle('active', b.getAttribute('data-limit') === targetAttr);
   });
+  if (isAll && lastTradesTotalCount > lastTradesList.length) {
+    refreshTradesTape();
+  }
   if (lastTradesList.length) {
     lastRenderedTradesSig = ''; // إعادة رسم فوري لتطبيق الحد الجديد
-    renderTradesTape(lastTradesList);
+    renderTradesTape(lastTradesList, null, null, lastTradesTotalCount);
   }
 }
 
@@ -3558,14 +3574,21 @@ function updateLivePaceBadge(tradesInput) {
   }
 }
 
-function renderTradesTape(trades, streamSource = null, fallbackReason = null) {
+function renderTradesTape(trades, streamSource = null, fallbackReason = null, totalCountOverride = null, freshness = null) {
   const countBadge = document.getElementById('tradesBadgeCount');
   const dotEl = document.getElementById('tapeStreamSourceDot');
   const isYounit = streamSource === 'YOUNIT_LIVE';
-  if (dotEl) {
-    dotEl.className = `tape-src-micro-pill ${isYounit ? 'src-live' : 'src-fallback'}`;
-    dotEl.title = isYounit ? 'بث Younit فوري (0ms)' : (fallbackReason || 'بث Halan V39 الاحتياطي');
-    dotEl.innerHTML = isYounit ? '<span class="dot-pulse"></span>0ms' : '<span class="dot-warn"></span>V39';
+  if (dotEl && streamSource !== null) {
+    if (freshness && freshness.isStale) {
+      const ageSec = Math.round(Number(freshness.ageMs || 0) / 1000);
+      dotEl.className = 'tape-src-micro-pill src-stale';
+      dotEl.title = `بيانات متأخرة منذ ${ageSec} ثانية`;
+      dotEl.innerHTML = `<span class="dot-warn"></span>متأخر ${ageSec}ث`;
+    } else {
+      dotEl.className = `tape-src-micro-pill ${isYounit ? 'src-live' : 'src-fallback'}`;
+      dotEl.title = isYounit ? 'بث Younit فوري (0ms)' : (fallbackReason || 'بث Halan V39 الاحتياطي');
+      dotEl.innerHTML = isYounit ? '<span class="dot-pulse"></span>0ms' : '<span class="dot-warn"></span>V39';
+    }
   }
 
   // إذا كانت البيانات القادمة غير صالحة أو فارغة بينما لدينا صفقات معروضة بالفعل لنفس السهم، نحافظ عليها بثبات
@@ -3582,8 +3605,9 @@ function renderTradesTape(trades, streamSource = null, fallbackReason = null) {
   }
 
   lastTradesList = trades;
+  const displayTotal = Math.max(Number(totalCountOverride || 0), lastTradesList.length);
   if (countBadge) {
-    countBadge.innerText = Number(lastTradesList.length).toLocaleString('en-US');
+    countBadge.innerText = Number(displayTotal).toLocaleString('en-US');
   }
 
   const tbody = document.getElementById('tradesGridBody');
@@ -3595,7 +3619,7 @@ function renderTradesTape(trades, streamSource = null, fallbackReason = null) {
   const _mkKey = (t) => t ? `${t.orderNumber || ''}_${t.time}_${t.price}_${t.qty}_${t.type}` : '';
   const _headSig = visibleTrades.slice(0, 5).map(_mkKey).join('|');
   const _tailSig = visibleTrades.length > 5 ? _mkKey(visibleTrades[visibleTrades.length - 1]) : '';
-  const sig = `${lastTradesList.length}:${visibleTrades.length}:${_headSig}:${_tailSig}`;
+  const sig = `${displayTotal}:${lastTradesList.length}:${visibleTrades.length}:${_headSig}:${_tailSig}`;
   if (sig === lastRenderedTradesSig) {
     return;
   }

@@ -13,7 +13,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { GitHubSync, getCairoNow, getCairoOffsetSec, fastCairoParts, getDataDir, getEgxMarketPhase } = require('./infra');
+const { GitHubSync, getCairoNow, getCairoOffsetSec, fastCairoParts, getDataDir, getEgxMarketPhase, isDryRunMode } = require('./infra');
 const { TelegramBot, NotificationLedger } = require('./telegram');
 
 let LightstreamerPkg = null;
@@ -1095,8 +1095,13 @@ const YounitEngine = {
     const healthy = this.isStreamHealthy();
 
     if (healthy) {
-      // تفعيل اشتراك السهم لحظياً في الخلفية (Non-blocking) دون أي تعطيل لسرعة الاستجابة
-      this.ensureSubscribed(clean).catch(() => false);
+      // ضمان الاشتراك في السهم وانتظار لقطة Lightstreamer الأولية لفترة محكومة (<= 420ms) قبل السقوط إلى حالا
+      await this.ensureSubscribed(clean).catch(() => false);
+      if (buf.trades.length === 0 && this.lsConnected && !isDryRunMode()) {
+        for (let w = 0; w < 7 && buf.trades.length === 0; w++) {
+          await new Promise(r => setTimeout(r, 60));
+        }
+      }
 
       if (buf.trades.length > 0) {
         const sortedTrades = this._getSortedTrades(buf);
@@ -1309,7 +1314,11 @@ const YounitEngine = {
           (remainingMs !== null && remainingMs > 0 && remainingMs <= 15 * 60 * 1000)
         );
 
-        const canAuthNow = Date.now() - this.lastAuthAttempt >= 30000;
+        const isMarketActiveNow = getEgxMarketPhase().isMarketActive;
+        const minAuthGap = (this.lastAuthStatus === 400 || this.lastAuthStatus === 401)
+          ? (300000 + Math.floor(Math.random() * 25000))
+          : (isMarketActiveNow ? 45000 : 300000);
+        const canAuthNow = Date.now() - this.lastAuthAttempt >= minAuthGap;
 
         if (shouldProactivelyRenew && canAuthNow) {
           const oldToken = this.accessToken;

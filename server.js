@@ -67,8 +67,21 @@ const SERVER_STABILITY_METRICS = {
   memoryPrunesCount: 0,
   candleCacheHits: 0,
   candleCacheMisses: 0,
-  sharedQuoteHits: 0
+  sharedQuoteHits: 0,
+  eventLoopLagMs: 0,
+  maxEventLoopLagMs: 0
 };
+let _elLagExpectedAt = Date.now() + 5000;
+const _elLagTimer = setInterval(() => {
+  const now = Date.now();
+  const lag = Math.max(0, now - _elLagExpectedAt);
+  SERVER_STABILITY_METRICS.eventLoopLagMs = lag;
+  if (lag > SERVER_STABILITY_METRICS.maxEventLoopLagMs) {
+    SERVER_STABILITY_METRICS.maxEventLoopLagMs = lag;
+  }
+  _elLagExpectedAt = now + 5000;
+}, 5000);
+if (_elLagTimer.unref) _elLagTimer.unref();
 
 process.on("uncaughtException", (err) => {
   SERVER_STABILITY_METRICS.unhandledErrorsCaught += 1;
@@ -530,8 +543,16 @@ const TVLiveStream = {
       }
     }, 15000);
   },
+  _lastOffHoursPollAt: 0,
   async pollRealTimeIndices() {
-    // 1. جلب مؤشر EGX30 اللحظي من Yahoo Finance (^CASE30)
+    if (!isEgxMarketActiveNow()) {
+      const now = Date.now();
+      if (this._lastOffHoursPollAt && (now - this._lastOffHoursPollAt < 180000)) return;
+      this._lastOffHoursPollAt = now;
+    }
+    const yHealthyEgx30 = (typeof YounitEngine !== 'undefined' && typeof YounitEngine.isStreamHealthy === 'function' && YounitEngine.isStreamHealthy() && YounitEngine.indicesStats?.egx30?.updatedAt > Date.now() - 15000);
+    // 1. جلب مؤشر EGX30 اللحظي من Yahoo Finance (^CASE30) فقط إذا لم يتوفر بث Younit اللحظي
+    if (!yHealthyEgx30) {
     try {
       const yRes = await fetch('https://query1.finance.yahoo.com/v8/finance/chart/%5ECASE30?interval=1d&range=1d', {
         headers: { 'User-Agent': 'Mozilla/5.0' },
@@ -555,6 +576,7 @@ const TVLiveStream = {
         }
       }
     } catch (e) {}
+    }
 
     // 2. جلب جميع المؤشرات الرسمية (EGX30, EGX70EWI, EGX100EWI) من خادم البورصة عبر TradingView Scanner
     try {
@@ -686,8 +708,14 @@ const MarketLiquidityTracker = {
     this.pollLiquidity();
     setInterval(() => this.pollLiquidity(), 10000); // تحديث دوري كل 10 ثوانٍ
   },
+  _lastOffHoursPollAt: 0,
   async pollLiquidity() {
     if (this.isFetching) return;
+    if (!isEgxMarketActiveNow()) {
+      const now = Date.now();
+      if (this._lastOffHoursPollAt && (now - this._lastOffHoursPollAt < 180000)) return;
+      this._lastOffHoursPollAt = now;
+    }
     this.isFetching = true;
     try {
       // 1. إذا كان بث Younit الرسمي نشطاً ولديه سيولة البورصة المصرية الكلية (mk1)، نعتمدها فورياً
@@ -748,6 +776,45 @@ function isEgxTradingSessionNow(nowMs = Date.now()) {
 const TV_CANDLES_CACHE = new Map(); // key -> { candles, fetchedAt }
 const TV_CANDLES_INFLIGHT = new Map(); // key -> Promise
 const SYMBOL_TO_TV_TICKER = new Map(); // canonical clean symbol -> exact TradingView symbol
+const TV_WS_SEMAPHORE = {
+  max: 4,
+  active: 0,
+  queue: [],
+  acquire(timeoutMs = 7000) {
+    if (this.active < this.max) {
+      this.active += 1;
+      return Promise.resolve(true);
+    }
+    return new Promise((resolve) => {
+      let done = false;
+      const timer = setTimeout(() => {
+        if (done) return;
+        done = true;
+        const idx = this.queue.indexOf(grant);
+        if (idx !== -1) this.queue.splice(idx, 1);
+        resolve(false);
+      }, timeoutMs);
+      const grant = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        this.active += 1;
+        resolve(true);
+      };
+      this.queue.push(grant);
+    });
+  },
+  release() {
+    if (this.active > 0) this.active -= 1;
+    while (this.active < this.max && this.queue.length > 0) {
+      const next = this.queue.shift();
+      if (next) {
+        next();
+        break;
+      }
+    }
+  }
+};
 const TV_CAIRO_FORMATTER = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Africa/Cairo',
   year: 'numeric',
@@ -784,7 +851,7 @@ function fetchTradingViewCandles(symbol, interval = 'D', count = 300) {
   else if (interval === 'W' || interval === '1wk') resolution = 'W';
   else if (interval === 'M' || interval === '1M' || interval === '1mo') resolution = '1M';
 
-  const bucketCount = count <= 400 ? 400 : (count <= 600 ? 600 : 1800);
+  const bucketCount = count <= 600 ? 600 : 1800;
   const cacheKey = `${tvSymbol}|${resolution}|${bucketCount}`;
   const isDailyOrWeekly = (resolution === 'D' || resolution === 'W' || resolution === '1M' || resolution === 'M');
   const ttlMs = isDailyOrWeekly ? 90000 : (isEgxTradingSessionNow() ? 15000 : 60000);
@@ -803,22 +870,36 @@ function fetchTradingViewCandles(symbol, interval = 'D', count = 300) {
     return Promise.resolve(sliced);
   }
 
+  const sliceWithFreshness = (arr) => {
+    const out = arr.slice(-count).map((c, idx, a) => idx >= a.length - 2 ? { ...c } : c);
+    if (arr && arr._staleFallbackAt) {
+      Object.defineProperty(out, '_staleFallbackAt', { value: arr._staleFallbackAt, enumerable: false });
+    }
+    return out;
+  };
+
   if (TV_CANDLES_INFLIGHT.has(cacheKey)) {
     SERVER_STABILITY_METRICS.candleCacheHits += 1;
-    return TV_CANDLES_INFLIGHT.get(cacheKey).then(arr => arr.slice(-count).map((c, idx, a) => idx >= a.length - 2 ? { ...c } : c));
+    return TV_CANDLES_INFLIGHT.get(cacheKey).then(sliceWithFreshness);
   }
 
   SERVER_STABILITY_METRICS.candleCacheMisses += 1;
-  const fetchPromise = new Promise((resolve) => {
+  const fetchPromise = new Promise(async (resolve) => {
     let ws = null;
     const sessionId = 'cs_' + Math.random().toString(36).substring(2, 12);
     let resolved = false;
+    let acquired = false;
+    let timer = null;
 
     const finish = (candlesArr) => {
       if (resolved) return;
       resolved = true;
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
       TV_CANDLES_INFLIGHT.delete(cacheKey);
+      if (acquired) {
+        acquired = false;
+        TV_WS_SEMAPHORE.release();
+      }
       if (ws) {
         try {
           ws.onopen = null;
@@ -837,13 +918,21 @@ function fetchTradingViewCandles(symbol, interval = 'D', count = 300) {
         TV_CANDLES_CACHE.set(cacheKey, { candles: candlesArr, fetchedAt: Date.now() });
         resolve(candlesArr);
       } else if (cached && cached.candles && cached.candles.length > 0) {
-        resolve(cached.candles);
+        const staleArr = cached.candles.slice();
+        Object.defineProperty(staleArr, '_staleFallbackAt', { value: cached.fetchedAt, enumerable: false });
+        resolve(staleArr);
       } else {
         resolve([]);
       }
     };
 
-    const timer = setTimeout(() => finish([]), 6500);
+    acquired = await TV_WS_SEMAPHORE.acquire(7000);
+    if (!acquired) {
+      finish([]);
+      return;
+    }
+
+    timer = setTimeout(() => finish([]), 6500);
 
     try {
       ws = new WebSocket('wss://data.tradingview.com/socket.io/websocket', {
@@ -939,7 +1028,13 @@ function fetchTradingViewCandles(symbol, interval = 'D', count = 300) {
   });
 
   TV_CANDLES_INFLIGHT.set(cacheKey, fetchPromise);
-  return fetchPromise.then(arr => arr.slice(-count).map((c, idx, a) => idx >= a.length - 2 ? { ...c } : c));
+  return fetchPromise.then(arr => {
+    const out = arr.slice(-count).map((c, idx, a) => idx >= a.length - 2 ? { ...c } : c);
+    if (arr && arr._staleFallbackAt) {
+      Object.defineProperty(out, '_staleFallbackAt', { value: arr._staleFallbackAt, enumerable: false });
+    }
+    return out;
+  });
 }
 
 // دالة توليد ملف CSV بإعدادات اللغة العربية لإكسيل
@@ -1090,20 +1185,28 @@ const HalanBrokerage = {
   },
 
   runtimeTokenOverride: null,
+  _diskTokenCache: { token: null, path: null, readAt: 0 },
   getToken() {
     if (this.runtimeTokenOverride) return this.runtimeTokenOverride;
     // 1. الأولوية لمتغيرات البيئة السرية (Environment Variables) لحماية التوكن أمنياً
     if (process.env.HALAN_ACCESS_TOKEN) {
       return process.env.HALAN_ACCESS_TOKEN.trim();
     }
-    // 2. القراءة من الملف المحلي على جهاز الكمبيوتر (يدعم token و access_token)
+    // 2. القراءة من الملف المحلي مع كاش 30 ثانية لتفادي readFileSync المتكرر في مسار الطلبات
     const tokenFile = getHalanTokenFilePath();
+    const now = Date.now();
+    if (this._diskTokenCache && this._diskTokenCache.path === tokenFile && (now - this._diskTokenCache.readAt < 30000)) {
+      return this._diskTokenCache.token;
+    }
     if (fs.existsSync(tokenFile)) {
       try {
         const data = JSON.parse(fs.readFileSync(tokenFile, 'utf8'));
-        return data.access_token || data.token || null;
+        const tok = data.access_token || data.token || null;
+        this._diskTokenCache = { token: tok, path: tokenFile, readAt: now };
+        return tok;
       } catch (e) {}
     }
+    this._diskTokenCache = { token: null, path: tokenFile, readAt: now };
     return null;
   },
 
@@ -1142,7 +1245,18 @@ const HalanBrokerage = {
       }
 
       const rawText = await res.text();
-      const dataLine = rawText.split('\n').find(l => l.startsWith('data: '));
+      let dataLine = null;
+      if (rawText.startsWith('data: ')) {
+        const nl = rawText.indexOf('\n');
+        dataLine = nl === -1 ? rawText : rawText.slice(0, nl);
+      } else {
+        const idx = rawText.indexOf('\ndata: ');
+        if (idx !== -1) {
+          const start = idx + 1;
+          const nl = rawText.indexOf('\n', start);
+          dataLine = nl === -1 ? rawText.slice(start) : rawText.slice(start, nl);
+        }
+      }
       if (dataLine) {
         const parsedRpc = JSON.parse(dataLine.slice(6));
         if (parsedRpc.error) throw new Error(parsedRpc.error.message || 'خطأ من خادم حالا');
@@ -1272,8 +1386,10 @@ const HalanBrokerage = {
         delete obj[k];
       }
     };
-    trimObjByAge(this.fundamentalsCache, 200, 'fetchedAt');
-    trimObjByAge(this.watchlistQuotesCache, 150, 'fetchedAt');
+    trimObjByAge(this.fundamentalsCache, 200, 'cachedAt');
+    trimObjByAge(this.watchlistQuotesCache, 150, 'cachedAt');
+    trimObjByAge(this.rawQuoteCache, 150, 'fetchedAt');
+    trimObjByAge(this.bboCache, 150, 'fetchedAt');
     const trimSimpleMap = (obj, maxEntries) => {
       if (!obj || typeof obj !== 'object') return;
       const keys = Object.keys(obj);
@@ -1284,6 +1400,7 @@ const HalanBrokerage = {
     };
     trimSimpleMap(this.lastKnownPrice, 600);
     trimSimpleMap(this.stockTradeValues, 600);
+    if (this._diskSlicesCache) trimSimpleMap(this._diskSlicesCache, 15);
   },
 
   // خوارزمية حساب سعر التوازن التقديري لمزاد البورصة (IEP Calculation Engine)
@@ -1544,14 +1661,15 @@ const HalanBrokerage = {
 
       // 2. بناء سجل الأوامر المنفذة كلياً أو جزئياً (V39 Dual-Layer Exact Reconstruction Engine: Future Price Bound + Causal Order Law + Tier Sufficiency + Live Slice Lock)
       orders.sort((a, b) => Number(a.recSerial || 0) - Number(b.recSerial || 0));
-      const orderDateStr = orders.length > 0 && orders[0].orderDate
-        ? new Date(Number(orders[0].orderDate)).toISOString().slice(0, 10)
+      const reconOrders = orders.length > 8000 ? orders.slice(-8000) : orders;
+      const orderDateStr = reconOrders.length > 0 && reconOrders[0].orderDate
+        ? new Date(Number(reconOrders[0].orderDate)).toISOString().slice(0, 10)
         : null;
 
       const prelimBasePrice = openPrice > 0 ? openPrice : (refPrice > 0 ? refPrice : lastPrice);
       const pool = [];
 
-      for (const o of orders) {
+      for (const o of reconOrders) {
         const act = String(o.orderAction || "").toLowerCase();
         if (act === "inactivestop") continue;
 
@@ -1676,26 +1794,40 @@ const HalanBrokerage = {
 
       pool.sort((a, b) => a.recSerial - b.recSerial);
 
-      // نظرية حد السعر المستقبلي (Future Price Bound Theorem - O(1) Lookup Precomputation)
-      const matchedWithPrice = pool.filter(m => m.act === "matched" && m.orderPrice > 0);
+      // نظرية حد السعر المستقبلي (Future Price Bound Theorem - O(N log N) Sorted Binary-Search Precomputation)
+      const matchedDesc = pool
+        .filter(m => m.act === "matched" && m.orderPrice > 0)
+        .sort((a, b) => b.rawExec - a.rawExec);
       for (const o of pool) {
         o.blockedUntilTs = 0;
         o.anyFutureDropTs = 0;
         o.anyFutureRiseTs = 0;
-        if (o.isLiveSlice || o.orderPrice <= 0) continue;
-        for (const m of matchedWithPrice) {
-          if (m.rawExec <= o.rawExec) {
-            if (o.type === "buy" && m.orderPrice < o.orderPrice - 0.0001) {
-              if (m.rawExec > o.anyFutureDropTs) o.anyFutureDropTs = m.rawExec;
-              if (o.act === "matched" && !m.isImmediate && m.type === "buy" && m.rawExec < o.rawExec && m.rawExec > o.blockedUntilTs) {
-                o.blockedUntilTs = m.rawExec;
-              }
-            } else if (o.type === "sell" && m.orderPrice > o.orderPrice + 0.0001) {
-              if (m.rawExec > o.anyFutureRiseTs) o.anyFutureRiseTs = m.rawExec;
-              if (o.act === "matched" && !m.isImmediate && m.type === "sell" && m.rawExec < o.rawExec && m.rawExec > o.blockedUntilTs) {
-                o.blockedUntilTs = m.rawExec;
-              }
+        if (o.isLiveSlice || o.orderPrice <= 0 || matchedDesc.length === 0) continue;
+        let lo = 0, hi = matchedDesc.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (matchedDesc[mid].rawExec > o.rawExec) lo = mid + 1;
+          else hi = mid;
+        }
+        const needBlocked = o.act === "matched";
+        let foundAny = false;
+        let foundBlocked = !needBlocked;
+        for (let k = lo; k < matchedDesc.length; k++) {
+          const m = matchedDesc[k];
+          if (o.type === "buy" && m.orderPrice < o.orderPrice - 0.0001) {
+            if (!foundAny) { o.anyFutureDropTs = m.rawExec; foundAny = true; }
+            if (!foundBlocked && !m.isImmediate && m.type === "buy" && m.rawExec < o.rawExec) {
+              o.blockedUntilTs = m.rawExec;
+              foundBlocked = true;
             }
+            if (foundAny && foundBlocked) break;
+          } else if (o.type === "sell" && m.orderPrice > o.orderPrice + 0.0001) {
+            if (!foundAny) { o.anyFutureRiseTs = m.rawExec; foundAny = true; }
+            if (!foundBlocked && !m.isImmediate && m.type === "sell" && m.rawExec < o.rawExec) {
+              o.blockedUntilTs = m.rawExec;
+              foundBlocked = true;
+            }
+            if (foundAny && foundBlocked) break;
           }
         }
       }
@@ -1722,20 +1854,50 @@ const HalanBrokerage = {
 
       const auctionMatched = pool.filter(e => e.act === "matched" && e.timeStr === "10:00:00");
       if (auctionMatched.length > 0 && openPrice <= 0) {
-        const aBuys = auctionMatched.filter(b => b.type === "buy" && b.orderPrice > 0);
-        const aSells = auctionMatched.filter(s => s.type === "sell" && s.orderPrice > 0);
-        if (aBuys.length && aSells.length) {
-          openPrice = Number(((Math.min(...aBuys.map(b => b.orderPrice)) + Math.max(...aSells.map(s => s.orderPrice))) / 2).toFixed(3));
+        let minBuyP = Infinity, maxSellP = -Infinity, hasABuy = false, hasASell = false;
+        for (const e of auctionMatched) {
+          if (e.orderPrice > 0) {
+            if (e.type === "buy") { hasABuy = true; if (e.orderPrice < minBuyP) minBuyP = e.orderPrice; }
+            else if (e.type === "sell") { hasASell = true; if (e.orderPrice > maxSellP) maxSellP = e.orderPrice; }
+          }
+        }
+        if (hasABuy && hasASell) {
+          openPrice = Number(((minBuyP + maxSellP) / 2).toFixed(3));
         }
       }
 
       let prevailingPrice = openPrice > 0 ? openPrice : (refPrice > 0 ? refPrice : (lastPrice || 10.0));
       const fills = [];
+      const crossCandidates = pool.filter(o => !o.isExtremeLimit && !o.isLiveSlice).sort((a, b) => a.rawReg - b.rawReg);
+      const buyPool = pool.filter(o => o.type === "buy").sort((a, b) => a.rawReg - b.rawReg);
+      const sellPool = pool.filter(o => o.type === "sell").sort((a, b) => a.rawReg - b.rawReg);
+
+      const findLowerRegIdx = (arr, minTs) => {
+        let lo = 0, hi = arr.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >>> 1;
+          if (arr[mid].rawReg < minTs) lo = mid + 1;
+          else hi = mid;
+        }
+        return lo;
+      };
+
+      let crossPtr = 0;
+      const liveCross = [];
+      let buyPtr = 0;
+      const liveBuys = [];
+      let sellPtr = 0;
+      const liveSells = [];
+      let lastCrossTs = -1;
+      let lastCrossPrice = NaN;
 
       const updateCrossedFlags = (execTs, price) => {
-        for (const o of pool) {
-          if (o.remQty <= 0 || o.isExtremeLimit || o.uncrossedReady || o.isLiveSlice) continue;
-          if (o.rawReg <= execTs && o.rawExec > execTs && o.remQty === o.execVol) {
+        if (execTs === lastCrossTs && Math.abs(price - lastCrossPrice) < 0.00001) return;
+        lastCrossTs = execTs;
+        lastCrossPrice = price;
+        for (const o of liveCross) {
+          if (o.remQty <= 0 || o.uncrossedReady || o.remQty !== o.execVol) continue;
+          if (o.rawExec > execTs) {
             if (o.type === "buy") {
               if (o.orderPrice > price + 0.0001) {
                 o.crossedAfterReg = true;
@@ -1755,8 +1917,6 @@ const HalanBrokerage = {
         }
       };
 
-      const buyPool = pool.filter(o => o.type === "buy");
-      const sellPool = pool.filter(o => o.type === "sell");
       const timeGroupMap = new Map();
       for (const ev of pool) {
         if (ev.act === "matched" && ev.timeStr >= "10:00:00" && ev.timeStr <= "14:30:00") {
@@ -1767,10 +1927,51 @@ const HalanBrokerage = {
         }
       }
       const sortedTimes = Array.from(timeGroupMap.keys()).sort();
+      const minFutureExecTs = new Array(sortedTimes.length);
+      for (let i = sortedTimes.length - 1; i >= 0; i--) {
+        const tsVal = timeGroupMap.get(sortedTimes[i]).execTs;
+        minFutureExecTs[i] = i === sortedTimes.length - 1 ? tsVal : Math.min(tsVal, minFutureExecTs[i + 1]);
+      }
 
-      for (const timeStr of sortedTimes) {
+      for (let tIdx = 0; tIdx < sortedTimes.length; tIdx++) {
+        const timeStr = sortedTimes[tIdx];
         const tg = timeGroupMap.get(timeStr);
         const execTs = tg.execTs;
+        const minRemTs = minFutureExecTs[tIdx];
+
+        while (crossPtr < crossCandidates.length && crossCandidates[crossPtr].rawReg <= execTs) {
+          const c = crossCandidates[crossPtr++];
+          if (c.remQty > 0 && c.remQty === c.execVol && !c.uncrossedReady && c.rawExec > minRemTs) liveCross.push(c);
+        }
+        while (buyPtr < buyPool.length && buyPool[buyPtr].rawReg <= execTs) {
+          const b = buyPool[buyPtr++];
+          if (b.remQty > 0 && (b.act !== "matched" || b.rawExec > minRemTs)) liveBuys.push(b);
+        }
+        while (sellPtr < sellPool.length && sellPool[sellPtr].rawReg <= execTs) {
+          const s = sellPool[sellPtr++];
+          if (s.remQty > 0 && (s.act !== "matched" || s.rawExec > minRemTs)) liveSells.push(s);
+        }
+        if ((tIdx & 7) === 0) {
+          let wc = 0;
+          for (let i = 0; i < liveCross.length; i++) {
+            const c = liveCross[i];
+            if (c.remQty > 0 && c.remQty === c.execVol && !c.uncrossedReady && c.rawExec > minRemTs) liveCross[wc++] = c;
+          }
+          liveCross.length = wc;
+          let wb = 0;
+          for (let i = 0; i < liveBuys.length; i++) {
+            const b = liveBuys[i];
+            if (b.remQty > 0 && (b.act !== "matched" || b.rawExec > minRemTs)) liveBuys[wb++] = b;
+          }
+          liveBuys.length = wb;
+          let ws = 0;
+          for (let i = 0; i < liveSells.length; i++) {
+            const s = liveSells[i];
+            if (s.remQty > 0 && (s.act !== "matched" || s.rawExec > minRemTs)) liveSells[ws++] = s;
+          }
+          liveSells.length = ws;
+        }
+
         const matchedBuys = tg.buys.filter(e => e.remQty > 0);
         const matchedSells = tg.sells.filter(e => e.remQty > 0);
 
@@ -1805,9 +2006,9 @@ const HalanBrokerage = {
           }
           for (const remOrd of [...matchedBuys, ...matchedSells]) {
             if (remOrd.remQty <= 0) continue;
-            const counterType = remOrd.type === "buy" ? "sell" : "buy";
-            const partials = pool
-              .filter(p => p.type === counterType && p.remQty > 0 && p.rawReg <= execTs && Math.abs(p.orderPrice - aucPrice) < 0.001 && (p.act !== "matched" || p.remQty > remOrd.remQty))
+            const counterSide = remOrd.type === "buy" ? liveSells : liveBuys;
+            const partials = counterSide
+              .filter(p => p.remQty > 0 && Math.abs(p.orderPrice - aucPrice) < 0.001 && (p.act !== "matched" || p.remQty > remOrd.remQty))
               .sort((a, b) => a.rawExec - b.rawExec || a.numId - b.numId);
             for (const p of partials) {
               if (remOrd.remQty <= 0) break;
@@ -1826,8 +2027,9 @@ const HalanBrokerage = {
               updateCrossedFlags(execTs, aucPrice);
               remOrd.remQty -= q;
               p.remQty -= q;
-              for (const o of pool) {
-                if (o.type === remOrd.type && o.remQty === o.execVol && o.rawReg <= execTs && o.rawExec > execTs && Math.abs(o.orderPrice - aucPrice) < 0.0001) {
+              const sameSide = remOrd.type === "buy" ? liveBuys : liveSells;
+              for (const o of sameSide) {
+                if (o.remQty === o.execVol && o.rawExec > execTs && Math.abs(o.orderPrice - aucPrice) < 0.0001) {
                   o.crossedAfterReg = true;
                 }
               }
@@ -1837,8 +2039,8 @@ const HalanBrokerage = {
         }
 
         // 2.2 التداول المستمر (Continuous Trading - Bipartite Survival & Monotonic Sweep)
-        for (const o of pool) {
-          if (o.remQty <= 0 || o.isExtremeLimit || !o.crossedAfterReg || o.isLiveSlice) continue;
+        for (const o of liveCross) {
+          if (o.remQty <= 0 || !o.crossedAfterReg) continue;
           if (o.rawReg < execTs && o.rawExec > execTs && o.remQty === o.execVol) {
             if (o.type === "buy" && o.orderPrice <= prevailingPrice + 0.011) {
               const hasFutureDrop = o.anyFutureDropTs > execTs;
@@ -1853,15 +2055,31 @@ const HalanBrokerage = {
         const startPrevailingPrice = prevailingPrice;
         const secFills = [];
 
-        const maxMatchedSellP = matchedSells.length > 0 ? Math.max(...matchedSells.map(s => s.orderPrice || prevailingPrice)) : 0;
-        const minMatchedBuyP = matchedBuys.length > 0 ? Math.min(...matchedBuys.map(b => b.orderPrice || prevailingPrice)) : Infinity;
+        let maxMatchedSellP = 0;
+        for (const s of matchedSells) { const sp = s.orderPrice || prevailingPrice; if (sp > maxMatchedSellP) maxMatchedSellP = sp; }
+        let minMatchedBuyP = Infinity;
+        for (const b of matchedBuys) { const bp = b.orderPrice || prevailingPrice; if (bp < minMatchedBuyP) minMatchedBuyP = bp; }
 
-        const newTakerBuys = (matchedSells.length > 0 && matchedBuys.length === 0)
-          ? pool.filter(e => e.type === "buy" && e.remQty > 0 && Math.abs(e.rawReg - execTs) <= 1000 && e.rawExec > execTs && e.orderPrice > 0 && Math.abs(e.orderPrice - maxMatchedSellP) < 0.001)
-          : [];
-        const newTakerSells = (matchedBuys.length > 0 && matchedSells.length === 0)
-          ? pool.filter(e => e.type === "sell" && e.remQty > 0 && Math.abs(e.rawReg - execTs) <= 1000 && e.rawExec > execTs && e.orderPrice > 0 && Math.abs(e.orderPrice - minMatchedBuyP) < 0.001)
-          : [];
+        const newTakerBuys = [];
+        if (matchedSells.length > 0 && matchedBuys.length === 0) {
+          for (let idx = findLowerRegIdx(buyPool, execTs - 1000); idx < buyPool.length; idx++) {
+            const e = buyPool[idx];
+            if (e.rawReg > execTs + 1000) break;
+            if (e.remQty > 0 && e.rawExec > execTs && e.orderPrice > 0 && Math.abs(e.orderPrice - maxMatchedSellP) < 0.001) {
+              newTakerBuys.push(e);
+            }
+          }
+        }
+        const newTakerSells = [];
+        if (matchedBuys.length > 0 && matchedSells.length === 0) {
+          for (let idx = findLowerRegIdx(sellPool, execTs - 1000); idx < sellPool.length; idx++) {
+            const e = sellPool[idx];
+            if (e.rawReg > execTs + 1000) break;
+            if (e.remQty > 0 && e.rawExec > execTs && e.orderPrice > 0 && Math.abs(e.orderPrice - minMatchedBuyP) < 0.001) {
+              newTakerSells.push(e);
+            }
+          }
+        }
 
         const activeBuysHere = [...matchedBuys, ...newTakerBuys];
         const activeSellsHere = [...matchedSells, ...newTakerSells];
@@ -1895,8 +2113,10 @@ const HalanBrokerage = {
           } else {
             const hasImmBuy = activeBuysHere.some(b => Math.abs(b.rawReg - execTs) <= 1000);
             const hasImmSell = activeSellsHere.some(s => Math.abs(s.rawReg - execTs) <= 1000);
-            const maxBuyId = Math.max(...activeBuysHere.map(b => b.numId));
-            const maxSellId = Math.max(...activeSellsHere.map(s => s.numId));
+            let maxBuyId = -Infinity;
+            for (const b of activeBuysHere) { if (b.numId > maxBuyId) maxBuyId = b.numId; }
+            let maxSellId = -Infinity;
+            for (const s of activeSellsHere) { if (s.numId > maxSellId) maxSellId = s.numId; }
             const takerIsBuy = (hasImmBuy && !hasImmSell) ? true : ((!hasImmBuy && hasImmSell) ? false : (maxBuyId > maxSellId));
 
             if (takerIsBuy) {
@@ -1964,61 +2184,44 @@ const HalanBrokerage = {
         }
 
         // المرحلة 2b: مطابقة أوامر البيع المكتملة في هذه الثانية مع أوامر الشراء الكامنة في الدفتر (4-Tier Standing & Survival Filter)
-        const posMatchedBuys = matchedBuys.filter(b => b.orderPrice > 0).map(b => b.orderPrice);
-        const minBuyP = posMatchedBuys.length > 0 ? Math.min(...posMatchedBuys) : 0;
+        let minBuyP = Infinity;
+        for (const b of matchedBuys) { if (b.orderPrice > 0 && b.orderPrice < minBuyP) minBuyP = b.orderPrice; }
+        if (minBuyP === Infinity) minBuyP = 0;
         for (const s of matchedSells) {
           if (s.remQty <= 0) continue;
           let stepDownCeiling = minBuyP;
           if (minBuyP > 0 && s.orderPrice > 0 && s.orderPrice < minBuyP - 0.0001) {
             stepDownCeiling = minBuyP;
-            for (const o of pool) {
-              if (o.type === "buy" && o.remQty === o.execVol && o.rawReg <= execTs && o.rawExec > execTs && o.orderPrice > minBuyP + 0.0001) {
+            for (const o of liveBuys) {
+              if (o.remQty === o.execVol && o.rawExec > execTs && o.orderPrice > minBuyP + 0.0001) {
                 o.crossedAfterReg = true;
               }
             }
           }
 
-          let restingBuys = buyPool.filter(b =>
-            b.rawReg <= execTs && !(s.isImmediate && b.act !== "matched" && b.numId > s.numId) &&
-            (b.act !== "matched" || b.rawExec > execTs) &&
-            (
-              (b.act !== "matched" && b.remQty === s.remQty && (b.orderPrice > 0 || s.orderPrice === 0)) ||
-              (
-                b.orderPrice > 0 &&
-                (b.remQty < b.execVol || (!b.crossedAfterReg && execTs > b.blockedUntilTs)) &&
-                (b.act !== "matched" ? b.remQty > 0 : b.remQty > s.remQty) &&
-                (s.orderPrice === 0 || b.orderPrice >= s.orderPrice - 0.001) &&
-                (stepDownCeiling === 0 || b.orderPrice <= stepDownCeiling + 0.0005)
-              )
-            )
-          );
-          if (restingBuys.length === 0) {
-            restingBuys = buyPool.filter(b =>
-              b.orderPrice > 0 &&
+          const t1 = [], t2 = [], t3 = [], t4 = [];
+          const lateExtreme = timeStr >= "14:15:00";
+          for (const b of liveBuys) {
+            if (b.remQty <= 0) continue;
+            if (s.isImmediate && b.act !== "matched" && b.numId > s.numId) continue;
+            if (b.act === "matched" && b.rawExec <= execTs) continue;
+            const notMatchedOrGtS = (b.act !== "matched" || b.remQty > s.remQty);
+            const standingCompat = b.orderPrice > 0 &&
               (b.remQty < b.execVol || (!b.crossedAfterReg && execTs > b.blockedUntilTs)) &&
-              b.remQty > 0 &&
-              b.rawReg <= execTs && !(s.isImmediate && b.act !== "matched" && b.numId > s.numId) &&
-              (b.act !== "matched" || b.rawExec > execTs) &&
               (s.orderPrice === 0 || b.orderPrice >= s.orderPrice - 0.001) &&
-              (stepDownCeiling === 0 || b.orderPrice <= stepDownCeiling + 0.0005)
-            );
+              (stepDownCeiling === 0 || b.orderPrice <= stepDownCeiling + 0.0005);
+            if ((b.act !== "matched" && b.remQty === s.remQty && (b.orderPrice > 0 || s.orderPrice === 0)) || (standingCompat && notMatchedOrGtS)) {
+              t1.push(b);
+            } else if (t1.length === 0) {
+              if (standingCompat) {
+                t2.push(b);
+              } else if (t2.length === 0 && (b.orderPrice > 0 || (lateExtreme && b.isExtremeLimit))) {
+                if (notMatchedOrGtS) t3.push(b);
+                else if (t3.length === 0) t4.push(b);
+              }
+            }
           }
-          if (restingBuys.length === 0) {
-            restingBuys = buyPool.filter(b =>
-              (b.orderPrice > 0 || (timeStr >= "14:15:00" && b.isExtremeLimit)) &&
-              (b.act !== "matched" ? b.remQty > 0 : b.remQty > s.remQty) &&
-              b.rawReg <= execTs && !(s.isImmediate && b.act !== "matched" && b.numId > s.numId) &&
-              (b.act !== "matched" || b.rawExec > execTs)
-            );
-          }
-          if (restingBuys.length === 0) {
-            restingBuys = buyPool.filter(b =>
-              (b.orderPrice > 0 || (timeStr >= "14:15:00" && b.isExtremeLimit)) &&
-              b.remQty > 0 &&
-              b.rawReg <= execTs && !(s.isImmediate && b.act !== "matched" && b.numId > s.numId) &&
-              (b.act !== "matched" || b.rawExec > execTs)
-            );
-          }
+          const restingBuys = t1.length > 0 ? t1 : (t2.length > 0 ? t2 : (t3.length > 0 ? t3 : t4));
           restingBuys.sort((a, b) => {
             const aExQty = (a.act !== "matched" && a.remQty === s.remQty) ? 0 : 1;
             const bExQty = (b.act !== "matched" && b.remQty === s.remQty) ? 0 : 1;
@@ -2100,51 +2303,46 @@ const HalanBrokerage = {
         }
 
         // المرحلة 2c: مطابقة أوامر الشراء المكتملة في هذه الثانية مع أوامر البيع الكامنة في الدفتر (4-Tier Standing & Survival Filter)
-        const posMatchedSells = matchedSells.filter(s => s.orderPrice > 0).map(s => s.orderPrice);
-        const maxSellP = posMatchedSells.length > 0 ? Math.max(...posMatchedSells) : 0;
+        let maxSellP = 0;
+        for (const s of matchedSells) { if (s.orderPrice > maxSellP) maxSellP = s.orderPrice; }
         for (const b of matchedBuys) {
           if (b.remQty <= 0) continue;
           let stepUpFloor = (b.orderPrice > 0 && maxSellP > b.orderPrice + 0.0001) ? b.orderPrice : maxSellP;
-          let restingSells = sellPool.filter(s =>
-            s.orderPrice > 0 &&
-            (s.remQty < s.execVol || (!s.crossedAfterReg && execTs > s.blockedUntilTs)) &&
-            (s.act !== "matched" ? s.remQty > 0 : s.remQty > b.remQty) &&
-            s.rawReg <= execTs && !(b.isImmediate && s.act !== "matched" && s.numId > b.numId) &&
-            (s.act !== "matched" || s.rawExec > execTs) &&
-            (b.orderPrice === 0 || s.orderPrice <= b.orderPrice + 0.001) &&
-            (stepUpFloor === 0 || s.orderPrice >= stepUpFloor - 0.001)
-          );
-          if (restingSells.length === 0) {
-            restingSells = sellPool.filter(s =>
-              s.orderPrice > 0 &&
+          const t1 = [], t2 = [], t3 = [], t4 = [];
+          let t1Sum = 0, t2Sum = 0, hasModSurvivor = false;
+          const lateExtreme = timeStr >= "14:15:00";
+          for (const s of liveSells) {
+            if (s.remQty <= 0) continue;
+            if (s.act === "matched" && s.rawExec <= execTs) continue;
+            if (!hasModSurvivor && s.act === "matched" && s.orderPrice > 0 && b.orderPrice > 0 && s.orderPrice < b.orderPrice - 0.001 && s.remQty > b.remQty) {
+              hasModSurvivor = true;
+            }
+            if (b.isImmediate && s.act !== "matched" && s.numId > b.numId) continue;
+            const notMatchedOrGtB = (s.act !== "matched" || s.remQty > b.remQty);
+            const standingCompat = s.orderPrice > 0 &&
               (s.remQty < s.execVol || (!s.crossedAfterReg && execTs > s.blockedUntilTs)) &&
-              s.remQty > 0 &&
-              s.rawReg <= execTs && !(b.isImmediate && s.act !== "matched" && s.numId > b.numId) &&
-              (s.act !== "matched" || s.rawExec > execTs) &&
               (b.orderPrice === 0 || s.orderPrice <= b.orderPrice + 0.001) &&
-              (stepUpFloor === 0 || s.orderPrice >= stepUpFloor - 0.001)
-            );
+              (stepUpFloor === 0 || s.orderPrice >= stepUpFloor - 0.001);
+            if (standingCompat && notMatchedOrGtB) {
+              t1.push(s);
+              t1Sum += s.remQty;
+            } else if (t1.length === 0) {
+              if (standingCompat) {
+                t2.push(s);
+                t2Sum += s.remQty;
+              } else if (t2.length === 0) {
+                if (notMatchedOrGtB && (s.orderPrice > 0 || (s.isExtremeLimit && (lateExtreme || (s.act !== "matched" && s.remQty === b.remQty))))) {
+                  t3.push(s);
+                } else if (t3.length === 0 && (s.orderPrice > 0 || (lateExtreme && s.isExtremeLimit))) {
+                  t4.push(s);
+                }
+              }
+            }
           }
-          if (restingSells.length > 0 && restingSells.reduce((acc, s) => acc + s.remQty, 0) < b.remQty) {
-            const hasModSurvivor = sellPool.some(s => s.orderPrice > 0 && b.orderPrice > 0 && s.orderPrice < b.orderPrice - 0.001 && s.remQty > b.remQty && s.rawReg <= execTs && s.act === "matched" && s.rawExec > execTs);
-            if (hasModSurvivor) restingSells = [];
-          }
-          if (restingSells.length === 0) {
-            restingSells = sellPool.filter(s =>
-              (s.orderPrice > 0 || (s.isExtremeLimit && (timeStr >= "14:15:00" || (s.act !== "matched" && s.remQty === b.remQty)))) &&
-              (s.act !== "matched" ? s.remQty > 0 : s.remQty > b.remQty) &&
-              s.rawReg <= execTs && !(b.isImmediate && s.act !== "matched" && s.numId > b.numId) &&
-              (s.act !== "matched" || s.rawExec > execTs)
-            );
-          }
-          if (restingSells.length === 0) {
-            restingSells = sellPool.filter(s =>
-              (s.orderPrice > 0 || (timeStr >= "14:15:00" && s.isExtremeLimit)) &&
-              s.remQty > 0 &&
-              s.rawReg <= execTs && !(b.isImmediate && s.act !== "matched" && s.numId > b.numId) &&
-              (s.act !== "matched" || s.rawExec > execTs)
-            );
-          }
+          let restingSells = t1.length > 0 ? t1 : t2;
+          const restingSum = t1.length > 0 ? t1Sum : t2Sum;
+          if (restingSells.length > 0 && restingSum < b.remQty && hasModSurvivor) restingSells = [];
+          if (restingSells.length === 0) restingSells = t3.length > 0 ? t3 : t4;
           restingSells.sort((a, s2) => {
             const aExQty = (a.act !== "matched" && a.remQty === b.remQty) ? 0 : 1;
             const bExQty = (s2.act !== "matched" && s2.remQty === b.remQty) ? 0 : 1;
@@ -3167,7 +3365,27 @@ const server = http.createServer(async (req, res) => {
       renderSyncConfigured: Boolean((process.env.RENDER_API_KEY || '').trim() && (process.env.RENDER_SERVICE_ID || '').trim()),
       cronSecretConfigured: Boolean((process.env.CRON_SECRET || '').trim()),
       customPinConfigured: Boolean((process.env.APP_PIN || '').trim()),
+      tvWsActive: TV_WS_SEMAPHORE.active,
+      tvWsQueued: TV_WS_SEMAPHORE.queue.length,
       stabilityMetrics: SERVER_STABILITY_METRICS
+    });
+    return;
+  }
+
+  // API 8.05: فحص الجاهزية الفعلي (Readiness Probe: الرام + استجابة Event Loop)
+  if (pathname === '/api/ready') {
+    const mem = process.memoryUsage();
+    const rssMB = Math.round(mem.rss / 1048576);
+    const lagMs = Number(SERVER_STABILITY_METRICS.eventLoopLagMs || 0);
+    const ready = rssMB < 450 && lagMs < 3000;
+    sendJsonResponse(req, res, ready ? 200 : 503, {
+      success: ready,
+      ready,
+      rssMB,
+      eventLoopLagMs: lagMs,
+      tvWsActive: TV_WS_SEMAPHORE.active,
+      tvWsQueued: TV_WS_SEMAPHORE.queue.length,
+      uptimeSec: Math.round(process.uptime())
     });
     return;
   }
@@ -3682,8 +3900,11 @@ const server = http.createServer(async (req, res) => {
         candles = await fetchTradingViewCandles(symbol, interval, count).catch(() => []);
       }
       // دمج بيانات وصفقات حالا اللحظية الحية لكسر تأخير الـ 15 دقيقة
+      const staleAt = candles && candles._staleFallbackAt ? candles._staleFallbackAt : 0;
       candles = await enrichCandlesWithHalanRealtime(symbol, interval, candles);
       const lastC = candles.length ? candles[candles.length - 1] : null;
+      const isStale = Boolean(staleAt > 0);
+      const ageMs = staleAt > 0 ? Math.max(0, Date.now() - staleAt) : 0;
       sendJsonResponse(req, res, 200, {
         symbol,
         interval,
@@ -3693,7 +3914,9 @@ const server = http.createServer(async (req, res) => {
           latestPrice: lastC ? lastC.close : 0,
           eventTime: lastC ? lastC.time * 1000 : 0,
           receivedAt: Date.now(),
-          status: 'LIVE'
+          ageMs,
+          isStale,
+          status: isStale ? 'STALE' : (isEgxMarketActiveNow() ? 'LIVE' : 'CLOSED_SNAPSHOT')
         }
       });
     } catch (err) {
@@ -4021,6 +4244,12 @@ const server = http.createServer(async (req, res) => {
       const spread = (bestBid > 0 && bestAsk > 0) ? Number((bestAsk - bestBid).toFixed(2)) : 0;
       const spreadPct = (bestBid > 0 && spread > 0) ? Number(((spread / bestBid) * 100).toFixed(2)) : 0;
 
+      const quoteSource = younitSummary ? 'YOUNIT_LIVE' : (halanQuote ? 'HALAN_V39' : 'LAST_KNOWN_CACHE');
+      const quoteAgeMs = younitSummary
+        ? Math.max(0, Date.now() - Number(younitSummary.updatedAt || Date.now()))
+        : ((isin && HalanBrokerage.rawQuoteCache[isin]?.fetchedAt) ? Math.max(0, Date.now() - HalanBrokerage.rawQuoteCache[isin].fetchedAt) : 0);
+      const isLiveStale = Boolean(!younitSummary && !halanQuote && isEgxMarketActiveNow() && lastPrice > 0);
+
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({
         success: true,
@@ -4033,7 +4262,14 @@ const server = http.createServer(async (req, res) => {
         spread,
         spreadPct,
         marketLiquidity: liveLiq,
-        serverTime: Date.now()
+        serverTime: Date.now(),
+        dataFreshness: {
+          receivedAt: Date.now(),
+          ageMs: quoteAgeMs,
+          isStale: isLiveStale,
+          source: quoteSource,
+          status: isLiveStale ? 'STALE' : (isEgxMarketActiveNow() ? 'LIVE' : 'CLOSED_SNAPSHOT')
+        }
       }));
     } catch (e) {
       res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -4178,11 +4414,33 @@ const server = http.createServer(async (req, res) => {
       }
 
       const payload = await HalanBrokerage.depthInFlight[flightKey];
-      sendJsonResponse(req, res, 200, payload);
+      const depthCachedAt = (isin && HalanBrokerage.depthCache[isin]?.cachedAt) || Date.now();
+      const depthAgeMs = Math.max(0, Date.now() - depthCachedAt);
+      const depthIsStale = Boolean(isEgxMarketActiveNow() && depthAgeMs > 15000);
+      sendJsonResponse(req, res, 200, {
+        ...payload,
+        dataFreshness: {
+          receivedAt: Date.now(),
+          ageMs: depthAgeMs,
+          isStale: depthIsStale,
+          source: 'HALAN_DEPTH',
+          status: depthIsStale ? 'STALE' : (isEgxMarketActiveNow() ? 'LIVE' : 'CLOSED_SNAPSHOT')
+        }
+      });
     } catch (e) {
       if (isin && HalanBrokerage.depthCache[isin]) {
+        const staleAgeMs = Math.max(0, Date.now() - Number(HalanBrokerage.depthCache[isin].cachedAt || Date.now()));
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify(HalanBrokerage.depthCache[isin].data));
+        res.end(JSON.stringify({
+          ...HalanBrokerage.depthCache[isin].data,
+          dataFreshness: {
+            receivedAt: Date.now(),
+            ageMs: staleAgeMs,
+            isStale: isEgxMarketActiveNow(),
+            source: 'DEPTH_CACHE_FALLBACK',
+            status: isEgxMarketActiveNow() ? 'STALE' : 'CLOSED_SNAPSHOT'
+          }
+        }));
         return;
       }
       const cleanSym = HalanBrokerage.cleanSymbol(symbol);
@@ -4360,17 +4618,31 @@ const server = http.createServer(async (req, res) => {
         }));
         return;
       }
+      const reqLimit = parseInt(reqUrl.searchParams.get('limit') || '0', 10);
       const isin = await HalanBrokerage.resolveIsin(clean);
       const hybrid = await YounitEngine.getTradesWithFailover(clean, isin, () => HalanBrokerage.getTrades(isin, clean));
 
-      // أثناء بث Younit الحقيقي، نحدث إحصائيات تدفق الأوامر ونسبة السحب من سجل الأوامر في الخلفية بأقل استهلاك للمعالج
+      // أثناء بث Younit الحقيقي، نحدث إحصائيات تدفق الأوامر من سجل الأوامر بتوازن concurrency <= 2 وكل 60 ثانية
       if (hybrid.source === 'YOUNIT_LIVE' && isin) {
         const ramEntry = SessionRamStore.stocks.get(clean);
         const ofAge = ramEntry?.orderFlow?.updatedAt ? (Date.now() - ramEntry.orderFlow.updatedAt) : Infinity;
-        if (!ramEntry?.orderFlow || ofAge > 30000) {
-          HalanBrokerage.getTrades(isin, clean, { orderFlowOnly: true }).catch(() => {});
+        global._bgOrderFlowInFlight = global._bgOrderFlowInFlight || 0;
+        if ((!ramEntry?.orderFlow || ofAge > 60000) && global._bgOrderFlowInFlight < 2) {
+          global._bgOrderFlowInFlight += 1;
+          HalanBrokerage.getTrades(isin, clean, { orderFlowOnly: true })
+            .catch(() => {})
+            .finally(() => { global._bgOrderFlowInFlight = Math.max(0, (global._bgOrderFlowInFlight || 1) - 1); });
         }
       }
+
+      const allTrades = Array.isArray(hybrid.trades) ? hybrid.trades : [];
+      const outTrades = (reqLimit > 0 && allTrades.length > reqLimit)
+        ? allTrades.slice(0, Math.min(6000, reqLimit))
+        : allTrades;
+      const totalTrades = Math.max(Number(hybrid.totalTrades || 0), allTrades.length);
+      const latestTradeAt = allTrades.length ? Number(allTrades[0].time || 0) : 0;
+      const tradesAgeMs = latestTradeAt > 0 ? Math.max(0, Date.now() - latestTradeAt) : 0;
+      const tradesStale = Boolean(hybrid.source !== 'YOUNIT_LIVE' && isEgxMarketActiveNow() && isin && HalanBrokerage.tradesCache[isin] && (Date.now() - Number(HalanBrokerage.tradesCache[isin].lastFetched || 0) > 20000));
 
       sendJsonResponse(req, res, 200, {
         success: true,
@@ -4379,9 +4651,17 @@ const server = http.createServer(async (req, res) => {
         streamSource: hybrid.source,
         latencyMs: hybrid.latencyMs,
         fallbackReason: hybrid.fallbackReason,
-        totalTrades: hybrid.totalTrades,
-        trades: hybrid.trades,
-        younitStatus: YounitEngine.getStatus()
+        totalTrades,
+        hasMore: allTrades.length > outTrades.length,
+        trades: outTrades,
+        younitStatus: YounitEngine.getStatus(),
+        dataFreshness: {
+          receivedAt: Date.now(),
+          ageMs: tradesAgeMs,
+          isStale: tradesStale,
+          source: hybrid.source,
+          status: tradesStale ? 'STALE' : (isEgxMarketActiveNow() ? 'LIVE' : 'CLOSED_SNAPSHOT')
+        }
       });
     } catch (e) {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -4930,6 +5210,21 @@ async function evaluateStockUnified(symbol, options = {}) {
       return;
     }
 
+    const forceArchive = reqUrl.searchParams.get('force') === '1';
+    global._postArchiveGuard = global._postArchiveGuard || { inFlight: null, completedKey: null, lastPayload: null };
+    const preSummary = SessionRamStore.getExportSummary();
+    const archiveKey = `${getDataDir()}|${preSummary.sessionDate}`;
+    if (!forceArchive && global._postArchiveGuard.completedKey === archiveKey && global._postArchiveGuard.lastPayload) {
+      sendJsonResponse(req, res, 200, { ...global._postArchiveGuard.lastPayload, skippedDuplicate: true });
+      return;
+    }
+    if (global._postArchiveGuard.inFlight) {
+      const coalescedPayload = await global._postArchiveGuard.inFlight;
+      sendJsonResponse(req, res, 200, { ...coalescedPayload, coalesced: true });
+      return;
+    }
+
+    global._postArchiveGuard.inFlight = (async () => {
     StockDnaStore.loadFromDisk();
     LearnerStore.loadFromDisk();
     const summary = SessionRamStore.getExportSummary();
@@ -4945,14 +5240,14 @@ async function evaluateStockUnified(symbol, options = {}) {
     ].filter(Boolean))).slice(0, 35);
 
     const candlesBySymbol = {};
-    await runBoundedConcurrency(archiveSyms, 4, async (sym) => {
+    await runBoundedConcurrency(archiveSyms, 3, async (sym) => {
       const [c15, cD] = await Promise.all([
         fetchTradingViewCandles(sym, '15', 600).catch(() => []),
         fetchTradingViewCandles(sym, 'D', 300).catch(() => [])
       ]);
       if (c15.length || cD.length) {
         StockDnaStore.buildFromCandles(sym, c15, cD, StockDnaStore.getProfile(sym));
-        candlesBySymbol[sym] = c15.length ? c15 : cD;
+        candlesBySymbol[sym] = (c15.length ? c15 : cD).slice(-80);
       }
       const stockEntry = summary.stocks && summary.stocks[sym];
       if (stockEntry && stockEntry.orderFlow) {
@@ -5046,7 +5341,7 @@ async function evaluateStockUnified(symbol, options = {}) {
       }
     }
 
-    sendJsonResponse(req, res, 200, {
+    const archivePayload = {
       success: true,
       action: 'post-session-archive',
       sessionDate: summary.sessionDate,
@@ -5061,7 +5356,22 @@ async function evaluateStockUnified(symbol, options = {}) {
       dnaGithubResult,
       learnerGithubResult,
       digestResult
-    });
+    };
+    if (!isEgxMarketActiveNow()) {
+      for (const tc of Object.values(HalanBrokerage.tradesCache)) {
+        if (tc && tc.rawOrdersMap) tc.rawOrdersMap.clear();
+      }
+    }
+    return archivePayload;
+    })();
+    try {
+      const archivePayload = await global._postArchiveGuard.inFlight;
+      global._postArchiveGuard.completedKey = archiveKey;
+      global._postArchiveGuard.lastPayload = archivePayload;
+      sendJsonResponse(req, res, 200, archivePayload);
+    } finally {
+      global._postArchiveGuard.inFlight = null;
+    }
     return;
   }
 
@@ -5434,6 +5744,7 @@ async function evaluateStockUnified(symbol, options = {}) {
         return;
       }
       HalanBrokerage.runtimeTokenOverride = cleanTok;
+      HalanBrokerage._diskTokenCache = { token: cleanTok, path: getHalanTokenFilePath(), readAt: Date.now() };
       const updatedAt = new Date().toISOString();
       try {
         fs.writeFileSync(
@@ -5561,6 +5872,9 @@ const memoryGuardTimer = setInterval(() => {
     for (const [ip, rec] of PIN_ATTEMPTS_MAP.entries()) {
       if (now > rec.resetAt) PIN_ATTEMPTS_MAP.delete(ip);
     }
+    for (const [k, rec] of API_RATE_LIMIT_MAP.entries()) {
+      if (now > rec.resetAt) API_RATE_LIMIT_MAP.delete(k);
+    }
     const mem = process.memoryUsage();
     const rssMB = Math.round(mem.rss / 1048576);
     // تنظيف دوري للكاش منتهي الصلاحية لمنع تضخم الذاكرة على Render (512MB)
@@ -5575,14 +5889,28 @@ const memoryGuardTimer = setInterval(() => {
         if (now - v.at > 600000) global._aiSummaryCache.delete(k);
       }
     }
-    if (rssMB > 260) {
+    if (rssMB > 240) {
       SERVER_STABILITY_METRICS.memoryPrunesCount += 1;
       for (const isin of Object.keys(HalanBrokerage.tradesCache)) {
         const tc = HalanBrokerage.tradesCache[isin];
         if (tc && (now - tc.lastFetched > 180000)) {
           delete HalanBrokerage.tradesCache[isin];
-        } else if (tc && Array.isArray(tc.trades) && tc.trades.length > 1500) {
-          tc.trades.length = 1500;
+        } else if (tc) {
+          if (Array.isArray(tc.trades) && tc.trades.length > 1500) tc.trades.length = 1500;
+          if (tc.rawOrdersMap && tc.rawOrdersMap.size > 1500) {
+            let drop = tc.rawOrdersMap.size - 1500;
+            for (const rk of tc.rawOrdersMap.keys()) {
+              tc.rawOrdersMap.delete(rk);
+              if (--drop <= 0) break;
+            }
+          }
+          if (tc.liveSlicesMap && tc.liveSlicesMap.size > 400) {
+            let dropS = tc.liveSlicesMap.size - 400;
+            for (const sk of tc.liveSlicesMap.keys()) {
+              tc.liveSlicesMap.delete(sk);
+              if (--dropS <= 0) break;
+            }
+          }
         }
       }
       HalanBrokerage.pruneMemoryCaches();
