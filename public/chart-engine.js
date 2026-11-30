@@ -411,19 +411,39 @@ const CustomChartEngine = {
     this.createOhlcBar(mainEl);
     this.isHoveringCandle = false;
     this.mainChart.subscribeCrosshairMove(param => {
-      if (!param || !param.time || !param.point) {
+      if (!param || !param.point) {
         this.isHoveringCandle = false;
         this.renderLatestOhlc();
         this.hidePriceScalePlus();
         return;
       }
+      if (!param.time) {
+        const hit = this.resolveCandleAtTouchOrCrosshair(param.point.x, null, null);
+        if (hit && hit.candle) {
+          this.isHoveringCandle = true;
+          this.renderOhlc(hit.candle, hit.volume, hit.time);
+        } else {
+          this.isHoveringCandle = false;
+          this.renderLatestOhlc();
+          this.hidePriceScalePlus();
+        }
+        return;
+      }
       const candleData = param.seriesData && this.candleSeries ? param.seriesData.get(this.candleSeries) : null;
       const volData = param.seriesData && this.volumeSeries ? param.seriesData.get(this.volumeSeries) : null;
       if (candleData && candleData.close != null) {
+        const byTime = this.candleByTimeMap ? this.candleByTimeMap.get(Number(param.time)) : null;
+        const resolvedVol = (volData && volData.value != null && Number(volData.value) > 0)
+          ? Number(volData.value)
+          : (byTime && byTime.volume != null ? Number(byTime.volume) : Number(candleData.volume || 0));
         this.isHoveringCandle = true;
-        this.renderOhlc(candleData, volData ? volData.value : 0, param.time);
+        this.renderOhlc(candleData, resolvedVol, param.time);
       } else {
-        if (!this.isHoveringCandle) {
+        const hit = this.resolveCandleAtTouchOrCrosshair(param.point.x, param.time, null);
+        if (hit && hit.candle) {
+          this.isHoveringCandle = true;
+          this.renderOhlc(hit.candle, hit.volume, hit.time);
+        } else if (!this.isHoveringCandle) {
           this.renderLatestOhlc();
         }
       }
@@ -441,9 +461,26 @@ const CustomChartEngine = {
       });
     }
 
-    // التفاعل بالنقر على الشارت (اختيار الرسم، إظهار الشريط العائم، أو حذف التنبيه)
+    // التفاعل بالنقر على الشارت (تحديث بيانات الشمعة باللمس/النقر + اختيار الرسم، إظهار الشريط العائم، أو حذف التنبيه)
     this.mainChart.subscribeClick(param => {
       if (!param || !param.point || !this.candleSeries) return;
+      if (!this.activeTool) {
+        const sc = param.seriesData ? param.seriesData.get(this.candleSeries) : null;
+        const hit = this.resolveCandleAtTouchOrCrosshair(param.point.x, param.time, sc && sc.close != null ? sc : null);
+        if (hit && hit.resetToLatest) {
+          this.isHoveringCandle = false;
+          this.renderLatestOhlc();
+          if (this.mainChart.clearCrosshairPosition) {
+            try { this.mainChart.clearCrosshairPosition(); } catch (e) {}
+          }
+        } else if (hit && hit.candle) {
+          this.isHoveringCandle = true;
+          this.renderOhlc(hit.candle, hit.volume, hit.time);
+          if (this.mainChart.setCrosshairPosition) {
+            try { this.mainChart.setCrosshairPosition(hit.candle.close, hit.time, this.candleSeries); } catch (e) {}
+          }
+        }
+      }
       this.handleChartClick(param.point.x, param.point.y);
     });
 
@@ -452,7 +489,7 @@ const CustomChartEngine = {
       mainEl._hasScaleTracker = true;
       let isPanningChart = false;
 
-      // دعم اللمس الذكي لشاشات الهواتف الذكية (سحب مقياس السعر بحرية تامة دون تنبيهات + ضغط مطول على الشارت لضبط التنبيه)
+      // دعم اللمس الذكي لشاشات الهواتف الذكية (سحب مقياس السعر بحرية تامة دون تنبيهات + عرض فوري لبيانات وحجم أي شمعة باللمس + ضغط مطول للتنبيه)
       let chartLongPressTimer = null;
       let chartTouchStartPos = null;
 
@@ -463,15 +500,28 @@ const CustomChartEngine = {
           const touchX = touch.clientX - rect.left;
           const touchY = touch.clientY - rect.top;
           const chartW = mainEl.clientWidth;
+          const priceScaleW = window.innerWidth <= 768 ? 62 : 75;
 
           // 1. إذا كان اللمس على مقياس السعر يميناً: مخصص 100% لسحب وتغيير مقياس الشارت بحرية تامة دون فتح أي تنبيه
-          if (touchX >= chartW - 75) {
+          if (touchX >= chartW - priceScaleW) {
             this.hidePriceScalePlus();
             return;
           }
 
-          // 2. إذا كان اللمس داخل مساحة الشارت (الشموع)، دعم الضغط المطول (Long-Press لمدة 700ms) لضبط تنبيه سعري ذكي
-          if (touchX < chartW - 75 && touchY >= 20 && touchY <= mainEl.clientHeight - 20) {
+          // 2. تحديث فوري لبيانات OHLC والحجم V للشمعة التي تم لمسها
+          if (!this.activeTool) {
+            const hit = this.resolveCandleAtTouchOrCrosshair(touchX, null, null);
+            if (hit && hit.resetToLatest) {
+              this.isHoveringCandle = false;
+              this.renderLatestOhlc();
+            } else if (hit && hit.candle) {
+              this.isHoveringCandle = true;
+              this.renderOhlc(hit.candle, hit.volume, hit.time);
+            }
+          }
+
+          // 3. إذا كان اللمس داخل مساحة الشارت (الشموع)، دعم الضغط المطول (Long-Press لمدة 700ms) لضبط تنبيه سعري ذكي
+          if (touchX < chartW - priceScaleW && touchY >= 20 && touchY <= mainEl.clientHeight - 20) {
             chartTouchStartPos = { x: touchX, y: touchY };
             if (chartLongPressTimer) clearTimeout(chartLongPressTimer);
             chartLongPressTimer = setTimeout(() => {
@@ -661,6 +711,28 @@ const CustomChartEngine = {
     `;
   },
 
+  resolveCandleAtTouchOrCrosshair(touchX = null, timeHint = null, seriesCandle = null) {
+    if (timeHint != null && this.candleByTimeMap && this.candleByTimeMap.has(Number(timeHint))) {
+      const base = this.candleByTimeMap.get(Number(timeHint));
+      return { candle: seriesCandle || base, volume: Number(base.volume) || 0, time: base.time };
+    }
+    if (touchX != null && this.mainChart && this.candlesData && this.candlesData.length) {
+      try {
+        const logical = this.mainChart.timeScale().coordinateToLogical(touchX);
+        if (logical === null || logical === undefined || isNaN(logical)) return null;
+        const idx = Math.round(Number(logical));
+        if (idx >= 0 && idx < this.candlesData.length) {
+          const base = this.candlesData[idx];
+          return { candle: base, volume: Number(base.volume) || 0, time: base.time };
+        }
+        if (idx >= this.candlesData.length) {
+          return { resetToLatest: true };
+        }
+      } catch (e) {}
+    }
+    return null;
+  },
+
   renderOhlc(candle, volume = 0, time = null) {
     const bar = document.getElementById('lwOhlcBar');
     if (!bar || !candle) return;
@@ -720,15 +792,20 @@ const CustomChartEngine = {
     const tfMap = { '1': '1د', '5': '5د', '15': '15د', '60': 'ساعة', 'D': 'يومي', '1D': 'يومي', 'W': 'أسبوعي', '1W': 'أسبوعي', 'M': 'شهري', '1M': 'شهري' };
     tfLabel = tfMap[tfLabel] || tfLabel;
 
-    const vol = volume || candle.volume || 0;
+    const rawTimeHint = time || candle.time;
+    const matchedByTime = (rawTimeHint != null && this.candleByTimeMap) ? this.candleByTimeMap.get(Number(rawTimeHint)) : null;
+    const vol = (volume != null && Number(volume) > 0)
+      ? Number(volume)
+      : ((candle.volume != null && Number(candle.volume) > 0)
+        ? Number(candle.volume)
+        : (matchedByTime && matchedByTime.volume != null ? Number(matchedByTime.volume) : Number(volume || candle.volume || 0)));
     let volFormatted = '';
     const numVol = Number(vol || 0);
-    if (numVol > 0) {
-      if (numVol >= 1e9) volFormatted = (numVol / 1e9).toFixed(2) + 'B';
-      else if (numVol >= 1e6) volFormatted = (numVol / 1e6).toFixed(1) + 'M';
-      else if (numVol >= 1e3) volFormatted = (numVol / 1e3).toFixed(1) + 'K';
-      else volFormatted = numVol.toLocaleString('en-US');
-    }
+    if (numVol >= 1e9) volFormatted = (numVol / 1e9).toFixed(2) + 'B';
+    else if (numVol >= 1e6) volFormatted = (numVol / 1e6).toFixed(1) + 'M';
+    else if (numVol >= 1e3) volFormatted = (numVol / 1e3).toFixed(1) + 'K';
+    else if (numVol > 0) volFormatted = numVol.toLocaleString('en-US');
+    else if (clean !== 'USDEGP' && clean !== 'FX_IDC:USDEGP' && clean !== 'GOLD' && clean !== 'TVC:GOLD') volFormatted = '0';
 
     let timeStr = '';
     const rawTime = time || candle.time;
@@ -1079,7 +1156,10 @@ const CustomChartEngine = {
     this._setStatusOverlay(null);
     this._suppressSubSyncUntil = Date.now() + 300;
     this.updateWatermark(this.currentSymbol);
-    this.candlesData = candles;
+    if (isDifferentSymbol || isInitialLoad) {
+      this._lastLiveCumVol = 0;
+      this._lastLiveCumSym = this.currentSymbol || '';
+    }
 
     let currentBarSpacing = this.savedBarSpacing || 10;
     if (this.mainChart) {
@@ -1091,24 +1171,37 @@ const CustomChartEngine = {
 
     const sorted = [...candles].sort((a, b) => a.time - b.time);
     const seenTimes = new Set();
+    const dedupedCandles = [];
     const formattedCandles = [];
     const formattedVolume = [];
 
     sorted.forEach(c => {
       if (!seenTimes.has(c.time) && c.time && c.close != null) {
-        seenTimes.add(c.time);
+        const tNum = Number(c.time);
+        seenTimes.add(tNum);
         const op = Number(c.open);
         const cl = Number(c.close);
         let hi = Number(c.high);
         let lo = Number(c.low);
+        const volNum = Number(c.volume) || 0;
 
         // تنقية وتصحيح أي شموع مشوهة الذيول (حماية فورية من القيم الشاذة والصفرية في الفريمات اللحظية واليومية)
         if (isNaN(hi) || hi < Math.max(op, cl)) hi = Math.max(op, cl);
         if (isNaN(lo) || lo <= 0 || lo > Math.min(op, cl)) lo = Math.min(op, cl);
         if (lo < Math.min(op, cl) * 0.75) lo = Math.min(op, cl);
 
+        dedupedCandles.push({
+          ...c,
+          time: tNum,
+          open: op,
+          high: hi,
+          low: lo,
+          close: cl,
+          volume: volNum,
+        });
+
         formattedCandles.push({
-          time: Number(c.time),
+          time: tNum,
           open: op,
           high: hi,
           low: lo,
@@ -1116,12 +1209,15 @@ const CustomChartEngine = {
         });
 
         formattedVolume.push({
-          time: Number(c.time),
-          value: Number(c.volume) || 0,
-          color: c.close >= c.open ? 'rgba(16, 185, 129, 0.4)' : 'rgba(239, 68, 68, 0.4)'
+          time: tNum,
+          value: volNum,
+          color: cl >= op ? 'rgba(16, 185, 129, 0.4)' : 'rgba(239, 68, 68, 0.4)'
         });
       }
     });
+
+    this.candlesData = dedupedCandles;
+    this.candleByTimeMap = new Map(dedupedCandles.map(bar => [bar.time, bar]));
 
     let finalCandles = formattedCandles;
     if (this.activeCandleType === 'heikin_ashi') {
@@ -1283,10 +1379,10 @@ const CustomChartEngine = {
     const isIdx = (cleanSym === 'EGX30' || cleanSym === 'EGX70' || cleanSym === 'EGX70EWI' || cleanSym === 'EGX100' || cleanSym === 'EGX100EWI');
     if (!isIdx && !this.isMarketSessionNow(symbol)) return; // حماية صارمة: عدم المساس بالشموع التاريخية للأسهم المصرية خارج ساعات الجلسة الرسمية
 
+    const normCurrentSym = String(this.currentSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase().replace(/EWI$/i, '');
     if (symbol && this.currentSymbol) {
       const normIncoming = String(symbol).replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase().replace(/EWI$/i, '');
-      const normCurrent = String(this.currentSymbol).replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase().replace(/EWI$/i, '');
-      if (normIncoming !== normCurrent) return;
+      if (normIncoming !== normCurrentSym) return;
     }
 
     const numPrice = Number(price);
@@ -1308,6 +1404,19 @@ const CustomChartEngine = {
     else if (rawTf === '15' || rawTf === '15m') stepSec = 900;
     else if (rawTf === '60' || rawTf === '1h' || rawTf === '1H') stepSec = 3600;
 
+    const cumVolNum = Number(volume) || 0;
+    let intradayVolDelta = 0;
+    if (stepSec > 0 && cumVolNum > 0) {
+      if (this._lastLiveCumSym === normCurrentSym && this._lastLiveCumVol > 0 && cumVolNum > this._lastLiveCumVol) {
+        intradayVolDelta = cumVolNum - this._lastLiveCumVol;
+      }
+      this._lastLiveCumSym = normCurrentSym;
+      this._lastLiveCumVol = cumVolNum;
+    } else if (cumVolNum > 0) {
+      this._lastLiveCumSym = normCurrentSym;
+      this._lastLiveCumVol = cumVolNum;
+    }
+
     const nowSec = Math.floor(Date.now() / 1000);
     if (stepSec > 0) {
       const currentBucketTime = Math.floor(nowSec / stepSec) * stepSec;
@@ -1318,20 +1427,21 @@ const CustomChartEngine = {
           high: numPrice,
           low: numPrice,
           close: numPrice,
-          volume: 0
+          volume: intradayVolDelta
         };
         this.candlesData.push(newCandle);
+        if (this.candleByTimeMap) this.candleByTimeMap.set(newCandle.time, newCandle);
         try {
           this.candleSeries.update(newCandle);
           if (this.volumeSeries && this.activeIndicators.volume) {
             this.volumeSeries.update({
               time: currentBucketTime,
-              value: 0,
+              value: intradayVolDelta,
               color: 'rgba(16, 185, 129, 0.4)'
             });
           }
         } catch (e) {}
-        this.renderLatestOhlc();
+        if (!this.isHoveringCandle) this.renderLatestOhlc();
         this.updateIndicatorsForLiveTick(currentBucketTime, numPrice);
         this.updateIndicatorsLegend();
         this.redrawCanvas();
@@ -1352,11 +1462,19 @@ const CustomChartEngine = {
             high: validHigh != null ? Math.max(validHigh, numPrice) : numPrice,
             low: validLow != null ? Math.min(validLow, numPrice) : numPrice,
             close: numPrice,
-            volume: volume || 0
+            volume: cumVolNum
           };
           this.candlesData.push(newDayCandle);
+          if (this.candleByTimeMap) this.candleByTimeMap.set(newDayCandle.time, newDayCandle);
           try {
             this.candleSeries.update(newDayCandle);
+            if (this.volumeSeries && this.activeIndicators.volume && cumVolNum > 0) {
+              this.volumeSeries.update({
+                time: todayStartSec,
+                value: cumVolNum,
+                color: newDayCandle.close >= newDayCandle.open ? 'rgba(16, 185, 129, 0.5)' : 'rgba(239, 68, 68, 0.5)'
+              });
+            }
           } catch (e) {}
           if (!this.isHoveringCandle) this.renderLatestOhlc();
           this.updateIndicatorsForLiveTick(todayStartSec, numPrice);
@@ -1391,14 +1509,19 @@ const CustomChartEngine = {
     lastCandle.high = newHigh;
     lastCandle.low = newLow;
     lastCandle.close = numPrice;
-    if (tf === 'D' && volume > 0) lastCandle.volume = Number(volume);
+    if (tf === 'D' && cumVolNum > 0) {
+      lastCandle.volume = cumVolNum;
+    } else if (stepSec > 0 && intradayVolDelta > 0) {
+      lastCandle.volume = (Number(lastCandle.volume) || 0) + intradayVolDelta;
+    }
+    if (this.candleByTimeMap) this.candleByTimeMap.set(Number(lastCandle.time), lastCandle);
 
     try {
       this.candleSeries.update(updated);
-      if (this.volumeSeries && this.activeIndicators.volume && tf === 'D' && volume > 0) {
+      if (this.volumeSeries && this.activeIndicators.volume && Number(lastCandle.volume) > 0) {
         this.volumeSeries.update({
           time: Number(lastCandle.time),
-          value: Number(volume),
+          value: Number(lastCandle.volume),
           color: updated.close >= updated.open ? 'rgba(16, 185, 129, 0.5)' : 'rgba(239, 68, 68, 0.5)'
         });
       }
