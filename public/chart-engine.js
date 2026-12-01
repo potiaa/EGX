@@ -2426,10 +2426,10 @@ const CustomChartEngine = {
     vip_rvol: { name: 'VIP RVOL (الحجم النسبي)', period: 20, spikeThreshold: 2.0, color: '#fbbf24' },
     vip_vwap_bands: { name: 'VIP VWAP ±1σ/±2σ', stdDev1: 1.0, stdDev2: 2.0, color: '#fbbf24', lineWidth: 1 },
     vip_mvwap: { name: 'VIP MVWAP Close', color: '#f59e0b', lineWidth: 2 },
-    vip_smc: { name: 'VIP SMC (BOS / FVG / OB)', showFvg: true, showOb: true, color: '#38bdf8', obColor: '#fbbf24' },
+    vip_smc: { name: 'VIP SMC (BOS / FVG / OB)', showFvg: true, showOb: true, color: '#38bdf8', obColor: '#fbbf24', opacity: 16 },
     vip_squeeze: { name: 'VIP TTM Squeeze', period: 20, mult: 2.0, color: '#10b981' },
-    vip_heat_zones: { name: 'VIP Heat-Zones (مناطق السيولة)', maxZones: 6, bidColor: '#10b981', askColor: '#ef4444', color: '#fbbf24' },
-    vip_liquidity: { name: 'VIP Liquidity Zones (تكدس السيولة)', swingLen: 10, maxZones: 5, zoneMult: 1.0, mitigationMode: 'Wick', sideMode: 'Both', bullColor: '#10b981', bearColor: '#ef4444', showMidline: true, showDeltaBox: true, color: '#10b981' },
+    vip_heat_zones: { name: 'VIP Heat-Zones (مناطق السيولة)', maxZones: 6, bidColor: '#10b981', askColor: '#ef4444', color: '#fbbf24', opacity: 18 },
+    vip_liquidity: { name: 'VIP Liquidity Zones (تكدس السيولة)', swingLen: 10, maxZones: 5, zoneMult: 1.0, mitigationMode: 'Wick', sideMode: 'Both', bullColor: '#10b981', bearColor: '#ef4444', opacity: 35, showMidline: true, showDeltaBox: true, color: '#10b981' },
     vip_footprint: { name: 'VIP Footprint Delta', color: '#10b981', fontSize: 12 },
     vip_rs: { name: 'VIP RS vs EGX30', color: '#fbbf24', lineWidth: 2 }
   },
@@ -2731,6 +2731,13 @@ const CustomChartEngine = {
           <label>لون جدران العرض (ASK):</label>
           <input type="color" id="indSetAskColor" class="ind-set-color" value="${cfg.askColor || '#ef4444'}">
         </div>
+        <div class="ind-set-row">
+          <label for="indSetOpacity">شفافية المناطق:</label>
+          <div class="ind-set-range-wrap">
+            <input type="range" id="indSetOpacity" class="ind-set-range" min="10" max="90" step="5" value="${cfg.opacity ?? 18}" oninput="const v=document.getElementById('indSetOpacityVal');if(v)v.innerText=this.value+'%';">
+            <span id="indSetOpacityVal" class="ind-set-range-val">${cfg.opacity ?? 18}%</span>
+          </div>
+        </div>
       `;
     } else if (key === 'vip_smc') {
       html = `
@@ -2741,6 +2748,13 @@ const CustomChartEngine = {
         <div class="ind-set-row">
           <label>لون البلوكات الشرائية/البيعية (OB):</label>
           <input type="color" id="indSetObColor" class="ind-set-color" value="${cfg.obColor || '#fbbf24'}">
+        </div>
+        <div class="ind-set-row">
+          <label for="indSetOpacity">شفافية الفجوات (FVG):</label>
+          <div class="ind-set-range-wrap">
+            <input type="range" id="indSetOpacity" class="ind-set-range" min="10" max="90" step="5" value="${cfg.opacity ?? 16}" oninput="const v=document.getElementById('indSetOpacityVal');if(v)v.innerText=this.value+'%';">
+            <span id="indSetOpacityVal" class="ind-set-range-val">${cfg.opacity ?? 16}%</span>
+          </div>
         </div>
       `;
     } else if (key === 'vip_liquidity') {
@@ -2780,6 +2794,13 @@ const CustomChartEngine = {
         <div class="ind-set-row">
           <label>لون السيولة البيعية (Bear %):</label>
           <input type="color" id="indSetLiqBearColor" class="ind-set-color" value="${cfg.bearColor || '#ef4444'}">
+        </div>
+        <div class="ind-set-row">
+          <label for="indSetOpacity">الشفافية (Opacity):</label>
+          <div class="ind-set-range-wrap">
+            <input type="range" id="indSetOpacity" class="ind-set-range" min="10" max="90" step="5" value="${cfg.opacity ?? 35}" oninput="const v=document.getElementById('indSetOpacityVal');if(v)v.innerText=this.value+'%';">
+            <span id="indSetOpacityVal" class="ind-set-range-val">${cfg.opacity ?? 35}%</span>
+          </div>
         </div>
         <div class="ind-set-row" style="justify-content:space-between;">
           <label for="indSetLiqShowMidline">إظهار خط المنتصف المتقطع:</label>
@@ -2943,6 +2964,9 @@ const CustomChartEngine = {
 
     const liqBearEl = document.getElementById('indSetLiqBearColor');
     if (liqBearEl) newSettings.bearColor = liqBearEl.value;
+
+    const opEl = document.getElementById('indSetOpacity');
+    if (opEl) newSettings.opacity = Math.max(10, Math.min(90, parseInt(opEl.value) || 35));
 
     const liqMidEl = document.getElementById('indSetLiqShowMidline');
     if (liqMidEl) newSettings.showMidline = Boolean(liqMidEl.checked);
@@ -6337,11 +6361,12 @@ const CustomChartEngine = {
       const maxZ = Math.max(1, Number(hzCfg.maxZones || 6));
       const bidCol = hzCfg.bidColor || '#10b981';
       const askCol = hzCfg.askColor || '#ef4444';
+      const hzAlpha = Math.max(0.1, Math.min(0.9, (Number(hzCfg.opacity ?? 18) || 18) / 100));
       for (const hz of this.quantOverlayData.book.heatZones.slice(0, maxZ)) {
         const y = activeSeries.priceToCoordinate(hz.price);
         if (y == null) continue;
         const isBid = hz.side === 'BID';
-        ctx.fillStyle = isBid ? 'rgba(16, 185, 129, 0.16)' : 'rgba(239, 68, 68, 0.16)';
+        ctx.fillStyle = this._hexToRgba(isBid ? bidCol : askCol, hzAlpha);
         ctx.fillRect(0, y - 5, maxPlotX, 10);
         ctx.font = 'bold 10px Inter, sans-serif';
         ctx.fillStyle = isBid ? bidCol : askCol;
@@ -6354,12 +6379,13 @@ const CustomChartEngine = {
       const smcCfg = this.getIndicatorSettings('vip_smc');
       const fvgCol = smcCfg.color || '#38bdf8';
       const obCol = smcCfg.obColor || '#fbbf24';
+      const smcAlpha = Math.max(0.1, Math.min(0.9, (Number(smcCfg.opacity ?? 16) || 16) / 100));
       const smc = this.quantOverlayData.smc;
       for (const fvg of (smc.fvgZones || [])) {
         const yTop = activeSeries.priceToCoordinate(fvg.top);
         const yBot = activeSeries.priceToCoordinate(fvg.bottom);
         if (yTop == null || yBot == null) continue;
-        ctx.fillStyle = fvg.type === 'bullish' ? 'rgba(56, 189, 248, 0.14)' : 'rgba(244, 63, 94, 0.14)';
+        ctx.fillStyle = this._hexToRgba(fvg.type === 'bullish' ? fvgCol : '#f43f5e', smcAlpha);
         ctx.fillRect(w * 0.45, Math.min(yTop, yBot), Math.max(10, maxPlotX - w * 0.45), Math.max(3, Math.abs(yBot - yTop)));
         ctx.font = '10px Inter, sans-serif';
         ctx.fillStyle = fvgCol;
@@ -6598,10 +6624,14 @@ const CustomChartEngine = {
     const isMobile = w < 520;
     const bullCol = cfg.bullColor || '#10b981';
     const bearCol = cfg.bearColor || '#ef4444';
-    const bullTint = this._hexToRgba(bullCol, 0.14);
-    const bullFill = this._hexToRgba(bullCol, 0.34);
-    const bearTint = this._hexToRgba(bearCol, 0.14);
-    const bearFill = this._hexToRgba(bearCol, 0.34);
+    const opPct = Math.max(10, Math.min(90, Number(cfg.opacity ?? 35) || 35));
+    const fillAlpha = opPct / 100;
+    const tintAlpha = fillAlpha * 0.42;
+    const deltaBgAlpha = Math.min(0.95, 0.35 + fillAlpha * 0.72);
+    const bullTint = this._hexToRgba(bullCol, tintAlpha);
+    const bullFill = this._hexToRgba(bullCol, fillAlpha);
+    const bearTint = this._hexToRgba(bearCol, tintAlpha);
+    const bearFill = this._hexToRgba(bearCol, fillAlpha);
     const placedDeltaYs = [];
 
     for (const z of zones) {
@@ -6691,7 +6721,7 @@ const CustomChartEngine = {
           const dX = Math.min(maxPlotX - deltaW - 2, boxRight + 3);
           const dY = Math.max(4, Math.min(h - dH - 18, yMid - dH / 2));
 
-          ctx.fillStyle = z.netDelta >= 0 ? 'rgba(6, 78, 59, 0.88)' : 'rgba(127, 29, 29, 0.88)';
+          ctx.fillStyle = z.netDelta >= 0 ? `rgba(6, 78, 59, ${deltaBgAlpha.toFixed(2)})` : `rgba(127, 29, 29, ${deltaBgAlpha.toFixed(2)})`;
           ctx.fillRect(dX, dY, deltaW, dH);
 
           // خط عمودي متقطع أنيق كتصميم TradingView المرجعي
