@@ -271,29 +271,88 @@ async function runTests() {
     console.log('✅ Test 2 passed: SESSION live trend line mode toggles cleanly & updates on ticks');
   }
 
-  // 3. Test Institutional VIP Liquidity Zones Algorithm & Caching
+  // 3. Test Institutional VIP Liquidity Zones Algorithm, Mitigation & Recency
   {
     const { engine } = loadChartEngineInSandbox();
+    const defaultCfg = engine.getIndicatorSettings('vip_liquidity');
+    assert.strictEqual(defaultCfg.mitigationMode, 'Wick', 'Default mitigationMode must be Wick so breached zones vanish automatically');
+
+    // Verify stale saved 'Off' without mitigationUserSet migrates cleanly to 'Wick'
+    const { engine: migEngine } = loadChartEngineInSandbox({
+      egx_ind_settings: JSON.stringify({ vip_liquidity: { swingLen: 8, mitigationMode: 'Off' } })
+    });
+    assert.strictEqual(migEngine.getIndicatorSettings('vip_liquidity').mitigationMode, 'Wick', 'Unconfirmed saved Off setting should migrate to Wick');
+
     const candles = makeSampleCandles(110, 42, 1764000000);
-    const cfgAll = { swingLen: 6, maxZones: 5, zoneMult: 1.0, mitigationMode: 'Off', sideMode: 'Both' };
-    const zonesA = engine.computeLiquidityZones(candles, cfgAll);
-    const zonesCached = engine.computeLiquidityZones(candles, cfgAll);
+    const cfgDefault = { swingLen: 6, maxZones: 5, zoneMult: 1.0, mitigationMode: 'Wick', sideMode: 'Both' };
+    const zonesDefault = engine.computeLiquidityZones(candles, cfgDefault);
+    const zonesCached = engine.computeLiquidityZones(candles, cfgDefault);
+    assert.strictEqual(zonesDefault, zonesCached, 'Memoized computeLiquidityZones cache should return identical instance when unchanged');
 
-    assert.ok(zonesA.length >= 1 && zonesA.length <= 5, 'Should detect liquidity zones within maxZones limit');
-    assert.strictEqual(zonesA, zonesCached, 'Memoized computeLiquidityZones cache should return identical instance when unchanged');
-
-    for (const z of zonesA) {
+    // Verify invariant: under Wick mode, NO later bar breaches HIGH (high > top) or LOW (low < bottom), and newest-first order
+    for (let zIdx = 0; zIdx < zonesDefault.length; zIdx++) {
+      const z = zonesDefault[zIdx];
       assert.ok(Math.abs((z.bullPct + z.bearPct) - 100) < 0.01, 'Bull% + Bear% must sum to 100%');
       assert.ok(z.top > z.bottom, 'Zone top must exceed bottom');
       assert.ok(Math.abs((z.bullVol - z.bearVol) - z.netDelta) < 1e-6, 'netDelta must match bullVol - bearVol');
+      if (zIdx > 0) {
+        assert.ok(zonesDefault[zIdx - 1].startIdx >= z.startIdx, 'Surviving zones must be ordered newest-first');
+      }
+      for (let j = z.startIdx + 1; j < candles.length; j++) {
+        if (z.kind === 'HIGH') assert.ok(candles[j].high <= z.top, `Mitigated HIGH zone at ${z.startIdx} must disappear after wick high at ${j}`);
+        if (z.kind === 'LOW') assert.ok(candles[j].low >= z.bottom, `Mitigated LOW zone at ${z.startIdx} must disappear after wick low at ${j}`);
+      }
     }
 
-    const bullOnly = engine.computeLiquidityZones(candles, { ...cfgAll, sideMode: 'Bull' });
+    // Explicit deterministic pivot + wick vs close mitigation & cache invalidation check
+    const flatBars = [];
+    for (let i = 0; i < 45; i++) {
+      flatBars.push({
+        time: 1764100000 + i * 300,
+        open: 50,
+        high: 50.4,
+        low: 49.6,
+        close: 50,
+        volume: 100000
+      });
+    }
+    // Pivot High at index 14 (top = 56.0)
+    flatBars[14] = { time: flatBars[14].time, open: 54.0, high: 56.0, low: 53.5, close: 55.0, volume: 300000 };
+    // Pivot Low at index 28 (bottom = 44.0)
+    flatBars[28] = { time: flatBars[28].time, open: 46.0, high: 46.5, low: 44.0, close: 45.0, volume: 300000 };
+
+    const activeBefore = engine.computeLiquidityZones(flatBars, { swingLen: 5, maxZones: 5, mitigationMode: 'Wick', sideMode: 'Both' });
+    assert.ok(activeBefore.some(z => z.kind === 'HIGH' && z.startIdx === 14), 'Active unmitigated Swing High (idx 14) must appear');
+    assert.ok(activeBefore.some(z => z.kind === 'LOW' && z.startIdx === 28), 'Active unmitigated Swing Low (idx 28) must appear');
+    assert.strictEqual(activeBefore[0].startIdx, 28, 'Newest unmitigated zone (idx 28) must be ordered first');
+
+    // Live wick on last bar pierces Pivot High 56.0 (high=56.4) while keeping close=50.0 identical
+    const wickBars = flatBars.map(b => ({ ...b }));
+    wickBars[44] = { ...wickBars[44], high: 56.4, close: 50.0 };
+
+    const afterWickMode = engine.computeLiquidityZones(wickBars, { swingLen: 5, maxZones: 5, mitigationMode: 'Wick', sideMode: 'Both' });
+    assert.ok(!afterWickMode.some(z => z.kind === 'HIGH' && z.startIdx === 14), 'Wick piercing top must eliminate Swing High immediately in Wick mode');
+    assert.ok(afterWickMode.some(z => z.kind === 'LOW' && z.startIdx === 28), 'Unbreached Swing Low must remain visible');
+
+    const afterCloseMode = engine.computeLiquidityZones(wickBars, { swingLen: 5, maxZones: 5, mitigationMode: 'Close', sideMode: 'Both' });
+    assert.ok(afterCloseMode.some(z => z.kind === 'HIGH' && z.startIdx === 14), 'Close mode must preserve Swing High when only wick pierced without closing above');
+
+    // Now break Swing Low by close on last bar -> Close mode also eliminates it
+    const closeBreakBars = wickBars.map(b => ({ ...b }));
+    closeBreakBars[44] = { ...closeBreakBars[44], low: 43.2, close: 43.5 };
+    const afterCloseBreak = engine.computeLiquidityZones(closeBreakBars, { swingLen: 5, maxZones: 5, mitigationMode: 'Close', sideMode: 'Both' });
+    assert.ok(!afterCloseBreak.some(z => z.kind === 'LOW' && z.startIdx === 28), 'Close below bottom must eliminate Swing Low immediately in Close mode');
+
+    // Off mode keeps mitigated zones when explicitly chosen
+    const offAll = engine.computeLiquidityZones(candles, { swingLen: 6, maxZones: 5, mitigationMode: 'Off', sideMode: 'Both' });
+    assert.ok(offAll.length >= 1, 'Explicit Off mode must still return zones');
+
+    const bullOnly = engine.computeLiquidityZones(candles, { ...cfgDefault, mitigationMode: 'Off', sideMode: 'Bull' });
     assert.ok(bullOnly.every(z => z.netDelta >= 0), 'sideMode Bull must only return net positive delta zones');
 
-    const bearOnly = engine.computeLiquidityZones(candles, { ...cfgAll, sideMode: 'Bear' });
+    const bearOnly = engine.computeLiquidityZones(candles, { ...cfgDefault, mitigationMode: 'Off', sideMode: 'Bear' });
     assert.ok(bearOnly.every(z => z.netDelta < 0), 'sideMode Bear must only return net negative delta zones');
-    console.log('✅ Test 3 passed: Liquidity Zones math, Bull/Bear split, side filters, and memoization verified');
+    console.log('✅ Test 3 passed: Liquidity Zones Wick/Close mitigation, cache invalidation, recency order, and side filters verified');
   }
 
   // 4. Test Server /api/candles SESSION filtering + Auction candles injection in DRY_RUN

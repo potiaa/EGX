@@ -2429,7 +2429,7 @@ const CustomChartEngine = {
     vip_smc: { name: 'VIP SMC (BOS / FVG / OB)', showFvg: true, showOb: true, color: '#38bdf8', obColor: '#fbbf24' },
     vip_squeeze: { name: 'VIP TTM Squeeze', period: 20, mult: 2.0, color: '#10b981' },
     vip_heat_zones: { name: 'VIP Heat-Zones (مناطق السيولة)', maxZones: 6, bidColor: '#10b981', askColor: '#ef4444', color: '#fbbf24' },
-    vip_liquidity: { name: 'VIP Liquidity Zones (تكدس السيولة)', swingLen: 10, maxZones: 5, zoneMult: 1.0, mitigationMode: 'Off', sideMode: 'Both', bullColor: '#10b981', bearColor: '#ef4444', showMidline: true, showDeltaBox: true, color: '#10b981' },
+    vip_liquidity: { name: 'VIP Liquidity Zones (تكدس السيولة)', swingLen: 10, maxZones: 5, zoneMult: 1.0, mitigationMode: 'Wick', sideMode: 'Both', bullColor: '#10b981', bearColor: '#ef4444', showMidline: true, showDeltaBox: true, color: '#10b981' },
     vip_footprint: { name: 'VIP Footprint Delta', color: '#10b981', fontSize: 12 },
     vip_rs: { name: 'VIP RS vs EGX30', color: '#fbbf24', lineWidth: 2 }
   },
@@ -2437,7 +2437,11 @@ const CustomChartEngine = {
   getIndicatorSettings(key) {
     try {
       const saved = JSON.parse(localStorage.getItem('egx_ind_settings') || '{}');
-      return Object.assign({}, this.defaultIndicatorSettings[key], saved[key]);
+      const merged = Object.assign({}, this.defaultIndicatorSettings[key], saved[key]);
+      if (key === 'vip_liquidity' && merged.mitigationMode === 'Off' && merged.mitigationUserSet !== true) {
+        merged.mitigationMode = 'Wick';
+      }
+      return merged;
     } catch(e) {
       return Object.assign({}, this.defaultIndicatorSettings[key]);
     }
@@ -2713,9 +2717,9 @@ const CustomChartEngine = {
         <div class="ind-set-row">
           <label>وضع الاختراق (Mitigation):</label>
           <select id="indSetLiqMitigation" class="ind-set-input">
-            <option value="Off" ${cfg.mitigationMode === 'Off' ? 'selected' : ''}>Off (ممتدة)</option>
-            <option value="Wick" ${cfg.mitigationMode === 'Wick' ? 'selected' : ''}>Wick (اختراق بالذيل)</option>
-            <option value="Close" ${cfg.mitigationMode === 'Close' ? 'selected' : ''}>Close (كسر بالإغلاق)</option>
+            <option value="Wick" ${(cfg.mitigationMode || 'Wick') === 'Wick' ? 'selected' : ''}>Wick (اختفاء فور الاختراق بالذيل)</option>
+            <option value="Close" ${cfg.mitigationMode === 'Close' ? 'selected' : ''}>Close (اختفاء فور الكسر بالإغلاق)</option>
+            <option value="Off" ${cfg.mitigationMode === 'Off' ? 'selected' : ''}>Off (ممتدة بدون إلغاء)</option>
           </select>
         </div>
         <div class="ind-set-row">
@@ -2853,7 +2857,10 @@ const CustomChartEngine = {
     if (liqMultEl) newSettings.zoneMult = Math.max(0.3, Math.min(3.0, parseFloat(liqMultEl.value) || 1.0));
 
     const liqMitEl = document.getElementById('indSetLiqMitigation');
-    if (liqMitEl) newSettings.mitigationMode = liqMitEl.value || 'Off';
+    if (liqMitEl) {
+      newSettings.mitigationMode = liqMitEl.value || 'Wick';
+      newSettings.mitigationUserSet = true;
+    }
 
     const liqSideEl = document.getElementById('indSetLiqSide');
     if (liqSideEl) newSettings.sideMode = liqSideEl.value || 'Both';
@@ -6340,10 +6347,10 @@ const CustomChartEngine = {
     const reqLen = Math.max(3, Math.min(30, parseInt(cfg.swingLen) || 10));
     const maxZones = Math.max(1, Math.min(12, parseInt(cfg.maxZones) || 5));
     const zoneMult = Math.max(0.3, Math.min(3.0, parseFloat(cfg.zoneMult) || 1.0));
-    const mitigationMode = String(cfg.mitigationMode || 'Off');
+    const mitigationMode = String(cfg.mitigationMode || 'Wick');
     const sideMode = String(cfg.sideMode || 'Both');
 
-    const cacheKey = `${this.currentSymbol || ''}|${this.activeInterval || ''}|${n}|${last.time}|${last.close}|${last.volume}|${reqLen}|${maxZones}|${zoneMult}|${mitigationMode}|${sideMode}`;
+    const cacheKey = `${this.currentSymbol || ''}|${this.activeInterval || ''}|${n}|${last.time}|${last.high}|${last.low}|${last.close}|${last.volume}|${reqLen}|${maxZones}|${zoneMult}|${mitigationMode}|${sideMode}`;
     if (this._liquidityZonesCache && this._liquidityZonesCache.key === cacheKey) {
       return this._liquidityZonesCache.zones;
     }
@@ -6400,13 +6407,21 @@ const CustomChartEngine = {
       const lo = Number(candles[i].low);
       let isPivotHigh = true;
       let isPivotLow = true;
+      let hasDropRight = false;
+      let hasBounceRight = false;
       const rightLim = Math.min(n - 1, i + effLen);
       for (let k = i - effLen; k <= rightLim; k++) {
         if (k === i) continue;
-        if (Number(candles[k].high) > hi) isPivotHigh = false;
-        if (Number(candles[k].low) < lo) isPivotLow = false;
+        const kHi = Number(candles[k].high);
+        const kLo = Number(candles[k].low);
+        if (k < i ? kHi >= hi : kHi > hi) isPivotHigh = false;
+        if (k < i ? kLo <= lo : kLo < lo) isPivotLow = false;
+        if (k > i && kHi < hi) hasDropRight = true;
+        if (k > i && kLo > lo) hasBounceRight = true;
         if (!isPivotHigh && !isPivotLow) break;
       }
+      if (!hasDropRight) isPivotHigh = false;
+      if (!hasBounceRight) isPivotLow = false;
 
       const atrVal = Math.max(atrArr[i] || ((hi - lo) || hi * 0.01), hi * 0.002);
       const thickness = Math.max((hi - lo) * 0.35, atrVal * 0.55 * zoneMult);
@@ -6423,22 +6438,20 @@ const CustomChartEngine = {
           const bHi = Number(candles[j].high);
           const bLo = Number(candles[j].low);
           const bCl = Number(candles[j].close);
+          if (j > i && mitigationMode !== 'Off') {
+            const breached = kind === 'HIGH'
+              ? (mitigationMode === 'Close' ? bCl > top : bHi > top)
+              : (mitigationMode === 'Close' ? bCl < bottom : bLo < bottom);
+            if (breached) {
+              return;
+            }
+          }
           const ov = Math.min(top, bHi) - Math.max(bottom, bLo);
           if (ov > 0) {
             const bRng = Math.max(1e-9, bHi - bLo);
             const weight = Math.max(0.22, Math.min(1.0, ov / Math.min(zSpan, bRng)));
             bullSum += barBull[j] * weight;
             bearSum += barBear[j] * weight;
-          }
-          if (j >= i + Math.max(2, Math.floor(effLen / 2)) && mitigationMode !== 'Off') {
-            const breached = kind === 'HIGH'
-              ? (mitigationMode === 'Close' ? bCl > top : bHi > top)
-              : (mitigationMode === 'Close' ? bCl < bottom : bLo < bottom);
-            if (breached) {
-              mitigated = true;
-              endIdx = j;
-              break;
-            }
           }
         }
 
@@ -6479,10 +6492,10 @@ const CustomChartEngine = {
       }
     }
 
-    candidates.sort((a, b) => b.score - a.score);
+    // ترتيب الأحدث أولاً مع استبعاد أي منطقة تم اختراقها أو كسرها
+    candidates.sort((a, b) => b.startIdx - a.startIdx);
     const selected = [];
     for (const z of candidates) {
-      if (mitigationMode !== 'Off' && z.mitigated) continue;
       // تجنب تداخل النطاقات المتطابقة سعرياً حتى تكون المناطق واضحة ومقروءة
       const overlaps = selected.some(s => Math.abs(s.mid - z.mid) < Math.max(s.top - s.bottom, z.top - z.bottom) * 0.9);
       if (!overlaps) {
