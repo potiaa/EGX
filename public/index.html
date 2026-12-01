@@ -1624,18 +1624,22 @@
 
   <!-- نافذة تعديل إعدادات المؤشرات الفنية المخصصة (Indicator Settings Modal) -->
   <div class="modal-backdrop hidden" id="indicatorSettingsModal">
-    <div class="modal-box" style="max-width: 440px;">
+    <div class="modal-box ind-set-modal-box" style="max-width: 440px;">
       <div class="modal-header">
         <div class="modal-title" id="indSetTitle">⚙️ إعدادات المؤشر</div>
-        <button class="btn-close-sm" onclick="CustomChartEngine.closeIndicatorSettings()">✕</button>
+        <button class="btn-close-sm" type="button" onclick="CustomChartEngine.requestCloseIndicatorSettings()" aria-label="إغلاق">✕</button>
       </div>
-      <div style="padding: 18px 20px;">
+      <div class="ind-set-modal-content">
         <div id="indSetBody" class="ind-settings-form-body">
           <!-- الحقول ديناميكية -->
         </div>
-        <div style="margin-top: 20px; display: flex; gap: 10px; justify-content: space-between;">
-          <button class="btn-stat-action" onclick="CustomChartEngine.onResetIndicatorSettings()" style="background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3); padding: 8px 14px; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 700;">↺ استعادة الافتراضي</button>
-          <button class="btn-confirm-download" onclick="CustomChartEngine.onSaveIndicatorSettings()" style="flex: 1; justify-content: center; font-size: 13px; font-weight: 700;">✓ حفظ وتطبيق</button>
+        <div id="indSetConfirmBar" class="ind-set-confirm-bar hidden" role="status" aria-live="polite">
+          <span>⚠️ تم تعديل الإعدادات — يرجى اختيار <strong>تأكيد وحفظ</strong> لتطبيقها أو <strong>إلغاء</strong> للتراجع</span>
+        </div>
+        <div class="ind-set-footer">
+          <button type="button" id="indSetSaveBtn" class="btn-confirm-download ind-set-btn-save" onclick="CustomChartEngine.onSaveIndicatorSettings()">✓ تأكيد وحفظ</button>
+          <button type="button" id="indSetCancelBtn" class="ind-set-btn-cancel" onclick="CustomChartEngine.cancelIndicatorSettings()">✕ إلغاء</button>
+          <button type="button" id="indSetResetBtn" class="ind-set-btn-reset" onclick="CustomChartEngine.onResetIndicatorSettings()">↺ الافتراضي</button>
         </div>
       </div>
     </div>

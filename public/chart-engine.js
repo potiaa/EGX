@@ -2468,6 +2468,49 @@ const CustomChartEngine = {
   },
 
   activeIndSettingKey: null,
+  _indSettingsInitialSnap: '',
+  _indSettingsDirty: false,
+
+  _readIndSettingsFormSnapshot() {
+    const bodyEl = document.getElementById('indSetBody');
+    if (!bodyEl) return '';
+    const controls = bodyEl.querySelectorAll('input, select');
+    return Array.from(controls)
+      .map(el => `${el.id || el.name || ''}:${el.type === 'checkbox' ? el.checked : el.value}`)
+      .join('|');
+  },
+
+  _setIndSettingsDirtyUI(isDirty, attention = false) {
+    this._indSettingsDirty = Boolean(isDirty);
+    const barEl = document.getElementById('indSetConfirmBar');
+    const saveBtn = document.getElementById('indSetSaveBtn');
+    if (barEl) {
+      barEl.classList.toggle('hidden', !this._indSettingsDirty);
+      barEl.classList.toggle('is-attention', Boolean(this._indSettingsDirty && attention));
+    }
+    if (saveBtn) {
+      saveBtn.classList.toggle('is-dirty', this._indSettingsDirty);
+    }
+  },
+
+  updateIndSettingsDirtyState() {
+    const currentSnap = this._readIndSettingsFormSnapshot();
+    const isChanged = currentSnap !== this._indSettingsInitialSnap;
+    this._setIndSettingsDirtyUI(isChanged, false);
+  },
+
+  requestCloseIndicatorSettings() {
+    if (this._indSettingsDirty) {
+      this._setIndSettingsDirtyUI(true, true);
+      return;
+    }
+    this.closeIndicatorSettings();
+  },
+
+  cancelIndicatorSettings() {
+    this._setIndSettingsDirtyUI(false, false);
+    this.closeIndicatorSettings();
+  },
 
   openIndicatorSettings(key) {
     this.activeIndSettingKey = key;
@@ -2761,12 +2804,39 @@ const CustomChartEngine = {
     }
 
     bodyEl.innerHTML = html;
+    this._indSettingsInitialSnap = this._readIndSettingsFormSnapshot();
+    this._setIndSettingsDirtyUI(false, false);
+
+    if (!bodyEl._hasDirtyWatch) {
+      bodyEl._hasDirtyWatch = true;
+      const onFieldChange = () => this.updateIndSettingsDirtyState();
+      bodyEl.addEventListener('input', onFieldChange);
+      bodyEl.addEventListener('change', onFieldChange);
+    }
+    if (!modal._hasBackdropGuard) {
+      modal._hasBackdropGuard = true;
+      modal.addEventListener('click', (e) => {
+        if (e.target === modal) this.requestCloseIndicatorSettings();
+      });
+    }
+    if (typeof document !== 'undefined' && !document._hasIndSetEscGuard) {
+      document._hasIndSetEscGuard = true;
+      document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        const m = document.getElementById('indicatorSettingsModal');
+        if (m && !m.classList.contains('hidden')) {
+          this.requestCloseIndicatorSettings();
+        }
+      });
+    }
+
     modal.classList.remove('hidden');
   },
 
   closeIndicatorSettings() {
     const modal = document.getElementById('indicatorSettingsModal');
     if (modal) modal.classList.add('hidden');
+    this._setIndSettingsDirtyUI(false, false);
     this.activeIndSettingKey = null;
   },
 
@@ -2881,9 +2951,13 @@ const CustomChartEngine = {
     if (liqDeltaEl) newSettings.showDeltaBox = Boolean(liqDeltaEl.checked);
 
     this._liquidityZonesCache = null;
+    this._setIndSettingsDirtyUI(false, false);
     this.saveIndicatorSettings(key, newSettings);
     this.redrawCanvas();
     this.closeIndicatorSettings();
+    if (typeof showToast === 'function') {
+      showToast('تم تأكيد وحفظ إعدادات المؤشر وتطبيقها على الشارت ✓', 'success');
+    }
   },
 
   onResetIndicatorSettings() {
