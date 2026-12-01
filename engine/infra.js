@@ -566,37 +566,23 @@ const SelfPingManager = {
     if (this.timer || isDryRunMode()) return;
     const targetUrl = (process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_APP_URL || 'https://egx-vuyy.onrender.com').trim().replace(/\/+$/, '');
 
-    // إرسال نبضة أولى بعد 10 ثوانٍ لتسجيل الاستيقاظ
+    // إرسال نبضة خفيفة بعد 10 ثوانٍ على /api/ready لتجنب تحديات HTML والحفاظ على جاهزية السيرفر
     setTimeout(async () => {
-      if (!isEgxAwakeWindow()) return;
       try {
-        await Promise.allSettled([
-          fetch(`${targetUrl}/api/health?_t=${Date.now()}`, {
-            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) EGX-KeepAlive/2.0' },
-            signal: AbortSignal.timeout(8000)
-          }),
-          fetch(`${targetUrl}/?_t=${Date.now()}`, {
-            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) EGX-KeepAlive/2.0' },
-            signal: AbortSignal.timeout(8000)
-          })
-        ]);
+        await fetch(`${targetUrl}/api/ready?_t=${Date.now()}`, {
+          headers: { 'User-Agent': 'EGX-KeepAlive/2.1' },
+          signal: AbortSignal.timeout(8000)
+        });
       } catch (e) {}
     }, 10000);
 
-    // تكرار النبضة الخارجية كل 4.5 دقيقة خلال ساعات النشاط اليومي لضمان يقظة السيرفر أثناء الجلسة والمساء
+    // تكرار النبضة كل 4.5 دقيقة على مدار الساعة (720-744 ساعة ضمن رصيد Render المجاني) لمنع خمول السيرفر نهائياً
     this.timer = setInterval(async () => {
-      if (!isEgxAwakeWindow()) return;
       try {
-        await Promise.allSettled([
-          fetch(`${targetUrl}/api/health?_t=${Date.now()}`, {
-            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) EGX-KeepAlive/2.0' },
-            signal: AbortSignal.timeout(9000)
-          }),
-          fetch(`${targetUrl}/?_t=${Date.now()}`, {
-            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) EGX-KeepAlive/2.0' },
-            signal: AbortSignal.timeout(9000)
-          })
-        ]);
+        await fetch(`${targetUrl}/api/ready?_t=${Date.now()}`, {
+          headers: { 'User-Agent': 'EGX-KeepAlive/2.1' },
+          signal: AbortSignal.timeout(9000)
+        });
       } catch (e) {}
     }, 4.5 * 60 * 1000);
     if (this.timer.unref) this.timer.unref();

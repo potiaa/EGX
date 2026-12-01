@@ -2188,6 +2188,9 @@ textarea:focus-visible,
   font-family: 'Cairo', -apple-system, sans-serif;
   letter-spacing: -0.2px;
   max-width: 170px;
+  direction: rtl;
+  unicode-bidi: isolate;
+  text-align: right;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2901,7 +2904,8 @@ body {
   position: absolute;
   top: 0;
   left: 0;
-  z-index: 5;
+  z-index: 15 !important;
+  touch-action: none;
   pointer-events: none;
   width: 100%;
   height: 100%;
@@ -3832,7 +3836,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  pointer-events: none;
+  pointer-events: auto;
+  cursor: pointer;
 }
 .clt-tool-btn:hover .clt-arrow,
 .clt-tool-btn.active .clt-arrow {
@@ -7351,6 +7356,9 @@ body {
     font-size: 12px !important;
     font-weight: 700 !important;
     max-width: 175px !important;
+    direction: rtl !important;
+    unicode-bidi: isolate !important;
+    text-align: right !important;
     overflow: hidden !important;
     text-overflow: ellipsis !important;
     white-space: nowrap !important;
@@ -10993,6 +11001,45 @@ html body .lw-ohlc-bar button {
   html body .ohlc-pill-chg .chg-abs {
     display: none !important;
   }
+}
+
+/* Unified Distinctive Active Stock Selection Highlight Across the Platform */
+html body [data-stock-symbol].is-active-stock {
+  border-color: var(--accent, #38bdf8) !important;
+  background: rgba(56, 189, 248, 0.14) !important;
+  box-shadow: inset -3px 0 0 var(--accent, #38bdf8), 0 0 12px rgba(56, 189, 248, 0.22) !important;
+}
+html body tr[data-stock-symbol].is-active-stock {
+  background: rgba(56, 189, 248, 0.13) !important;
+  outline: 1px solid rgba(56, 189, 248, 0.45);
+}
+html body tr[data-stock-symbol].is-active-stock td:first-child {
+  box-shadow: inset -3px 0 0 var(--accent, #38bdf8);
+}
+html body [data-stock-symbol].is-active-stock .deck-sym-ticker,
+html body [data-stock-symbol].is-active-stock .qms-sym,
+html body [data-stock-symbol].is-active-stock .sym-badge,
+html body [data-stock-symbol].is-active-stock strong {
+  color: var(--accent, #38bdf8) !important;
+}
+html body .gpt-stat-item[data-stock-symbol].is-active-stock {
+  padding: 2px 7px !important;
+  border-radius: 6px !important;
+  border: 1px solid rgba(56, 189, 248, 0.55) !important;
+}
+html body .deck-row-item.is-active-stock .deck-sym-wrap::before,
+html body .qms-ticker-pill.is-active-stock::before,
+html body .sector-stock-chip.is-active-stock::before,
+html body .alpha-row.is-active-stock::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent, #38bdf8);
+  box-shadow: 0 0 6px var(--accent, #38bdf8);
+  flex-shrink: 0;
+  margin-left: 5px;
 }
 
 

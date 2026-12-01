@@ -9,9 +9,8 @@ on:
     - cron: "*/14 6-14 * * 0-4"
     # 2. أرشفة دقيقة بعد إغلاق مزاد الإغلاق (14:38 شتاء UTC+2 = 12:38، صيف UTC+3 = 11:38)
     - cron: "38 11,12 * * 0-4"
-    # 3. نبضة مسائية وخفّات عطلة نهاية الأسبوع للحفاظ على الجاهزية دون استنزاف الدقائق
-    - cron: "0 17,21 * * 0-4"
-    - cron: "0 9,14 * * 5,6"
+    # 3. شبكة أمان خارج ساعات الجلسة كل 3 ساعات على مدار الأسبوع لإعادة الإيقاظ التلقائي عند أي ريستارت خارجي
+    - cron: "0 */3 * * *"
   workflow_dispatch:
     inputs:
       action:
@@ -59,11 +58,11 @@ jobs:
             elif [ "$CAIRO_HM" -ge 0950 ] && [ "$CAIRO_HM" -lt 1433 ]; then
               TARGET="$BASE_URL/api/ai/session-pulse"
             else
-              TARGET="$BASE_URL/api/health"
+              TARGET="$BASE_URL/api/ready"
             fi
           else
-            # أيام العطلات الأسبوعية (الجمعة والسبت): نبضة صحية لإبقاء السيرفر نشطاً بدون تكليف عمليات التداول
-            TARGET="$BASE_URL/api/health"
+            # أيام العطلات الأسبوعية (الجمعة والسبت): فحص جاهزية سريع لإبقاء السيرفر مستيقظاً
+            TARGET="$BASE_URL/api/ready"
           fi
 
           echo "Calling endpoint: $TARGET"

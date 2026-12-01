@@ -137,6 +137,7 @@ let symbolSwitchSeq = 0;
 let activeSymbolAbortController = null;
 let activeCandleAbortController = null;
 let _tfPrefetchTimer = null;
+let _secondaryPanelTimer = null;
 let isFetchingTrades = false;
 const CLIENT_SYMBOL_CACHE = new Map(); // sym -> { candles: Map(tf->arr), depth, trades, quant, updatedAt }
 
@@ -159,6 +160,10 @@ function resetSymbolRequests() {
   if (_tfPrefetchTimer) {
     clearTimeout(_tfPrefetchTimer);
     _tfPrefetchTimer = null;
+  }
+  if (_secondaryPanelTimer) {
+    clearTimeout(_secondaryPanelTimer);
+    _secondaryPanelTimer = null;
   }
   if (activeSymbolAbortController) {
     try { activeSymbolAbortController.abort(); } catch (e) {}
@@ -214,6 +219,29 @@ let currentStockChangePct = 0;
 
 function cleanSymbol(sym) {
   return String(sym || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+}
+
+function normalizeHighlightSym(sym) {
+  const c = cleanSymbol(sym).replace(/^TVC:/i, '').replace(/^FX_IDC:/i, '');
+  if (c === 'EGX70') return 'EGX70EWI';
+  if (c === 'EGX100') return 'EGX100EWI';
+  return c;
+}
+
+function syncActiveStockHighlight(symbol) {
+  const raw = symbol || (typeof currentChartSymbol !== 'undefined' ? currentChartSymbol : '');
+  const target = normalizeHighlightSym(raw);
+  if (!target) return;
+  document.querySelectorAll('[data-stock-symbol]').forEach(el => {
+    const elSym = normalizeHighlightSym(el.getAttribute('data-stock-symbol'));
+    const isMatch = elSym === target;
+    el.classList.toggle('is-active-stock', isMatch);
+    if (el.classList.contains('qms-ticker-pill')) {
+      el.classList.toggle('is-selected', isMatch);
+    }
+    if (isMatch) el.setAttribute('aria-current', 'true');
+    else el.removeAttribute('aria-current');
+  });
 }
 
 function escapeHtml(str) {
@@ -751,7 +779,7 @@ function renderQuickMarketSwitcher() {
     const badgeTxt = item.metricLabel ? item.metricLabel : `${sign}${chg.toFixed(2)}%`;
     const safeSymAttr = escapeJsAttr(item.symbol);
     return `
-      <button type="button" class="qms-ticker-pill ${dirClass} ${isSelected ? 'is-selected' : ''}" onclick="selectStockForChart('${safeSymAttr}')" title="${escapeHtml(item.name)}">
+      <button type="button" class="qms-ticker-pill ${dirClass} ${isSelected ? 'is-selected is-active-stock' : ''}" data-stock-symbol="${safeSymAttr}" ${isSelected ? 'aria-current="true"' : ''} onclick="selectStockForChart('${safeSymAttr}')" title="${escapeHtml(item.name)}">
         ${item.rank ? `<span class="qms-rank">#${item.rank}</span>` : ''}
         <span class="qms-sym" dir="ltr">${escapeHtml(item.symbol)}</span>
         <span class="qms-price" dir="ltr">${escapeHtml(item.price)}</span>
@@ -759,6 +787,7 @@ function renderQuickMarketSwitcher() {
       </button>
     `;
   }).join('');
+  syncActiveStockHighlight(activeClean);
 }
 
 function renderSideWatchlist() {
@@ -811,7 +840,7 @@ function renderSideWatchlist() {
     const safeName = escapeHtml(name);
 
     return `
-      <div class="wl-row deck-row-item ${colorClass} ${isSelected ? 'is-active-stock' : ''}" onclick="selectStockForChart('${safeRawSymAttr}')">
+      <div class="wl-row deck-row-item ${colorClass} ${isSelected ? 'is-active-stock' : ''}" data-stock-symbol="${safeRawSymAttr}" ${isSelected ? 'aria-current="true"' : ''} onclick="selectStockForChart('${safeRawSymAttr}')">
         <div class="deck-row-col col-sym">
           <div class="deck-sym-wrap">
             <span class="deck-sym-ticker" dir="ltr">${escapeHtml(rawSym)}</span>
@@ -828,6 +857,7 @@ function renderSideWatchlist() {
   }).join('');
 
   container.innerHTML = itemsHtml;
+  syncActiveStockHighlight(activeClean);
 }
 
 function renderWatchlistsDropdown() {
@@ -1223,8 +1253,13 @@ function renderTopIndices() {
     const changeStr = typeof change === 'number' ? `${sign}${chgNum.toFixed(2)}%` : '';
     const displayTitle = isMobile ? mobileTitle : desktopTitle;
 
+    const symMatch = String(onclickCode || '').match(/selectStockForChart\('([^']+)'\)/);
+    const dataSym = symMatch ? normalizeHighlightSym(symMatch[1]) : '';
+    const activeNorm = normalizeHighlightSym(typeof currentChartSymbol !== 'undefined' ? currentChartSymbol : '');
+    const isActive = Boolean(dataSym && activeNorm && dataSym === activeNorm);
+
     return `
-      <div class="index-card ${colorClass} ${cardAccent}" onclick="${onclickCode}">
+      <div class="index-card ${colorClass} ${cardAccent} ${isActive ? 'is-active-stock' : ''}" ${dataSym ? `data-stock-symbol="${escapeJsAttr(dataSym)}"` : ''} ${isActive ? 'aria-current="true"' : ''} onclick="${onclickCode}">
         <div class="idx-single-row-top">
           <span class="idx-title">${displayTitle}</span>
           ${changeStr ? `<span class="idx-change-pill ${colorClass}">${changeStr}</span>` : ''}
@@ -1439,6 +1474,7 @@ function selectStockForChart(symbol) {
   }
 
   currentChartSymbol = fullSymbol;
+  syncActiveStockHighlight(cleanSym);
   const input = document.getElementById('chartBarSearchInput') || document.getElementById('searchInput');
   if (input && input.id === 'searchInput') input.value = cleanSym;
 
@@ -1525,7 +1561,12 @@ function selectStockForChart(symbol) {
   } else {
     loadCustomChartCandles(true);
   }
-  refreshProTradingData();
+  const capturedSeq = symbolSwitchSeq;
+  if (_secondaryPanelTimer) clearTimeout(_secondaryPanelTimer);
+  _secondaryPanelTimer = setTimeout(() => {
+    _secondaryPanelTimer = null;
+    if (capturedSeq === symbolSwitchSeq) refreshProTradingData();
+  }, 120);
 
   // الانتقال مباشرة إلى الشارت نفسه بدلاً من الجزء العلوي فوق الشارت
   const targetChart = document.getElementById('customChartWrapper') || document.getElementById('chartStudioContainer');
@@ -1664,20 +1705,29 @@ async function loadCustomChartCandles(isUserAction = false) {
     const reqInterval = currentChartInterval;
     const candleSig = getCandleSignal();
     let data = null;
-    // استراتيجية التحميل المرنة ذاتية التعافي (6 محاولات تلقائية تغطي فترات استيقاظ السيرفر السحابي 502/503/504)
-    const candleBackoffs = [800, 1500, 2500, 4000, 6000, 8000];
-    for (let attempt = 1; attempt <= 6; attempt++) {
+    let isSecurityChallenge = false;
+    // محاولتان سريعتان فقط لتجنب تعليق الواجهة + رصد تحدي الحماية أو HTML فوراً
+    for (let attempt = 1; attempt <= 2; attempt++) {
       try {
         const res = await fetchWithTimeout(
           `/api/candles?symbol=${encodeURIComponent(rawSymbol)}&interval=${reqInterval}&count=400`,
           { signal: candleSig },
-          12000
+          8500
         );
-        if (res && res.ok) {
-          const json = await res.json();
-          if (json && Array.isArray(json.candles) && json.candles.length) {
-            data = json;
+        if (res) {
+          const cType = String(res.headers.get('content-type') || '').toLowerCase();
+          if (res.status === 403 || res.status === 503 || cType.includes('text/html')) {
+            isSecurityChallenge = true;
             break;
+          }
+          if (res.ok) {
+            const json = await res.json();
+            if (json && Array.isArray(json.candles)) {
+              if (json.candles.length > 0) {
+                data = json;
+                break;
+              }
+            }
           }
         }
       } catch (e) {
@@ -1685,13 +1735,18 @@ async function loadCustomChartCandles(isUserAction = false) {
       }
       const currentCleanCheck = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '');
       if (requestedSym !== currentCleanCheck || reqSeq !== symbolSwitchSeq || reqInterval !== currentChartInterval) return;
-      if (attempt < 6) await new Promise(r => setTimeout(r, candleBackoffs[attempt - 1]));
+      if (attempt < 2) await new Promise(r => setTimeout(r, 600));
     }
 
     // فحص أمني لمنع Race Condition في حال قام المستخدم بتبديل السهم أو الفريم أثناء التحميل
     const currentClean = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '');
     if (requestedSym !== currentClean || reqSeq !== symbolSwitchSeq || reqInterval !== currentChartInterval) return;
     if (data && data.interval && data.interval !== reqInterval) return;
+
+    if (isSecurityChallenge && typeof CustomChartEngine.showChartError === 'function') {
+      CustomChartEngine.showChartError(requestedSym, 'يتطلب الخادم السحابي إعادة تحقق أمني سريع — اضغط للتحديث الفوري', true);
+      return;
+    }
 
     if (data && data.candles && data.candles.length) {
       const lastNew = data.candles[data.candles.length - 1];
@@ -2277,7 +2332,7 @@ function renderLeadersList() {
     const safeTicker = escapeHtml(displayTicker);
     const safeDisplayName = escapeHtml(displayName);
     return `
-      <div class="leader-item deck-row-item ${dirClass} ${isSelected ? 'is-active-stock' : ''}" onclick="selectStockForChart('${safeSymAttr}')">
+      <div class="leader-item deck-row-item ${dirClass} ${isSelected ? 'is-active-stock' : ''}" data-stock-symbol="${safeSymAttr}" ${isSelected ? 'aria-current="true"' : ''} onclick="selectStockForChart('${safeSymAttr}')">
         <div class="deck-row-col col-sym">
           <div class="deck-sym-wrap">
             <span class="deck-rank-badge" dir="ltr">#${idx + 1}</span>
@@ -2292,6 +2347,7 @@ function renderLeadersList() {
       </div>
     `;
   }).join('');
+  syncActiveStockHighlight(activeClean);
 }
 
 // ========================================================
@@ -2459,8 +2515,10 @@ function selectSector(secName) {
   if (chips) {
     chips.innerHTML = sectorStocks.map(s => {
       const isUp = s.change >= 0;
+      const cleanChipSym = cleanSymbol(s.symbol);
+      const isSel = cleanChipSym === normalizeHighlightSym(currentChartSymbol);
       return `
-        <div class="sector-stock-chip" onclick="selectStockForChart('${escapeJsAttr(s.symbol)}')">
+        <div class="sector-stock-chip ${isSel ? 'is-active-stock' : ''}" data-stock-symbol="${escapeJsAttr(cleanChipSym)}" ${isSel ? 'aria-current="true"' : ''} onclick="selectStockForChart('${escapeJsAttr(s.symbol)}')">
           <strong>${escapeHtml(s.symbol)}</strong> - ${escapeHtml(s.name)}
           <span class="${isUp ? 'up' : 'down'}">(${isUp ? '+' : ''}${Number(s.change || 0).toFixed(2)}%)</span>
         </div>
@@ -2817,8 +2875,9 @@ function buildScreenerRowHtml(s) {
 
   const displayName = s.nameAr || s.name || symClean;
 
+  const isTblActive = symClean === normalizeHighlightSym(typeof currentChartSymbol !== 'undefined' ? currentChartSymbol : '');
   return `
-      <tr onclick="selectStockForChart('${safeSymAttr}')">
+      <tr class="${isTblActive ? 'is-active-stock' : ''}" data-stock-symbol="${escapeJsAttr(symClean)}" ${isTblActive ? 'aria-current="true"' : ''} onclick="selectStockForChart('${safeSymAttr}')">
         <td class="sticky-td-fav" onclick="event.stopPropagation(); toggleFav('${safeSymAttr}')">
           <button type="button" class="star-btn ${isFav ? 'active' : ''}" aria-label="إضافة أو إزالة ${safeSymHtml} من المفضلة">${isFav ? '★' : '☆'}</button>
         </td>
@@ -2880,6 +2939,7 @@ function renderTableBody(stocks) {
     html += `<tr id="screenerShowMoreRow"><td colspan="20" style="text-align:center; padding:12px;"><button type="button" class="btn-load-more-screener" onclick="showRemainingScreenerRows()" style="padding:7px 18px; border-radius:8px; background:rgba(56,189,248,0.15); border:1px solid rgba(56,189,248,0.4); color:#38bdf8; font-weight:700; cursor:pointer; font-family:inherit;">عرض باقي الأسهم (${remainingScreenerStocks.length} سهم إضافي)</button></td></tr>`;
   }
   tbody.innerHTML = html;
+  syncActiveStockHighlight(currentChartSymbol);
 }
 
 function toggleFav(sym) {
@@ -4238,8 +4298,10 @@ async function refreshAlphaScanner() {
       const setupTxt = ts
         ? `دخول ${escapeHtml(ts.entry)} → هدف T+0: ${escapeHtml(ts.tp1)} (+${escapeHtml(ts.netTp1Pct)}%) | هدف قصير الأجل: ${escapeHtml(ts.tp2)}`
         : escapeHtml(rejectReason || '');
+      const cleanAlphaSym = cleanSymbol(o.symbol);
+      const isAlphaSel = cleanAlphaSym === normalizeHighlightSym(currentChartSymbol);
       return `
-        <div class="alpha-row" onclick="closeAlphaScannerModal(); selectStockForChart('${escapeJsAttr(o.symbol)}')">
+        <div class="alpha-row ${isAlphaSel ? 'is-active-stock' : ''}" data-stock-symbol="${escapeJsAttr(cleanAlphaSym)}" onclick="closeAlphaScannerModal(); selectStockForChart('${escapeJsAttr(o.symbol)}')">
           <div>
             <strong style="color:var(--accent); font-size:14px;">${escapeHtml(o.symbol)}</strong>
             ${rejectBadge}${hTag}
@@ -4401,7 +4463,9 @@ async function openTrackRecordModal() {
       const stLabel = escapeHtml(stateNames[lc] || lc);
       const hBadge = escapeHtml(s.horizonShort || (s.settlement === 'T0' ? '⚡ T+0 لحظي' : `📈 قصير الأجل (${s.settlement || 'T+2'})`));
       const reasonsTxt = Array.isArray(s.reasons) && s.reasons.length ? `<div style="font-size:10.5px; color:#94a3b8; margin-top:3px;">📋 الأسباب: ${s.reasons.slice(0, 3).map(r => escapeHtml(r)).join(' • ')}</div>` : '';
-      return `<div class="alpha-row" onclick="closeTrackRecordModal(); selectStockForChart('${escapeJsAttr(s.symbol)}')" style="cursor:pointer;">
+      const cleanSigSym = cleanSymbol(s.symbol);
+      const isSigSel = cleanSigSym === normalizeHighlightSym(currentChartSymbol);
+      return `<div class="alpha-row ${isSigSel ? 'is-active-stock' : ''}" data-stock-symbol="${escapeJsAttr(cleanSigSym)}" onclick="closeTrackRecordModal(); selectStockForChart('${escapeJsAttr(s.symbol)}')" style="cursor:pointer;">
         <div>
           <strong>${escapeHtml(s.symbol)}</strong>
           <span class="ai-horizon-badge" style="font-size:10px; padding:1px 6px;">${hBadge}</span>

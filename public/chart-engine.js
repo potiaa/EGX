@@ -1049,7 +1049,7 @@ const CustomChartEngine = {
     this._setStatusOverlay(null);
   },
 
-  showChartError(symbol, message) {
+  showChartError(symbol, message, isSecurityChallenge = false) {
     const clean = String(symbol || this.currentSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
     this.isReadyForTicks = false;
     this.isErrorState = true;
@@ -1060,32 +1060,37 @@ const CustomChartEngine = {
 
     let secondsLeft = 5;
     const renderErrorBox = () => {
+      const actionBtn = isSecurityChallenge
+        ? `<button type="button" onclick="window.location.reload()" style="background:#0ea5e9; color:#fff; border:none; padding:7px 16px; border-radius:8px; font-size:12px; font-weight:700; cursor:pointer;">⟳ تحديث الصفحة لإتمام التحقق</button>`
+        : `<button type="button" onclick="if(typeof loadCustomChartCandles==='function') loadCustomChartCandles(true);" style="background:#0ea5e9; color:#fff; border:none; padding:6px 14px; border-radius:8px; font-size:12px; font-weight:700; cursor:pointer;">⟳ إعادة المحاولة الآن</button>
+           <span style="font-size:11px; color:#38bdf8;">استعادة تلقائية خلال (${secondsLeft}) ثوانٍ...</span>`;
       this._setStatusOverlay(`
         <div style="text-align:center; padding:18px 24px; background:rgba(15,23,42,0.96); border:1px solid rgba(239,68,68,0.45); border-radius:12px; max-width:380px; box-shadow:0 8px 32px rgba(0,0,0,0.5);">
           <div style="font-size:22px; margin-bottom:6px;">⚠️</div>
           <div style="font-size:13px; font-weight:700; color:#f87171; margin-bottom:6px;">تعذر تحميل الشموع اللحظية لسهم ${clean}</div>
           <div style="font-size:11.5px; color:#94a3b8; margin-bottom:12px;">${message || 'انقطع تدفق البيانات اللحظية — جاري التحقق التلقائي واستعادة الشموع.'}</div>
           <div style="display:flex; align-items:center; justify-content:center; gap:10px; flex-wrap:wrap;">
-            <button type="button" onclick="if(typeof loadCustomChartCandles==='function') loadCustomChartCandles(true);" style="background:#0ea5e9; color:#fff; border:none; padding:6px 14px; border-radius:8px; font-size:12px; font-weight:700; cursor:pointer;">⟳ إعادة المحاولة الآن</button>
-            <span style="font-size:11px; color:#38bdf8;">استعادة تلقائية خلال (${secondsLeft}) ثوانٍ...</span>
+            ${actionBtn}
           </div>
         </div>
       `);
     };
 
     renderErrorBox();
-    this._autoRetryTimer = setInterval(() => {
-      secondsLeft--;
-      if (secondsLeft <= 0) {
-        clearInterval(this._autoRetryTimer);
-        this._autoRetryTimer = null;
-        if (typeof loadCustomChartCandles === 'function') {
-          loadCustomChartCandles(true);
+    if (!isSecurityChallenge) {
+      this._autoRetryTimer = setInterval(() => {
+        secondsLeft--;
+        if (secondsLeft <= 0) {
+          clearInterval(this._autoRetryTimer);
+          this._autoRetryTimer = null;
+          if (typeof loadCustomChartCandles === 'function') {
+            loadCustomChartCandles(true);
+          }
+        } else {
+          renderErrorBox();
         }
-      } else {
-        renderErrorBox();
-      }
-    }, 1000);
+      }, 1000);
+    }
   },
 
   clearForLoading(symbol) {
@@ -2593,6 +2598,8 @@ const CustomChartEngine = {
     localStorage.setItem('egx_magnet_active', this.isMagnetActive ? '1' : '0');
     const magnetBtn = document.querySelector('[data-tool="magnet"]');
     if (magnetBtn) magnetBtn.classList.toggle('active', this.isMagnetActive);
+    this.lastSnapPoint = null;
+    this.redrawCanvas();
   },
 
   toggleVolumeProfile() {
@@ -2641,6 +2648,12 @@ const CustomChartEngine = {
   setTool(tool) {
     if (tool === 'cursor') tool = null;
     this.activeTool = this.activeTool === tool ? null : tool;
+    this.tempDrawing = null;
+    this.isDrawingAiming = false;
+    this.isDrawingMouseDown = false;
+    this.lastSnapPoint = null;
+    document.querySelectorAll('.clt-group-wrap.hover-active').forEach(w => w.classList.remove('hover-active'));
+
     const toolGroups = {
       trendline: ['trendline', 'ray', 'hline', 'vline', 'channel'],
       fibonacci: ['fibonacci', 'fib_ext'],
@@ -2657,11 +2670,15 @@ const CustomChartEngine = {
       }
     });
 
+    if (!this._cachedCanvasSize || !this._cachedCanvasSize.w) {
+      this.resizeDrawingCanvas();
+    }
     const canvas = document.getElementById('chartDrawingCanvas');
     if (canvas) {
       canvas.style.pointerEvents = (this.activeTool || this.selectedDrawing) ? 'auto' : 'none';
-      canvas.style.cursor = this.activeTool ? 'crosshair' : (this.selectedDrawing ? 'default' : 'default');
+      canvas.style.cursor = this.activeTool ? 'crosshair' : 'default';
     }
+    this.redrawCanvas();
   },
 
   initDrawingCanvas() {
@@ -2748,7 +2765,7 @@ const CustomChartEngine = {
     canvas.style.height = h + 'px';
 
     const ctx = canvas.getContext('2d');
-    if (ctx) ctx.scale(dpr, dpr);
+    if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   },
 
   // البحث السريع عن أقرب شمعة بالبحث الثنائي O(log N) لضمان سلاسة حركة الماوس 60fps
@@ -2806,23 +2823,30 @@ const CustomChartEngine = {
 
     // المغناطيس نشط: إيجاد أقرب شمعة ومحاذاة السعر لأقرب مستوى من (Open, High, Low, Close)
     let bestCandle = null;
-    let candleLogical = logical != null ? Math.round(logical) : 0;
-    if (this.candlesData[candleLogical]) {
+    let candleLogical = (logical != null && Number.isFinite(Number(logical)))
+      ? Math.max(0, Math.min(this.candlesData.length - 1, Math.round(Number(logical))))
+      : null;
+    if (candleLogical != null && this.candlesData[candleLogical]) {
       bestCandle = this.candlesData[candleLogical];
     } else {
       bestCandle = this.findNearestCandle(candleTime, x);
+      if (bestCandle) {
+        const idxFound = this.candlesData.indexOf(bestCandle);
+        if (idxFound !== -1) candleLogical = idxFound;
+      }
     }
 
     if (!bestCandle) {
       return { x, y, price: candlePrice, time: candleTime, logical: logical != null ? logical : 0 };
     }
 
-    let snappedX = timeScale.timeToCoordinate(bestCandle.time);
-    if (snappedX == null && candleLogical != null) snappedX = timeScale.logicalToCoordinate(candleLogical);
+    let snappedX = candleLogical != null ? timeScale.logicalToCoordinate(candleLogical) : null;
+    if (snappedX == null && bestCandle.time != null) snappedX = timeScale.timeToCoordinate(bestCandle.time);
     if (snappedX == null) snappedX = x;
 
     const ohlc = [bestCandle.open, bestCandle.high, bestCandle.low, bestCandle.close];
     let bestPrice = candlePrice;
+    let bestY = null;
     let minPriceDist = Infinity;
 
     ohlc.forEach(p => {
@@ -2832,11 +2856,12 @@ const CustomChartEngine = {
         if (dist < minPriceDist) {
           minPriceDist = dist;
           bestPrice = p;
+          bestY = cy;
         }
       }
     });
 
-    const snappedY = this.candleSeries.priceToCoordinate(bestPrice) || y;
+    const snappedY = bestY != null ? bestY : y;
     return {
       x: snappedX,
       y: snappedY,
@@ -2945,12 +2970,15 @@ const CustomChartEngine = {
     canvas._hasDrawingEvents = true;
     let clickCount = 0;
     let clickStartTime = 0;
+    let lastTouchTs = 0;
+    let touchDragStart = null;
+    let touchDragDist = 0;
 
     const getCanvasPos = (e) => {
       const rect = canvas.getBoundingClientRect();
       const touch = (e.touches && e.touches.length > 0) ? e.touches[0] : (e.changedTouches && e.changedTouches.length > 0 ? e.changedTouches[0] : null);
-      const clientX = touch ? touch.clientX : e.clientX;
-      const clientY = touch ? touch.clientY : e.clientY;
+      const clientX = touch ? touch.clientX : (e.clientX ?? 0);
+      const clientY = touch ? touch.clientY : (e.clientY ?? 0);
       return {
         x: clientX - rect.left,
         y: clientY - rect.top
@@ -3079,6 +3107,7 @@ const CustomChartEngine = {
 
     // معالجة الضغط بالماوس أو اللمس بنظام النقر المزدوج أو السحب والإفلات
     canvas.addEventListener('mousedown', (e) => {
+      if (Date.now() - lastTouchTs < 500) return;
       if (e.button !== 0) {
         // زر الفأرة الأيمن: إلغاء الرسم قيد التوجيه
         if (this.isDrawingAiming) {
@@ -3120,7 +3149,7 @@ const CustomChartEngine = {
         }
       }
 
-      // 3. إذا كانت هناك أداة رسم نشطة (Click 1: وضع النقطة الأولى وبدء توجيه النقطة الثانية بحرية تامة)
+      // 3. إذا كانت هناك أداة رسم نشطة (Click 1: وضع النقطة الأولى وبدء توجيه النقطة الثانية بحرية تامة، أو إنهاء فوري للخط الأفقي/الرأسي)
       if (this.activeTool) {
         const p1 = this.getSnappedPoint(pos.x, pos.y);
         this.tempDrawing = {
@@ -3135,6 +3164,10 @@ const CustomChartEngine = {
           fillOpacity: 18,
           fillBg: true
         };
+        if (this.activeTool === 'hline' || this.activeTool === 'vline') {
+          finalizeDrawing(p1);
+          return;
+        }
         this.isDrawingAiming = true;
         this.isDrawingMouseDown = true;
         this.drawingDragDistance = 0;
@@ -3172,6 +3205,7 @@ const CustomChartEngine = {
 
     // معالجة حركة الماوس الحرة وتحديث معاينة الرسم والمقابض
     window.addEventListener('mousemove', (e) => {
+      if (Date.now() - lastTouchTs < 500) return;
       const pos = getCanvasPos(e);
 
       if (this.isDrawingMouseDown) {
@@ -3222,6 +3256,7 @@ const CustomChartEngine = {
     });
 
     window.addEventListener('mouseup', (e) => {
+      if (Date.now() - lastTouchTs < 500) return;
       // إنهاء الرسم عند سحب الماوس والإفلات (Drag & Drop Mode)
       if (this.isDrawingAiming && this.tempDrawing && this.isDrawingMouseDown && (this.drawingDragDistance || 0) > 15) {
         this.isDrawingMouseDown = false;
@@ -3286,8 +3321,11 @@ const CustomChartEngine = {
 
     // أحداث اللمس للموبايل Touch Events
     canvas.addEventListener('touchstart', (e) => {
+      lastTouchTs = Date.now();
       const pos = getCanvasPos(e);
       if (!pos) return;
+      touchDragStart = pos;
+      touchDragDist = 0;
 
       // 1. إذا كنا في وضع توجيه النقطة الثانية (Click 2)
       if (this.isDrawingAiming && this.tempDrawing) {
@@ -3306,10 +3344,11 @@ const CustomChartEngine = {
         }
       }
 
-      // 3. إذا كانت هناك أداة رسم نشطة (Click 1)
+      // 3. إذا كانت هناك أداة رسم نشطة (Click 1 أو خط أفقي/رأسي فوري)
       if (this.activeTool) {
         if (e.cancelable) e.preventDefault();
         const p1 = this.getSnappedPoint(pos.x, pos.y);
+        this.lastSnapPoint = this.isMagnetActive ? p1 : null;
         this.tempDrawing = {
           tool: this.activeTool,
           p1: p1,
@@ -3322,6 +3361,10 @@ const CustomChartEngine = {
           fillOpacity: 18,
           fillBg: true
         };
+        if (this.activeTool === 'hline' || this.activeTool === 'vline') {
+          finalizeDrawing(p1);
+          return;
+        }
         this.isDrawingAiming = true;
         canvas.style.pointerEvents = 'auto';
         this.redrawCanvas();
@@ -3357,12 +3400,19 @@ const CustomChartEngine = {
     window.addEventListener('touchmove', (e) => {
       if ((this.isDrawingAiming && this.tempDrawing) || (this.isDraggingHandle && this.selectedDrawing)) {
         if (e.cancelable) e.preventDefault();
+      } else {
+        return;
       }
+      lastTouchTs = Date.now();
       const pos = getCanvasPos(e);
       if (!pos) return;
+      if (touchDragStart) {
+        touchDragDist = Math.max(touchDragDist, Math.hypot(pos.x - touchDragStart.x, pos.y - touchDragStart.y));
+      }
 
       if (this.isDrawingAiming && this.tempDrawing) {
         const cur = this.getSnappedPoint(pos.x, pos.y);
+        this.lastSnapPoint = this.isMagnetActive ? cur : null;
         this.tempDrawing.p2 = cur;
         this.redrawCanvas();
       } else if (this.isDraggingHandle && this.selectedDrawing) {
@@ -3408,6 +3458,18 @@ const CustomChartEngine = {
     }
 
     window.addEventListener('touchend', (e) => {
+      if (e.target === canvas || (wrapperEl && wrapperEl.contains(e.target))) {
+        lastTouchTs = Date.now();
+      }
+      // إنهاء الرسم فوراً بالسحب والإفلات على الموبايل (مع دعم الرسم بنقرتين أيضاً عند عدم السحب)
+      if (this.isDrawingAiming && this.tempDrawing && touchDragDist > 12) {
+        if (e.cancelable) e.preventDefault();
+        const endPos = getCanvasPos(e);
+        touchDragStart = null;
+        touchDragDist = 0;
+        finalizeDrawing(endPos);
+        return;
+      }
       if (this.isDraggingHandle && this.selectedDrawing) {
         if (e.cancelable) e.preventDefault();
         const didMove = Boolean(this.dragMoved);
@@ -3424,7 +3486,7 @@ const CustomChartEngine = {
           return;
         }
       }
-      if (e.target === canvas || (wrapperEl && wrapperEl.contains(e.target))) {
+      if (e.target === canvas || (wrapperEl && e.target instanceof Node && wrapperEl.contains(e.target))) {
         if (e.target && e.target.closest && e.target.closest('.tv-context-bar, .tv-modal-backdrop, .tv-color-picker-popup, .chart-unified-tv-header, .tv-drawing-toolbar, .tv-alert-popup')) {
           return;
         }
@@ -5071,6 +5133,7 @@ const CustomChartEngine = {
       iconEl.innerHTML = this.SUBTOOL_SVGS[subTool];
     }
     document.querySelectorAll('.clt-flyout-menu').forEach(m => m.classList.remove('active'));
+    document.querySelectorAll('.clt-group-wrap.hover-active').forEach(w => w.classList.remove('hover-active'));
   },
 
   // رسم بروفايل الحجم والسيولة الأفقي (Volume Profile / POC) — مدعوم من Worker

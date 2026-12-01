@@ -777,10 +777,10 @@ const TV_CANDLES_CACHE = new Map(); // key -> { candles, fetchedAt }
 const TV_CANDLES_INFLIGHT = new Map(); // key -> Promise
 const SYMBOL_TO_TV_TICKER = new Map(); // canonical clean symbol -> exact TradingView symbol
 const TV_WS_SEMAPHORE = {
-  max: 4,
+  max: 6,
   active: 0,
   queue: [],
-  acquire(timeoutMs = 7000) {
+  acquire(timeoutMs = 5000, priority = false) {
     if (this.active < this.max) {
       this.active += 1;
       return Promise.resolve(true);
@@ -801,7 +801,8 @@ const TV_WS_SEMAPHORE = {
         this.active += 1;
         resolve(true);
       };
-      this.queue.push(grant);
+      if (priority) this.queue.unshift(grant);
+      else this.queue.push(grant);
     });
   },
   release() {
@@ -826,7 +827,7 @@ const TV_CAIRO_FORMATTER = new Intl.DateTimeFormat('sv-SE', {
   hour12: false
 });
 
-function fetchTradingViewCandles(symbol, interval = 'D', count = 300) {
+function fetchTradingViewCandles(symbol, interval = 'D', count = 300, priority = false) {
   let tvSymbol = String(symbol || 'COMI').toUpperCase().trim();
   if (tvSymbol === 'EGX30' || tvSymbol === 'EGX:EGX30') tvSymbol = 'EGX:EGX30';
   else if (tvSymbol === 'EGX70' || tvSymbol === 'EGX:EGX70' || tvSymbol === 'EGX70EWI' || tvSymbol === 'EGX:EGX70EWI') tvSymbol = 'EGX:EGX70EWI';
@@ -926,13 +927,13 @@ function fetchTradingViewCandles(symbol, interval = 'D', count = 300) {
       }
     };
 
-    acquired = await TV_WS_SEMAPHORE.acquire(7000);
+    acquired = await TV_WS_SEMAPHORE.acquire(priority ? 4500 : 6000, priority);
     if (!acquired) {
       finish([]);
       return;
     }
 
-    timer = setTimeout(() => finish([]), 6500);
+    timer = setTimeout(() => finish([]), 5500);
 
     try {
       ws = new WebSocket('wss://data.tradingview.com/socket.io/websocket', {
@@ -3674,7 +3675,7 @@ const server = http.createServer(async (req, res) => {
         if (descIsAr && yMeta && !yMeta.nameAr) {
           yMeta.nameAr = descStr;
         }
-        const nameAr = descIsAr ? descStr : ((yMeta && yMeta.nameAr) ? String(yMeta.nameAr).trim() : null);
+        const nameAr = (yMeta && yMeta.nameAr) ? String(yMeta.nameAr).trim() : (descIsAr ? descStr : null);
         const nameEn = (!descIsAr && descStr) ? descStr : ((yMeta && yMeta.nameEn) ? String(yMeta.nameEn).trim() : cleanSym);
         const displayName = nameAr || nameEn || cleanSym;
 
@@ -3894,10 +3895,10 @@ const server = http.createServer(async (req, res) => {
     const count = parseInt(reqUrl.searchParams.get('count') || '300', 10);
 
     try {
-      let candles = await fetchTradingViewCandles(symbol, interval, count);
+      let candles = await fetchTradingViewCandles(symbol, interval, count, true);
       if (!candles || !candles.length) {
-        // إعادة محاولة سريعة في حال حدوث انقطاع مؤقت في الاتصال بـ TradingView
-        candles = await fetchTradingViewCandles(symbol, interval, count).catch(() => []);
+        // إعادة محاولة سريعة بأولوية قصوى في حال انقطاع مؤقت
+        candles = await fetchTradingViewCandles(symbol, interval, count, true).catch(() => []);
       }
       // دمج بيانات وصفقات حالا اللحظية الحية لكسر تأخير الـ 15 دقيقة
       const staleAt = candles && candles._staleFallbackAt ? candles._staleFallbackAt : 0;
