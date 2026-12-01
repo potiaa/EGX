@@ -1623,7 +1623,8 @@ function renderTradingViewWidget() {
   else if (cleanTv === 'TAMAYUZ') tvSymbol = 'EGX:TAMAYUZ';
 
   let intervalParam = currentChartInterval;
-  if (intervalParam === '60') intervalParam = '60';
+  if (intervalParam === 'SESSION') intervalParam = '1';
+  else if (intervalParam === '60') intervalParam = '60';
   else if (intervalParam === '15') intervalParam = '15';
   else if (intervalParam === '5') intervalParam = '5';
   else if (intervalParam === '1') intervalParam = '1';
@@ -1696,7 +1697,15 @@ async function loadCustomChartCandles(isUserAction = false) {
     }
 
     const cCache = getClientSymbolCache(requestedSym);
-    const cachedCandles = cCache.candles.get(currentChartInterval);
+    let cachedCandles = cCache.candles.get(currentChartInterval);
+    if ((!cachedCandles || !cachedCandles.length) && currentChartInterval === 'SESSION') {
+      const cached1m = cCache.candles.get('1');
+      if (Array.isArray(cached1m) && cached1m.length > 0 && typeof CustomChartEngine.getCairoPartsFrontend === 'function') {
+        const lastDay = CustomChartEngine.getCairoPartsFrontend(cached1m[cached1m.length - 1].time).dateStr;
+        const instantSess = cached1m.filter(c => CustomChartEngine.getCairoPartsFrontend(c.time).dateStr === lastDay);
+        if (instantSess.length) cachedCandles = instantSess;
+      }
+    }
     if (isNew && cachedCandles && cachedCandles.length) {
       CustomChartEngine.setData(cachedCandles, true, currentChartInterval, requestedSym);
     }
@@ -1706,13 +1715,13 @@ async function loadCustomChartCandles(isUserAction = false) {
     const candleSig = getCandleSignal();
     let data = null;
     let isSecurityChallenge = false;
-    // محاولتان سريعتان فقط لتجنب تعليق الواجهة + رصد تحدي الحماية أو HTML فوراً
+    // محاولتان سريعتان مع مهلة مريحة للفريمات اللحظية + رصد تحدي الحماية أو HTML فوراً
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
         const res = await fetchWithTimeout(
           `/api/candles?symbol=${encodeURIComponent(rawSymbol)}&interval=${reqInterval}&count=400`,
           { signal: candleSig },
-          8500
+          12000
         );
         if (res) {
           const cType = String(res.headers.get('content-type') || '').toLowerCase();

@@ -335,28 +335,30 @@ describe('Tier 4: Real-World Workload Scenarios', () => {
     ok(Array.isArray(resAlpha.data.opportunities), 'Alpha scanner must return opportunities array');
 
     // Step 2: Gate 1 Drawdown Circuit Breaker & Safety Guard
+    const fixedNowMs = Date.UTC(2026, 5, 10, 11, 0, 0);
+    const fixedSessionDate = '2026-06-10';
     // Case 2a: Healthy track record
     const winSignals = [
-      { lifecycleStatus: 'TP1', pnlPct: 2.5, sessionDate: getCairoNow().dateStr, closedAt: Date.now() - 3600000 },
-      { lifecycleStatus: 'TP2', pnlPct: 4.0, sessionDate: getCairoNow().dateStr, closedAt: Date.now() - 7200000 }
+      { lifecycleStatus: 'TP1', pnlPct: 2.5, sessionDate: fixedSessionDate, closedAt: fixedNowMs - 3600000 },
+      { lifecycleStatus: 'TP2', pnlPct: 4.0, sessionDate: fixedSessionDate, closedAt: fixedNowMs - 7200000 }
     ];
-    const cbAllowed = evaluateDrawdownCircuitBreaker(winSignals);
+    const cbAllowed = evaluateDrawdownCircuitBreaker(winSignals, { nowMs: fixedNowMs });
     strictEqual(cbAllowed.status, 'TRADING_ALLOWED', 'Circuit breaker must permit trading on positive track record');
 
     // Case 2b: Two consecutive losses triggers 24h cooldown (daily loss = -1.5% > -2.0% daily circuit breaker)
     const lossSignals = [
-      { lifecycleStatus: 'SL', pnlPct: -0.7, sessionDate: getCairoNow().dateStr, closedAt: Date.now() - 1800000 },
-      { lifecycleStatus: 'SL', pnlPct: -0.8, sessionDate: getCairoNow().dateStr, closedAt: Date.now() - 3600000 }
+      { lifecycleStatus: 'SL', pnlPct: -0.7, sessionDate: fixedSessionDate, closedAt: fixedNowMs - 1800000 },
+      { lifecycleStatus: 'SL', pnlPct: -0.8, sessionDate: fixedSessionDate, closedAt: fixedNowMs - 3600000 }
     ];
-    const cbCooldown = evaluateDrawdownCircuitBreaker(lossSignals);
+    const cbCooldown = evaluateDrawdownCircuitBreaker(lossSignals, { nowMs: fixedNowMs });
     strictEqual(cbCooldown.status, 'COOLDOWN', 'Circuit breaker must trigger COOLDOWN after 2 consecutive stop-outs');
     strictEqual(cbCooldown.consecutiveLosses, 2);
 
     // Case 2c: Severe daily loss exceeding -2.0% triggers HALTED
     const severeLossSignals = [
-      { lifecycleStatus: 'SL', pnlPct: -2.2, sessionDate: getCairoNow().dateStr, closedAt: Date.now() - 1800000 }
+      { lifecycleStatus: 'SL', pnlPct: -2.2, sessionDate: fixedSessionDate, closedAt: fixedNowMs - 1800000 }
     ];
-    const cbHalted = evaluateDrawdownCircuitBreaker(severeLossSignals);
+    const cbHalted = evaluateDrawdownCircuitBreaker(severeLossSignals, { nowMs: fixedNowMs });
     strictEqual(cbHalted.status, 'HALTED', 'Circuit breaker must trigger HALTED when daily loss exceeds -2.0%');
 
     // Step 3: Gate 1 Market Exposure Coach

@@ -297,6 +297,7 @@
                       <span class="tv-tf-arrow">▾</span>
                     </button>
                     <div class="tv-tf-dropdown-menu hidden" id="tvTfDropdownMenu">
+                      <div class="tv-tf-menu-item" data-tf="SESSION" onclick="switchTimeframe('SESSION')">📈 تريند الجلسة (لحظي)</div>
                       <div class="tv-tf-menu-item" data-tf="1" onclick="switchTimeframe('1')">1د — دقيقة (1m)</div>
                       <div class="tv-tf-menu-item" data-tf="5" onclick="switchTimeframe('5')">5د — 5 دقائق (5m)</div>
                       <div class="tv-tf-menu-item" data-tf="15" onclick="switchTimeframe('15')">15د — 15 دقيقة (15m)</div>
@@ -339,9 +340,9 @@
                           <span class="ind-drop-search-icon" aria-hidden="true"><svg class="hm-ico hm-ico-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></span>
                         </div>
                         <div class="ind-drop-tabs">
-                          <button class="ind-drop-tab active" id="tabDropAll" onclick="switchIndDropTab('all')">الكل (19)</button>
+                          <button class="ind-drop-tab active" id="tabDropAll" onclick="switchIndDropTab('all')">الكل (20)</button>
                           <button class="ind-drop-tab" id="tabDropStd" onclick="switchIndDropTab('std')">فنية (10)</button>
-                          <button class="ind-drop-tab" id="tabDropVip" onclick="switchIndDropTab('vip')">VIP (9)</button>
+                          <button class="ind-drop-tab" id="tabDropVip" onclick="switchIndDropTab('vip')">VIP (10)</button>
                         </div>
                       </div>
                       <div class="ind-drop-list" id="indDropList"></div>
@@ -1608,6 +1609,7 @@
             <label class="ind-modal-chip vip-chip"><input type="checkbox" id="ind_m_vip_smc" onchange="CustomChartEngine.setIndicatorState('vip_smc', this.checked)"> SMC (BOS / FVG / OB) <span class="vip-mini-tag">VIP</span></label>
             <label class="ind-modal-chip vip-chip"><input type="checkbox" id="ind_m_vip_squeeze" onchange="CustomChartEngine.setIndicatorState('vip_squeeze', this.checked)"> TTM Squeeze <span class="vip-mini-tag">VIP</span></label>
             <label class="ind-modal-chip vip-chip"><input type="checkbox" id="ind_m_vip_heat_zones" onchange="CustomChartEngine.setIndicatorState('vip_heat_zones', this.checked)"> Heat-Zones (مناطق السيولة) <span class="vip-mini-tag">VIP</span></label>
+            <label class="ind-modal-chip vip-chip"><input type="checkbox" id="ind_m_vip_liquidity" onchange="CustomChartEngine.setIndicatorState('vip_liquidity', this.checked)"> Liquidity Zones (تكدس السيولة) <span class="vip-mini-tag">VIP</span></label>
             <label class="ind-modal-chip vip-chip"><input type="checkbox" id="ind_m_vip_footprint" onchange="CustomChartEngine.setIndicatorState('vip_footprint', this.checked)"> Footprint Delta <span class="vip-mini-tag">VIP</span></label>
             <label class="ind-modal-chip vip-chip"><input type="checkbox" id="ind_m_vip_rs" onchange="CustomChartEngine.setIndicatorState('vip_rs', this.checked)"> RS vs EGX30 <span class="vip-mini-tag">VIP</span></label>
           </div>

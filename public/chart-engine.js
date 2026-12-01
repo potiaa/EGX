@@ -7,10 +7,14 @@ const CustomChartEngine = {
   mainChart: null,
   subChart: null,
   candleSeries: null,
+  sessionLineSeries: null,
+  sessionRefPriceLine: null,
   volumeSeries: null,
   indicatorSeries: {},
   candlesData: [],
   isInitialized: false,
+  _isRestoringScale: false,
+  _liquidityZonesCache: null,
   activeInterval: 'D',
   activeTool: null, // 'trendline', 'ray', 'hline', 'vline', 'channel', 'fibonacci', 'fib_ext', 'box', 'circle', 'measure'
   selectedDrawing: null,
@@ -187,11 +191,129 @@ const CustomChartEngine = {
       vip_smc: false,
       vip_squeeze: false,
       vip_heat_zones: false,
+      vip_liquidity: false,
       vip_mvwap: false,
       vip_footprint: false,
       vip_rs: false
     };
   })(),
+
+  getDefaultViewPrefs() {
+    const isMob = typeof window !== 'undefined' && window.innerWidth <= 768;
+    return {
+      barSpacing: parseFloat(localStorage.getItem('egx_chart_bar_spacing')) || 10,
+      rightOffset: parseFloat(localStorage.getItem('egx_chart_right_offset')) || (isMob ? 10 : 6),
+      scrollPos: 0,
+      autoScale: true,
+      manualZoomFactor: 1.0,
+      manualCenterShift: 0.0
+    };
+  },
+
+  loadChartViewPrefs() {
+    const def = this.getDefaultViewPrefs();
+    try {
+      const raw = localStorage.getItem('egx_chart_view_prefs');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          return Object.assign({}, def, parsed);
+        }
+      }
+    } catch (e) {}
+    return def;
+  },
+
+  saveChartViewPrefs(patch = {}) {
+    try {
+      const next = Object.assign({}, this.loadChartViewPrefs(), patch);
+      if (Number.isFinite(next.barSpacing) && next.barSpacing >= 4 && next.barSpacing <= 50) {
+        this.savedBarSpacing = next.barSpacing;
+        localStorage.setItem('egx_chart_bar_spacing', String(next.barSpacing));
+      }
+      if (Number.isFinite(next.rightOffset) && next.rightOffset >= 1 && next.rightOffset <= 40) {
+        this.savedRightOffset = next.rightOffset;
+        localStorage.setItem('egx_chart_right_offset', String(next.rightOffset));
+      }
+      localStorage.setItem('egx_chart_view_prefs', JSON.stringify(next));
+      return next;
+    } catch (e) {
+      return patch;
+    }
+  },
+
+  getActiveMainSeries() {
+    if (String(this.activeInterval || '').toUpperCase() === 'SESSION' && this.sessionLineSeries) {
+      return this.sessionLineSeries;
+    }
+    return this.candleSeries;
+  },
+
+  syncViewScalePrefs(capturePrice = false) {
+    if (this._isSyncingTimeScale || this._isRestoringScale || !this.mainChart || !this.isReadyForTicks) return;
+    try {
+      const patch = {};
+      const ts = this.mainChart.timeScale();
+      if (ts) {
+        const opts = ts.options ? ts.options() : null;
+        if (opts && opts.barSpacing >= 4 && opts.barSpacing <= 50) {
+          patch.barSpacing = Number(opts.barSpacing);
+        }
+        if (opts && opts.rightOffset >= 1 && opts.rightOffset <= 40) {
+          patch.rightOffset = Number(opts.rightOffset);
+        }
+        if (typeof ts.scrollPosition === 'function') {
+          const sp = ts.scrollPosition();
+          if (Number.isFinite(sp)) patch.scrollPos = Number(sp.toFixed(3));
+        }
+      }
+
+      if (capturePrice) {
+        const ps = this.mainChart.priceScale ? this.mainChart.priceScale('right') : null;
+        const psOpts = ps && typeof ps.options === 'function' ? ps.options() : null;
+        const isAuto = psOpts ? (psOpts.autoScale !== false) : true;
+        patch.autoScale = isAuto;
+
+        if (!isAuto && this.candlesData && this.candlesData.length > 0) {
+          const series = this.getActiveMainSeries();
+          const mainEl = typeof document !== 'undefined' ? document.getElementById('lwMainChart') : null;
+          const chartH = (mainEl && mainEl.clientHeight) ? mainEl.clientHeight : 380;
+          if (series && typeof series.coordinateToPrice === 'function') {
+            const pTop = series.coordinateToPrice(8);
+            const pBot = series.coordinateToPrice(Math.max(24, chartH - 28));
+            const vr = ts && ts.getVisibleLogicalRange ? ts.getVisibleLogicalRange() : null;
+            const i0 = Math.max(0, Math.floor(vr && Number.isFinite(vr.from) ? vr.from : 0));
+            const i1 = Math.min(this.candlesData.length - 1, Math.ceil(vr && Number.isFinite(vr.to) ? vr.to : this.candlesData.length - 1));
+            let visMin = Infinity;
+            let visMax = -Infinity;
+            for (let i = i0; i <= i1; i++) {
+              const bar = this.candlesData[i];
+              if (!bar) continue;
+              const lo = Number(bar.low);
+              const hi = Number(bar.high);
+              if (lo > 0 && lo < visMin) visMin = lo;
+              if (hi > 0 && hi > visMax) visMax = hi;
+            }
+            if (Number.isFinite(pTop) && Number.isFinite(pBot) && pTop > pBot && visMax > visMin) {
+              const dataSpan = visMax - visMin;
+              const dataMid = (visMax + visMin) / 2;
+              const visSpan = pTop - pBot;
+              const visMid = (pTop + pBot) / 2;
+              patch.manualZoomFactor = Number(Math.max(0.15, Math.min(6.0, visSpan / dataSpan)).toFixed(4));
+              patch.manualCenterShift = Number(Math.max(-1.5, Math.min(1.5, (visMid - dataMid) / dataSpan)).toFixed(4));
+            }
+          }
+        } else if (isAuto) {
+          patch.manualZoomFactor = 1.0;
+          patch.manualCenterShift = 0.0;
+        }
+      }
+
+      if (Object.keys(patch).length > 0) {
+        this.saveChartViewPrefs(patch);
+      }
+    } catch (e) {}
+  },
 
   // تهيئة المحرك بتوقيت مصر وتنسيق رسمي احترافي
   init() {
@@ -309,6 +431,20 @@ const CustomChartEngine = {
       },
     });
 
+    if (typeof this.mainChart.addAreaSeries === 'function') {
+      this.sessionLineSeries = this.mainChart.addAreaSeries({
+        lineColor: '#38bdf8',
+        topColor: 'rgba(56, 189, 248, 0.28)',
+        bottomColor: 'rgba(56, 189, 248, 0.02)',
+        lineWidth: 2,
+        crosshairMarkerVisible: true,
+        crosshairMarkerRadius: 4,
+        priceLineVisible: false,
+        lastValueVisible: false,
+        visible: false,
+      });
+    }
+
     this.updateWatermark(this.currentSymbol);
 
     // الشارت الفرعي للمذبذبات (RSI / MACD)
@@ -381,15 +517,9 @@ const CustomChartEngine = {
         if (this.subChart && this.hasSubIndicators()) {
           try { this.subChart.timeScale().setVisibleLogicalRange(range); } catch (e) {}
         }
-        try {
-          const opts = this.mainChart.timeScale().options();
-          if (opts && opts.barSpacing >= 4 && opts.barSpacing <= 50) {
-            this.savedBarSpacing = opts.barSpacing;
-            this.savedRightOffset = (opts.rightOffset >= 1 && opts.rightOffset <= 40) ? opts.rightOffset : (window.innerWidth <= 768 ? 10 : 6);
-            localStorage.setItem('egx_chart_bar_spacing', String(this.savedBarSpacing));
-            localStorage.setItem('egx_chart_right_offset', String(this.savedRightOffset));
-          }
-        } catch(e) {}
+        if (!this._isRestoringScale && this.isReadyForTicks) {
+          this.syncViewScalePrefs(false);
+        }
         this.updateScrollRealTimeBtn(range);
         this.redrawCanvas();
       } finally {
@@ -429,10 +559,12 @@ const CustomChartEngine = {
         }
         return;
       }
-      const candleData = param.seriesData && this.candleSeries ? param.seriesData.get(this.candleSeries) : null;
+      const mainSeries = this.getActiveMainSeries();
+      const rawPointData = param.seriesData && mainSeries ? param.seriesData.get(mainSeries) : null;
+      const byTime = this.candleByTimeMap ? this.candleByTimeMap.get(Number(param.time)) : null;
+      const candleData = (rawPointData && rawPointData.close != null) ? rawPointData : byTime;
       const volData = param.seriesData && this.volumeSeries ? param.seriesData.get(this.volumeSeries) : null;
       if (candleData && candleData.close != null) {
-        const byTime = this.candleByTimeMap ? this.candleByTimeMap.get(Number(param.time)) : null;
         const resolvedVol = (volData && volData.value != null && Number(volData.value) > 0)
           ? Number(volData.value)
           : (byTime && byTime.volume != null ? Number(byTime.volume) : Number(candleData.volume || 0));
@@ -463,9 +595,12 @@ const CustomChartEngine = {
 
     // التفاعل بالنقر على الشارت (تحديث بيانات الشمعة باللمس/النقر + اختيار الرسم، إظهار الشريط العائم، أو حذف التنبيه)
     this.mainChart.subscribeClick(param => {
-      if (!param || !param.point || !this.candleSeries) return;
+      const mainSeries = this.getActiveMainSeries();
+      if (!param || !param.point || !mainSeries) return;
       if (!this.activeTool) {
-        const sc = param.seriesData ? param.seriesData.get(this.candleSeries) : null;
+        const rawSc = param.seriesData ? param.seriesData.get(mainSeries) : null;
+        const byTime = param.time && this.candleByTimeMap ? this.candleByTimeMap.get(Number(param.time)) : null;
+        const sc = (rawSc && rawSc.close != null) ? rawSc : byTime;
         const hit = this.resolveCandleAtTouchOrCrosshair(param.point.x, param.time, sc && sc.close != null ? sc : null);
         if (hit && hit.resetToLatest) {
           this.isHoveringCandle = false;
@@ -477,7 +612,8 @@ const CustomChartEngine = {
           this.isHoveringCandle = true;
           this.renderOhlc(hit.candle, hit.volume, hit.time);
           if (this.mainChart.setCrosshairPosition) {
-            try { this.mainChart.setCrosshairPosition(hit.candle.close, hit.time, this.candleSeries); } catch (e) {}
+            const cPosVal = mainSeries === this.sessionLineSeries ? hit.candle.close : hit.candle.close;
+            try { this.mainChart.setCrosshairPosition(cPosVal, hit.time, mainSeries); } catch (e) {}
           }
         }
       }
@@ -525,7 +661,8 @@ const CustomChartEngine = {
             chartTouchStartPos = { x: touchX, y: touchY };
             if (chartLongPressTimer) clearTimeout(chartLongPressTimer);
             chartLongPressTimer = setTimeout(() => {
-              const price = this.candleSeries ? this.candleSeries.coordinateToPrice(touchY) : null;
+              const s = this.getActiveMainSeries();
+              const price = s ? s.coordinateToPrice(touchY) : null;
               if (price && price > 0 && !this.activeTool) {
                 if (navigator.vibrate) try { navigator.vibrate(35); } catch (err) {}
                 this.updatePriceScalePlus(touchY);
@@ -567,11 +704,20 @@ const CustomChartEngine = {
           chartLongPressTimer = null;
         }
         triggerImmediateScaleSync();
+        setTimeout(() => this.syncViewScalePrefs(true), 40);
       }, { passive: true });
 
       mainEl.addEventListener('wheel', () => {
         triggerImmediateScaleSync();
+        setTimeout(() => this.syncViewScalePrefs(true), 40);
       }, { passive: true });
+
+      mainEl.addEventListener('dblclick', () => {
+        setTimeout(() => {
+          this.syncViewScalePrefs(true);
+          this.redrawCanvas();
+        }, 45);
+      });
 
       mainEl.addEventListener('mousedown', (e) => {
         const rect = mainEl.getBoundingClientRect();
@@ -604,6 +750,11 @@ const CustomChartEngine = {
       });
 
       window.addEventListener('mouseup', () => {
+        if (isPanningChart) {
+          setTimeout(() => this.syncViewScalePrefs(true), 40);
+        } else {
+          setTimeout(() => this.syncViewScalePrefs(true), 40);
+        }
         isPanningChart = false;
         triggerImmediateScaleSync();
       });
@@ -674,8 +825,8 @@ const CustomChartEngine = {
     }
 
     const tfRaw = String(this.activeInterval || (typeof currentChartInterval !== 'undefined' ? currentChartInterval : 'D') || 'D').toUpperCase();
-    const tfCodeMap = { '1': '1m', '5': '5m', '15': '15m', '60': '1h', 'D': '1D', 'W': '1W', 'M': '1M', '1M': '1M' };
-    const tfArMap = { '1': 'دقيقة', '5': '5 دقائق', '15': 'ربع ساعة', '60': 'ساعة', 'D': 'يومي', 'W': 'أسبوعي', 'M': 'شهري', '1M': 'شهري' };
+    const tfCodeMap = { 'SESSION': 'SESSION', '1': '1m', '5': '5m', '15': '15m', '60': '1h', 'D': '1D', 'W': '1W', 'M': '1M', '1M': '1M' };
+    const tfArMap = { 'SESSION': 'تريند الجلسة', '1': 'دقيقة', '5': '5 دقائق', '15': 'ربع ساعة', '60': 'ساعة', 'D': 'يومي', 'W': 'أسبوعي', 'M': 'شهري', '1M': 'شهري' };
     const tfCode = tfCodeMap[tfRaw] || tfRaw;
     const tfAr = tfArMap[tfRaw] || tfCode;
 
@@ -789,7 +940,7 @@ const CustomChartEngine = {
     }
 
     let tfLabel = this.activeInterval || 'D';
-    const tfMap = { '1': '1د', '5': '5د', '15': '15د', '60': 'ساعة', 'D': 'يومي', '1D': 'يومي', 'W': 'أسبوعي', '1W': 'أسبوعي', 'M': 'شهري', '1M': 'شهري' };
+    const tfMap = { 'SESSION': 'تريند الجلسة', '1': '1د', '5': '5د', '15': '15د', '60': 'ساعة', 'D': 'يومي', '1D': 'يومي', 'W': 'أسبوعي', '1W': 'أسبوعي', 'M': 'شهري', '1M': 'شهري' };
     tfLabel = tfMap[tfLabel] || tfLabel;
 
     const rawTimeHint = time || candle.time;
@@ -1099,11 +1250,21 @@ const CustomChartEngine = {
     this._suppressSubSyncUntil = Date.now() + 400;
     this.currentSymbol = clean;
     this.candlesData = [];
+    this._liquidityZonesCache = null;
     this.activeTradeSetup = null;
     this._lastTradeOverlaySig = '';
     this.clearTradePriceLines();
     if (this.candleSeries) {
       try { this.candleSeries.setData([]); } catch (e) {}
+    }
+    if (this.sessionLineSeries) {
+      try {
+        if (this.sessionRefPriceLine && typeof this.sessionLineSeries.removePriceLine === 'function') {
+          this.sessionLineSeries.removePriceLine(this.sessionRefPriceLine);
+          this.sessionRefPriceLine = null;
+        }
+        this.sessionLineSeries.setData([]);
+      } catch (e) {}
     }
     if (this.volumeSeries) {
       try { this.volumeSeries.setData([]); } catch (e) {}
@@ -1228,24 +1389,67 @@ const CustomChartEngine = {
     if (this.activeCandleType === 'heikin_ashi') {
       finalCandles = this.calcHeikinAshi(formattedCandles);
     }
-    this.candleSeries.setData(finalCandles);
+    const isSessionTrend = String(this.activeInterval || '').toUpperCase() === 'SESSION';
+    const activeSeries = this.getActiveMainSeries();
+    const viewPrefs = this.loadChartViewPrefs();
+    this._liquidityZonesCache = null;
+    this._isRestoringScale = true;
+
+    try { this.candleSeries.applyOptions({ autoscaleInfoProvider: undefined }); } catch (e) {}
+    try { if (this.sessionLineSeries) this.sessionLineSeries.applyOptions({ autoscaleInfoProvider: undefined }); } catch (e) {}
+
+    if (isSessionTrend && this.sessionLineSeries) {
+      const refOpen = Number(finalCandles[0]?.open || finalCandles[0]?.close || 0);
+      const lastCl = Number(finalCandles[finalCandles.length - 1]?.close || refOpen);
+      const isUp = lastCl >= refOpen;
+      try { this.candleSeries.applyOptions({ visible: false }); } catch (e) {}
+      this.candleSeries.setData(finalCandles);
+      try {
+        this.sessionLineSeries.applyOptions({
+          visible: true,
+          lineColor: isUp ? '#10b981' : '#f43f5e',
+          topColor: isUp ? 'rgba(16, 185, 129, 0.28)' : 'rgba(244, 63, 94, 0.28)',
+          bottomColor: isUp ? 'rgba(16, 185, 129, 0.02)' : 'rgba(244, 63, 94, 0.02)'
+        });
+      } catch (e) {}
+      this.sessionLineSeries.setData(finalCandles.map(c => ({ time: Number(c.time), value: Number(c.close) })));
+      try {
+        if (this.sessionRefPriceLine && typeof this.sessionLineSeries.removePriceLine === 'function') {
+          this.sessionLineSeries.removePriceLine(this.sessionRefPriceLine);
+          this.sessionRefPriceLine = null;
+        }
+        if (refOpen > 0 && typeof this.sessionLineSeries.createPriceLine === 'function') {
+          this.sessionRefPriceLine = this.sessionLineSeries.createPriceLine({
+            price: refOpen,
+            color: 'rgba(148, 163, 184, 0.55)',
+            lineWidth: 1,
+            lineStyle: (typeof LightweightCharts !== 'undefined' && LightweightCharts.LineStyle) ? LightweightCharts.LineStyle.Dashed : 2,
+            axisLabelVisible: true,
+            title: 'افتتاح الجلسة'
+          });
+        }
+      } catch (e) {}
+    } else {
+      try { this.candleSeries.applyOptions({ visible: true }); } catch (e) {}
+      if (this.sessionLineSeries) {
+        try {
+          if (this.sessionRefPriceLine && typeof this.sessionLineSeries.removePriceLine === 'function') {
+            this.sessionLineSeries.removePriceLine(this.sessionRefPriceLine);
+            this.sessionRefPriceLine = null;
+          }
+          this.sessionLineSeries.applyOptions({ visible: false });
+          this.sessionLineSeries.setData([]);
+        } catch (e) {}
+      }
+      this.candleSeries.setData(finalCandles);
+    }
+
     this.volumeSeries.setData(this.activeIndicators.volume ? formattedVolume : []);
 
     if (this.subAnchorSeries) {
       try {
         const anchorData = formattedCandles.map(c => ({ time: Number(c.time), value: 50 }));
         this.subAnchorSeries.setData(anchorData);
-      } catch (e) {}
-    }
-
-    if (this.mainChart) {
-      try {
-        this.mainChart.priceScale('right').applyOptions({ autoScale: true });
-      } catch (e) {}
-    }
-    if (this.candleSeries) {
-      try {
-        this.candleSeries.priceScale().applyOptions({ autoScale: true });
       } catch (e) {}
     }
 
@@ -1262,17 +1466,22 @@ const CustomChartEngine = {
     }
 
     if (this.mainChart) {
-      const safeBarSpacing = (Number(currentBarSpacing) >= 4 && Number(currentBarSpacing) <= 50) ? Number(currentBarSpacing) : 10;
-      const safeRightOffset = (Number(this.savedRightOffset) >= 2 && Number(this.savedRightOffset) <= 35)
-        ? Number(this.savedRightOffset)
-        : (window.innerWidth <= 768 ? 10 : 6);
+      const prefBarSpacing = Number(viewPrefs.barSpacing || currentBarSpacing || 10);
+      const safeBarSpacing = (prefBarSpacing >= 4 && prefBarSpacing <= 50) ? prefBarSpacing : 10;
+      const defaultRO = (typeof window !== 'undefined' && window.innerWidth <= 768) ? 10 : 6;
+      const prefRightOffset = Number(viewPrefs.rightOffset);
+      const safeRightOffset = (prefRightOffset >= 1 && prefRightOffset <= 40) ? prefRightOffset : defaultRO;
       this._isSyncingTimeScale = true;
       try {
         this.mainChart.timeScale().applyOptions({
           barSpacing: safeBarSpacing,
           rightOffset: safeRightOffset
         });
-        this.mainChart.timeScale().scrollToRealTime();
+        if (Number.isFinite(viewPrefs.scrollPos) && Math.abs(viewPrefs.scrollPos) > 0.15 && typeof this.mainChart.timeScale().scrollToPosition === 'function') {
+          this.mainChart.timeScale().scrollToPosition(viewPrefs.scrollPos, false);
+        } else {
+          this.mainChart.timeScale().scrollToRealTime();
+        }
         if (this.subChart && this.hasSubIndicators()) {
           const r = this.mainChart.timeScale().getVisibleLogicalRange();
           if (r) this.subChart.timeScale().setVisibleLogicalRange(r);
@@ -1280,23 +1489,85 @@ const CustomChartEngine = {
       } catch (e) {} finally {
         this._isSyncingTimeScale = false;
       }
+
+      // استعادة وضع المقياس الرأسي (تلقائي أم مضبوط يدوياً بالتكبير/التصغير والتمركز النسبي)
+      let appliedManualBounds = false;
+      if (viewPrefs.autoScale === false && finalCandles.length > 0 && activeSeries) {
+        try {
+          const vr = this.mainChart.timeScale().getVisibleLogicalRange();
+          const i0 = Math.max(0, Math.floor(vr && Number.isFinite(vr.from) ? vr.from : Math.max(0, finalCandles.length - 60)));
+          const i1 = Math.min(finalCandles.length - 1, Math.ceil(vr && Number.isFinite(vr.to) ? vr.to : finalCandles.length - 1));
+          let visMin = Infinity;
+          let visMax = -Infinity;
+          for (let i = i0; i <= i1; i++) {
+            const bar = finalCandles[i];
+            if (!bar) continue;
+            const lo = Number(bar.low);
+            const hi = Number(bar.high);
+            if (lo > 0 && lo < visMin) visMin = lo;
+            if (hi > 0 && hi > visMax) visMax = hi;
+          }
+          if (Number.isFinite(visMin) && Number.isFinite(visMax) && visMax > visMin) {
+            const zoomFactor = Math.max(0.15, Math.min(6.0, Number(viewPrefs.manualZoomFactor) || 1.0));
+            const centerShift = Math.max(-1.5, Math.min(1.5, Number(viewPrefs.manualCenterShift) || 0.0));
+            const dataSpan = visMax - visMin;
+            const targetMid = (visMin + visMax) / 2 + centerShift * dataSpan;
+            const targetSpan = dataSpan * zoomFactor;
+            const targetMin = Math.max(0.0001, targetMid - targetSpan / 2);
+            const targetMax = targetMid + targetSpan / 2;
+            activeSeries.applyOptions({
+              autoscaleInfoProvider: () => ({
+                priceRange: { minValue: targetMin, maxValue: targetMax }
+              })
+            });
+            this.mainChart.priceScale('right').applyOptions({
+              autoScale: true,
+              scaleMargins: { top: 0.02, bottom: 0.02 }
+            });
+            appliedManualBounds = true;
+          }
+        } catch (e) {}
+      }
+      if (!appliedManualBounds) {
+        try {
+          this.mainChart.priceScale('right').applyOptions({
+            autoScale: true,
+            scaleMargins: { top: 0.08, bottom: 0.22 }
+          });
+        } catch (e) {}
+        try {
+          if (this.candleSeries) this.candleSeries.priceScale().applyOptions({ autoScale: true });
+        } catch (e) {}
+      }
     }
 
     try { this.updateIndicatorsLegend(); } catch (e) {}
     this.renderLatestOhlc();
     try { this.redrawCanvas(); } catch (e) {}
     this.isReadyForTicks = true;
-    if (this.mainChart && finalCandles.length > 0) {
-      requestAnimationFrame(() => {
-        try {
+    const finishRestore = () => {
+      try {
+        if (this.mainChart && finalCandles.length > 0) {
           const r = this.mainChart.timeScale().getVisibleLogicalRange();
-          if (!r || r.to < 0 || r.from > finalCandles.length - 1) {
+          if ((!r || r.to < 0 || r.from > finalCandles.length - 1) && !(Number.isFinite(viewPrefs.scrollPos) && Math.abs(viewPrefs.scrollPos) > 0.15)) {
             this._isSyncingTimeScale = true;
             this.mainChart.timeScale().scrollToRealTime();
             this._isSyncingTimeScale = false;
           }
-        } catch (e) {}
-      });
+          if (viewPrefs.autoScale === false) {
+            this.mainChart.priceScale('right').applyOptions({ autoScale: false });
+          }
+        }
+        if (activeSeries) activeSeries.applyOptions({ autoscaleInfoProvider: undefined });
+      } catch (e) {} finally {
+        this._isRestoringScale = false;
+        try { this.redrawCanvas(); } catch (e) {}
+      }
+    };
+    if (this.mainChart && finalCandles.length > 0 && typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(finishRestore);
+    } else {
+      finishRestore();
     }
   },
 
@@ -1404,7 +1675,7 @@ const CustomChartEngine = {
     const tf = rawTf.toUpperCase();
 
     let stepSec = 0;
-    if (rawTf === '1' || rawTf === '1m') stepSec = 60;
+    if (rawTf === '1' || rawTf === '1m' || tf === 'SESSION') stepSec = 60;
     else if (rawTf === '5' || rawTf === '5m') stepSec = 300;
     else if (rawTf === '15' || rawTf === '15m') stepSec = 900;
     else if (rawTf === '60' || rawTf === '1h' || rawTf === '1H') stepSec = 3600;
@@ -1438,6 +1709,16 @@ const CustomChartEngine = {
         if (this.candleByTimeMap) this.candleByTimeMap.set(newCandle.time, newCandle);
         try {
           this.candleSeries.update(newCandle);
+          if (tf === 'SESSION' && this.sessionLineSeries) {
+            const refOpen = Number(this.candlesData[0]?.open || this.candlesData[0]?.close || numPrice);
+            const isUp = numPrice >= refOpen;
+            this.sessionLineSeries.applyOptions({
+              lineColor: isUp ? '#10b981' : '#f43f5e',
+              topColor: isUp ? 'rgba(16, 185, 129, 0.28)' : 'rgba(244, 63, 94, 0.28)',
+              bottomColor: isUp ? 'rgba(16, 185, 129, 0.02)' : 'rgba(244, 63, 94, 0.02)'
+            });
+            this.sessionLineSeries.update({ time: currentBucketTime, value: numPrice });
+          }
           if (this.volumeSeries && this.activeIndicators.volume) {
             this.volumeSeries.update({
               time: currentBucketTime,
@@ -1523,6 +1804,16 @@ const CustomChartEngine = {
 
     try {
       this.candleSeries.update(updated);
+      if (tf === 'SESSION' && this.sessionLineSeries) {
+        const refOpen = Number(this.candlesData[0]?.open || this.candlesData[0]?.close || numPrice);
+        const isUp = numPrice >= refOpen;
+        this.sessionLineSeries.applyOptions({
+          lineColor: isUp ? '#10b981' : '#f43f5e',
+          topColor: isUp ? 'rgba(16, 185, 129, 0.28)' : 'rgba(244, 63, 94, 0.28)',
+          bottomColor: isUp ? 'rgba(16, 185, 129, 0.02)' : 'rgba(244, 63, 94, 0.02)'
+        });
+        this.sessionLineSeries.update({ time: Number(lastCandle.time), value: numPrice });
+      }
       if (this.volumeSeries && this.activeIndicators.volume && Number(lastCandle.volume) > 0) {
         this.volumeSeries.update({
           time: Number(lastCandle.time),
@@ -2084,6 +2375,15 @@ const CustomChartEngine = {
       const hz = this.quantOverlayData?.book?.heatZones;
       return Array.isArray(hz) && hz.length ? `${hz.length} جدران` : 'رصد الدفتر';
     }
+    if (key === 'vip_liquidity') {
+      const cfg = this.getIndicatorSettings('vip_liquidity');
+      const zones = this.computeLiquidityZones(this.candlesData, cfg);
+      if (!zones.length) return 'مسح السيولة';
+      const totalNet = zones.reduce((acc, z) => acc + (Number(z.netDelta) || 0), 0);
+      const absN = Math.abs(totalNet);
+      const deltaFmt = absN >= 1e6 ? `${(totalNet / 1e6).toFixed(2)}M` : (absN >= 1e3 ? `${(totalNet / 1e3).toFixed(1)}K` : `${Math.round(totalNet)}`);
+      return `${zones.length} مناطق (${totalNet >= 0 ? '+' : ''}${deltaFmt})`;
+    }
     if (key === 'vip_footprint') {
       const div = this.quantOverlayData?.tape?.cvdDivergence;
       if (div === 'bullish') return 'امتصاص شرائي';
@@ -2129,6 +2429,7 @@ const CustomChartEngine = {
     vip_smc: { name: 'VIP SMC (BOS / FVG / OB)', showFvg: true, showOb: true, color: '#38bdf8', obColor: '#fbbf24' },
     vip_squeeze: { name: 'VIP TTM Squeeze', period: 20, mult: 2.0, color: '#10b981' },
     vip_heat_zones: { name: 'VIP Heat-Zones (مناطق السيولة)', maxZones: 6, bidColor: '#10b981', askColor: '#ef4444', color: '#fbbf24' },
+    vip_liquidity: { name: 'VIP Liquidity Zones (تكدس السيولة)', swingLen: 10, maxZones: 5, zoneMult: 1.0, mitigationMode: 'Off', sideMode: 'Both', bullColor: '#10b981', bearColor: '#ef4444', showMidline: true, showDeltaBox: true, color: '#10b981' },
     vip_footprint: { name: 'VIP Footprint Delta', color: '#10b981', fontSize: 12 },
     vip_rs: { name: 'VIP RS vs EGX30', color: '#fbbf24', lineWidth: 2 }
   },
@@ -2395,6 +2696,53 @@ const CustomChartEngine = {
           <input type="color" id="indSetObColor" class="ind-set-color" value="${cfg.obColor || '#fbbf24'}">
         </div>
       `;
+    } else if (key === 'vip_liquidity') {
+      html = `
+        <div class="ind-set-row">
+          <label>طول الارتكاز (Swing Length):</label>
+          <input type="number" id="indSetLiqSwingLen" class="ind-set-input" value="${cfg.swingLen || 10}" min="3" max="30">
+        </div>
+        <div class="ind-set-row">
+          <label>عدد المناطق القصوى (Max Zones):</label>
+          <input type="number" id="indSetLiqMaxZones" class="ind-set-input" value="${cfg.maxZones || 5}" min="1" max="12">
+        </div>
+        <div class="ind-set-row">
+          <label>مضاعف سُمك المنطقة (ATR Mult):</label>
+          <input type="number" id="indSetLiqZoneMult" class="ind-set-input" value="${cfg.zoneMult || 1.0}" min="0.3" max="3.0" step="0.1">
+        </div>
+        <div class="ind-set-row">
+          <label>وضع الاختراق (Mitigation):</label>
+          <select id="indSetLiqMitigation" class="ind-set-input">
+            <option value="Off" ${cfg.mitigationMode === 'Off' ? 'selected' : ''}>Off (ممتدة)</option>
+            <option value="Wick" ${cfg.mitigationMode === 'Wick' ? 'selected' : ''}>Wick (اختراق بالذيل)</option>
+            <option value="Close" ${cfg.mitigationMode === 'Close' ? 'selected' : ''}>Close (كسر بالإغلاق)</option>
+          </select>
+        </div>
+        <div class="ind-set-row">
+          <label>نوع السيولة المعروضة (Side):</label>
+          <select id="indSetLiqSide" class="ind-set-input">
+            <option value="Both" ${cfg.sideMode === 'Both' ? 'selected' : ''}>Both (الطلب والعرض)</option>
+            <option value="Bull" ${cfg.sideMode === 'Bull' ? 'selected' : ''}>Bull (الطلب الشرائي)</option>
+            <option value="Bear" ${cfg.sideMode === 'Bear' ? 'selected' : ''}>Bear (العرض البيعي)</option>
+          </select>
+        </div>
+        <div class="ind-set-row">
+          <label>لون السيولة الشرائية (Bull %):</label>
+          <input type="color" id="indSetLiqBullColor" class="ind-set-color" value="${cfg.bullColor || '#10b981'}">
+        </div>
+        <div class="ind-set-row">
+          <label>لون السيولة البيعية (Bear %):</label>
+          <input type="color" id="indSetLiqBearColor" class="ind-set-color" value="${cfg.bearColor || '#ef4444'}">
+        </div>
+        <div class="ind-set-row" style="justify-content:space-between;">
+          <label for="indSetLiqShowMidline">إظهار خط المنتصف المتقطع:</label>
+          <input type="checkbox" id="indSetLiqShowMidline" ${cfg.showMidline !== false ? 'checked' : ''} style="width:18px;height:18px;accent-color:#10b981;">
+        </div>
+        <div class="ind-set-row" style="justify-content:space-between;">
+          <label for="indSetLiqShowDelta">إظهار صندوق الدلتا (Delta Box):</label>
+          <input type="checkbox" id="indSetLiqShowDelta" ${cfg.showDeltaBox !== false ? 'checked' : ''} style="width:18px;height:18px;accent-color:#38bdf8;">
+        </div>
+      `;
     } else if (key === 'vip_footprint') {
       html = `
         <div class="ind-set-row">
@@ -2495,6 +2843,37 @@ const CustomChartEngine = {
     const fsEl = document.getElementById('indSetFontSize');
     if (fsEl) newSettings.fontSize = Math.max(10, parseInt(fsEl.value) || 12);
 
+    const liqSwingEl = document.getElementById('indSetLiqSwingLen');
+    if (liqSwingEl) newSettings.swingLen = Math.max(3, Math.min(30, parseInt(liqSwingEl.value) || 10));
+
+    const liqMaxEl = document.getElementById('indSetLiqMaxZones');
+    if (liqMaxEl) newSettings.maxZones = Math.max(1, Math.min(12, parseInt(liqMaxEl.value) || 5));
+
+    const liqMultEl = document.getElementById('indSetLiqZoneMult');
+    if (liqMultEl) newSettings.zoneMult = Math.max(0.3, Math.min(3.0, parseFloat(liqMultEl.value) || 1.0));
+
+    const liqMitEl = document.getElementById('indSetLiqMitigation');
+    if (liqMitEl) newSettings.mitigationMode = liqMitEl.value || 'Off';
+
+    const liqSideEl = document.getElementById('indSetLiqSide');
+    if (liqSideEl) newSettings.sideMode = liqSideEl.value || 'Both';
+
+    const liqBullEl = document.getElementById('indSetLiqBullColor');
+    if (liqBullEl) {
+      newSettings.bullColor = liqBullEl.value;
+      newSettings.color = liqBullEl.value;
+    }
+
+    const liqBearEl = document.getElementById('indSetLiqBearColor');
+    if (liqBearEl) newSettings.bearColor = liqBearEl.value;
+
+    const liqMidEl = document.getElementById('indSetLiqShowMidline');
+    if (liqMidEl) newSettings.showMidline = Boolean(liqMidEl.checked);
+
+    const liqDeltaEl = document.getElementById('indSetLiqShowDelta');
+    if (liqDeltaEl) newSettings.showDeltaBox = Boolean(liqDeltaEl.checked);
+
+    this._liquidityZonesCache = null;
     this.saveIndicatorSettings(key, newSettings);
     this.redrawCanvas();
     this.closeIndicatorSettings();
@@ -2527,6 +2906,7 @@ const CustomChartEngine = {
       { key: 'vip_smc', label: 'SMC', fullLabel: 'VIP SMC (BOS / FVG / OB)', color: this.getIndicatorSettings('vip_smc').color || '#38bdf8', isVip: true },
       { key: 'vip_squeeze', label: 'Squeeze', fullLabel: 'VIP TTM Squeeze', color: this.getIndicatorSettings('vip_squeeze').color || '#10b981', isVip: true },
       { key: 'vip_heat_zones', label: 'Heat-Zones', fullLabel: 'VIP Heat-Zones (مناطق السيولة)', color: this.getIndicatorSettings('vip_heat_zones').bidColor || '#fbbf24', isVip: true },
+      { key: 'vip_liquidity', label: `Liquidity ${this.getIndicatorSettings('vip_liquidity').swingLen || 10}`, fullLabel: 'VIP Liquidity Zones (تكدس السيولة المؤسسية)', color: this.getIndicatorSettings('vip_liquidity').bullColor || '#10b981', isVip: true },
       { key: 'vip_footprint', label: 'Footprint', fullLabel: 'VIP Footprint Delta', color: this.getIndicatorSettings('vip_footprint').color || '#10b981', isVip: true },
       { key: 'vip_rs', label: 'RS/EGX30', fullLabel: 'VIP RS vs EGX30', color: this.getIndicatorSettings('vip_rs').color || '#fbbf24', isVip: true }
     ];
@@ -4961,6 +5341,7 @@ const CustomChartEngine = {
     this.activeInterval = tf;
     const lbl = document.getElementById('tvCurrentTfLabel');
     const tfMap = {
+      'SESSION': 'تريند الجلسة',
       '1': '1د',
       '5': '5د',
       '15': '15د',
@@ -5717,7 +6098,8 @@ const CustomChartEngine = {
   },
 
   drawVipOverlays(ctx, w, h) {
-    if (!this.candleSeries || !this.mainChart) return;
+    const activeSeries = this.getActiveMainSeries();
+    if (!activeSeries || !this.mainChart) return;
     ctx.save();
 
     const isMobile = window.innerWidth <= 768;
@@ -5728,10 +6110,10 @@ const CustomChartEngine = {
     // A. رسم الصفقة بأسلوب TradingView Long Position مرتبطاً بشمعة التوصية ومتحركاً مع الشموع 100%
     if (this.activeTradeSetup && this.showTradeSetupOverlay && this.candlesData && this.candlesData.length > 0) {
       const st = this.activeTradeSetup;
-      const yEntry = this.candleSeries.priceToCoordinate(Number(st.entry));
-      const yTp1 = this.candleSeries.priceToCoordinate(Number(st.tp1));
-      const yTp2 = st.tp2 > 0 ? this.candleSeries.priceToCoordinate(Number(st.tp2)) : yTp1;
-      const ySl = this.candleSeries.priceToCoordinate(Number(st.sl));
+      const yEntry = activeSeries.priceToCoordinate(Number(st.entry));
+      const yTp1 = activeSeries.priceToCoordinate(Number(st.tp1));
+      const yTp2 = st.tp2 > 0 ? activeSeries.priceToCoordinate(Number(st.tp2)) : yTp1;
+      const ySl = activeSeries.priceToCoordinate(Number(st.sl));
 
       // تحديد الشمعة التي انطلقت عندها التوصية لربط بداية الصندوق والخطوط بها
       let startLogical = Math.max(0, this.candlesData.length - 9);
@@ -5875,7 +6257,7 @@ const CustomChartEngine = {
       const bidCol = hzCfg.bidColor || '#10b981';
       const askCol = hzCfg.askColor || '#ef4444';
       for (const hz of this.quantOverlayData.book.heatZones.slice(0, maxZ)) {
-        const y = this.candleSeries.priceToCoordinate(hz.price);
+        const y = activeSeries.priceToCoordinate(hz.price);
         if (y == null) continue;
         const isBid = hz.side === 'BID';
         ctx.fillStyle = isBid ? 'rgba(16, 185, 129, 0.16)' : 'rgba(239, 68, 68, 0.16)';
@@ -5893,8 +6275,8 @@ const CustomChartEngine = {
       const obCol = smcCfg.obColor || '#fbbf24';
       const smc = this.quantOverlayData.smc;
       for (const fvg of (smc.fvgZones || [])) {
-        const yTop = this.candleSeries.priceToCoordinate(fvg.top);
-        const yBot = this.candleSeries.priceToCoordinate(fvg.bottom);
+        const yTop = activeSeries.priceToCoordinate(fvg.top);
+        const yBot = activeSeries.priceToCoordinate(fvg.bottom);
         if (yTop == null || yBot == null) continue;
         ctx.fillStyle = fvg.type === 'bullish' ? 'rgba(56, 189, 248, 0.14)' : 'rgba(244, 63, 94, 0.14)';
         ctx.fillRect(w * 0.45, Math.min(yTop, yBot), Math.max(10, maxPlotX - w * 0.45), Math.max(3, Math.abs(yBot - yTop)));
@@ -5903,8 +6285,8 @@ const CustomChartEngine = {
         ctx.fillText('FVG', w * 0.46, Math.min(yTop, yBot) + 10);
       }
       for (const ob of (smc.orderBlocks || [])) {
-        const yTop = this.candleSeries.priceToCoordinate(ob.top);
-        const yBot = this.candleSeries.priceToCoordinate(ob.bottom);
+        const yTop = activeSeries.priceToCoordinate(ob.top);
+        const yBot = activeSeries.priceToCoordinate(ob.bottom);
         if (yTop == null || yBot == null) continue;
         ctx.strokeStyle = obCol;
         ctx.lineWidth = 1;
@@ -5924,18 +6306,338 @@ const CustomChartEngine = {
       ctx.fillText(isBull ? '⚡ Footprint: Bullish CVD Absorption' : '⚠️ Footprint: Bearish CVD Distribution', 18, 28);
     }
 
+    // D2. VIP Liquidity Zones (مناطق تكدس السيولة المؤسسية Bull% / Bear% + صافي الدلتا)
+    if (this.activeIndicators.vip_liquidity && this.candlesData && this.candlesData.length >= 8) {
+      this.drawLiquidityZonesOverlay(ctx, w, h, maxPlotX, timeScale, activeSeries);
+    }
+
     // E. خط السعر الحالي المميز (Laser Current Price Line + Live Beacon) وبطاقة السعر الاحترافية على المقياس
     this.drawDistinctCurrentPriceLine(ctx, w, h, maxPlotX, priceScaleW);
 
     ctx.restore();
   },
 
+  _hexToRgba(hex, alpha = 1) {
+    const clean = String(hex || '#10b981').replace('#', '');
+    if (clean.length === 3) {
+      const r = parseInt(clean[0] + clean[0], 16) || 16;
+      const g = parseInt(clean[1] + clean[1], 16) || 185;
+      const b = parseInt(clean[2] + clean[2], 16) || 129;
+      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    }
+    const num = parseInt(clean.slice(0, 6), 16);
+    if (!Number.isFinite(num)) return `rgba(16, 185, 129, ${alpha})`;
+    const r = (num >> 16) & 255;
+    const g = (num >> 8) & 255;
+    const b = num & 255;
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  },
+
+  computeLiquidityZones(candles, cfg = {}) {
+    if (!Array.isArray(candles) || candles.length < 8) return [];
+    const n = candles.length;
+    const last = candles[n - 1];
+    const reqLen = Math.max(3, Math.min(30, parseInt(cfg.swingLen) || 10));
+    const maxZones = Math.max(1, Math.min(12, parseInt(cfg.maxZones) || 5));
+    const zoneMult = Math.max(0.3, Math.min(3.0, parseFloat(cfg.zoneMult) || 1.0));
+    const mitigationMode = String(cfg.mitigationMode || 'Off');
+    const sideMode = String(cfg.sideMode || 'Both');
+
+    const cacheKey = `${this.currentSymbol || ''}|${this.activeInterval || ''}|${n}|${last.time}|${last.close}|${last.volume}|${reqLen}|${maxZones}|${zoneMult}|${mitigationMode}|${sideMode}`;
+    if (this._liquidityZonesCache && this._liquidityZonesCache.key === cacheKey) {
+      return this._liquidityZonesCache.zones;
+    }
+
+    // التكيّف الذكي مع عدد الشموع والفريم الزمني الحالي
+    const effLen = Math.max(3, Math.min(reqLen, Math.floor((n - 2) / 4)));
+    const atrPeriod = Math.min(14, n - 1);
+    const atrArr = new Float64Array(n);
+    const barBull = new Float64Array(n);
+    const barBear = new Float64Array(n);
+
+    for (let i = 0; i < n; i++) {
+      const c = candles[i];
+      const hi = Number(c.high);
+      const lo = Number(c.low);
+      const op = Number(c.open);
+      const cl = Number(c.close);
+      const vol = Math.max(0, Number(c.volume) || 0);
+      const prevCl = i > 0 ? Number(candles[i - 1].close) : op;
+      const tr = Math.max(hi - lo, Math.abs(hi - prevCl), Math.abs(lo - prevCl));
+      atrArr[i] = i === 0 ? tr : ((atrArr[i - 1] * (atrPeriod - 1) + tr) / atrPeriod);
+
+      // تفكيك الحجم الداخلي للشمعة بدقة مؤسسية (CLV + Body + Live Matched Tape إن وجد)
+      if (Number(c.buyVolume) > 0 || Number(c.sellVolume) > 0) {
+        const bv = Number(c.buyVolume) || 0;
+        const sv = Number(c.sellVolume) || 0;
+        barBull[i] = bv;
+        barBear[i] = sv;
+      } else if (vol > 0) {
+        const rng = hi - lo;
+        let buyRatio = cl >= op ? 0.65 : 0.35;
+        if (rng > 1e-9) {
+          const clv = (cl - lo) / rng;
+          const bodySkew = (cl - op) / rng;
+          buyRatio = Math.max(0.06, Math.min(0.94, 0.72 * clv + 0.28 * (0.5 + 0.5 * bodySkew)));
+        }
+        barBull[i] = vol * buyRatio;
+        barBear[i] = vol * (1 - buyRatio);
+      }
+    }
+
+    // تعديل آخر شمعة ببيانات تدفق الصفقات اللحظية الحقيقية إن توفرت
+    const liveBuyPct = this.quantOverlayData?.tape?.buyPct;
+    if (liveBuyPct != null && Number.isFinite(Number(liveBuyPct)) && (barBull[n - 1] + barBear[n - 1]) > 0) {
+      const totLast = barBull[n - 1] + barBear[n - 1];
+      const p = Math.max(0.05, Math.min(0.95, Number(liveBuyPct) / 100));
+      barBull[n - 1] = totLast * p;
+      barBear[n - 1] = totLast * (1 - p);
+    }
+
+    const candidates = [];
+    for (let i = effLen; i < n - Math.max(2, Math.floor(effLen / 2)); i++) {
+      const hi = Number(candles[i].high);
+      const lo = Number(candles[i].low);
+      let isPivotHigh = true;
+      let isPivotLow = true;
+      const rightLim = Math.min(n - 1, i + effLen);
+      for (let k = i - effLen; k <= rightLim; k++) {
+        if (k === i) continue;
+        if (Number(candles[k].high) > hi) isPivotHigh = false;
+        if (Number(candles[k].low) < lo) isPivotLow = false;
+        if (!isPivotHigh && !isPivotLow) break;
+      }
+
+      const atrVal = Math.max(atrArr[i] || ((hi - lo) || hi * 0.01), hi * 0.002);
+      const thickness = Math.max((hi - lo) * 0.35, atrVal * 0.55 * zoneMult);
+
+      const processCandidate = (kind, top, bottom) => {
+        if (!(top > bottom)) return;
+        let bullSum = 0;
+        let bearSum = 0;
+        let endIdx = n - 1;
+        let mitigated = false;
+        const zSpan = top - bottom;
+
+        for (let j = i; j < n; j++) {
+          const bHi = Number(candles[j].high);
+          const bLo = Number(candles[j].low);
+          const bCl = Number(candles[j].close);
+          const ov = Math.min(top, bHi) - Math.max(bottom, bLo);
+          if (ov > 0) {
+            const bRng = Math.max(1e-9, bHi - bLo);
+            const weight = Math.max(0.22, Math.min(1.0, ov / Math.min(zSpan, bRng)));
+            bullSum += barBull[j] * weight;
+            bearSum += barBear[j] * weight;
+          }
+          if (j >= i + Math.max(2, Math.floor(effLen / 2)) && mitigationMode !== 'Off') {
+            const breached = kind === 'HIGH'
+              ? (mitigationMode === 'Close' ? bCl > top : bHi > top)
+              : (mitigationMode === 'Close' ? bCl < bottom : bLo < bottom);
+            if (breached) {
+              mitigated = true;
+              endIdx = j;
+              break;
+            }
+          }
+        }
+
+        const totalVol = bullSum + bearSum;
+        if (totalVol <= 0) return;
+        const bullPct = (bullSum / totalVol) * 100;
+        const bearPct = 100 - bullPct;
+        const netDelta = bullSum - bearSum;
+
+        if (sideMode === 'Bull' && netDelta < 0) return;
+        if (sideMode === 'Bear' && netDelta >= 0) return;
+
+        candidates.push({
+          kind,
+          startIdx: i,
+          endIdx,
+          startTime: Number(candles[i].time),
+          endTime: Number(candles[endIdx].time),
+          top,
+          bottom,
+          mid: (top + bottom) / 2,
+          bullVol: bullSum,
+          bearVol: bearSum,
+          totalVol,
+          bullPct,
+          bearPct,
+          netDelta,
+          mitigated,
+          score: totalVol * (mitigated ? 0.45 : 1.0) * (0.65 + 0.35 * (i / n))
+        });
+      };
+
+      if (isPivotHigh) {
+        processCandidate('HIGH', hi, Math.max(lo, hi - thickness));
+      }
+      if (isPivotLow) {
+        processCandidate('LOW', Math.min(hi, lo + thickness), lo);
+      }
+    }
+
+    candidates.sort((a, b) => b.score - a.score);
+    const selected = [];
+    for (const z of candidates) {
+      if (mitigationMode !== 'Off' && z.mitigated) continue;
+      // تجنب تداخل النطاقات المتطابقة سعرياً حتى تكون المناطق واضحة ومقروءة
+      const overlaps = selected.some(s => Math.abs(s.mid - z.mid) < Math.max(s.top - s.bottom, z.top - z.bottom) * 0.9);
+      if (!overlaps) {
+        selected.push(z);
+        if (selected.length >= maxZones) break;
+      }
+    }
+
+    this._liquidityZonesCache = { key: cacheKey, zones: selected };
+    return selected;
+  },
+
+  _formatLiquidityDelta(val) {
+    const abs = Math.abs(Number(val) || 0);
+    const sign = val < 0 ? '-' : '';
+    if (abs >= 1e6) return `${sign}${(abs / 1e6).toFixed(2)}M`;
+    if (abs >= 1e3) return `${sign}${(abs / 1e3).toFixed(1)}K`;
+    return `${sign}${Math.round(abs)}`;
+  },
+
+  drawLiquidityZonesOverlay(ctx, w, h, maxPlotX, timeScale, activeSeries) {
+    const cfg = this.getIndicatorSettings('vip_liquidity');
+    const zones = this.computeLiquidityZones(this.candlesData, cfg);
+    if (!zones.length) return;
+
+    const isMobile = w < 520;
+    const bullCol = cfg.bullColor || '#10b981';
+    const bearCol = cfg.bearColor || '#ef4444';
+    const bullTint = this._hexToRgba(bullCol, 0.14);
+    const bullFill = this._hexToRgba(bullCol, 0.34);
+    const bearTint = this._hexToRgba(bearCol, 0.14);
+    const bearFill = this._hexToRgba(bearCol, 0.34);
+    const placedDeltaYs = [];
+
+    for (const z of zones) {
+      let yTop = activeSeries.priceToCoordinate(z.top);
+      let yBot = activeSeries.priceToCoordinate(z.bottom);
+      if (yTop == null || yBot == null) continue;
+      let yMin = Math.min(yTop, yBot);
+      let yMax = Math.max(yTop, yBot);
+      if (yMax < 8 || yMin > h - 18) continue;
+
+      // ضمان ارتفاع أدنى مقروء ومريح بصرياً على الموبايل والديسكتوب
+      const minBandPx = isMobile ? 16 : 20;
+      if ((yMax - yMin) < minBandPx) {
+        const yCenter = (yMin + yMax) / 2;
+        yMin = yCenter - minBandPx / 2;
+        yMax = yCenter + minBandPx / 2;
+      }
+      const bandH = yMax - yMin;
+      const halfH = bandH / 2;
+      const yMid = yMin + halfH;
+
+      let x1 = timeScale.logicalToCoordinate(z.startIdx);
+      if (x1 == null) x1 = timeScale.timeToCoordinate(z.startTime);
+      let x2 = timeScale.logicalToCoordinate(z.endIdx);
+      if (x2 == null) x2 = timeScale.timeToCoordinate(z.endTime);
+      if (x1 == null || x2 == null) continue;
+
+      const deltaW = isMobile ? 48 : 66;
+      const maxEnd = Math.max(24, maxPlotX - (cfg.showDeltaBox !== false ? (deltaW + 6) : 4));
+      const boxLeft = Math.max(2, Math.min(x1, maxEnd - 12));
+      const boxRight = Math.max(boxLeft + 10, Math.min(x2, maxEnd));
+      const boxW = boxRight - boxLeft;
+      if (boxRight <= 6 || boxLeft >= maxPlotX - 8) continue;
+
+      ctx.save();
+      ctx.direction = 'ltr';
+      ctx.textAlign = 'left';
+      // 1. النصف العلوي (Bull %)
+      ctx.fillStyle = bullTint;
+      ctx.fillRect(boxLeft, yMin, boxW, halfH);
+      ctx.fillStyle = bullFill;
+      ctx.fillRect(boxLeft, yMin, Math.max(4, boxW * (z.bullPct / 100)), halfH);
+
+      // 2. النصف السفلي (Bear %)
+      ctx.fillStyle = bearTint;
+      ctx.fillRect(boxLeft, yMid, boxW, halfH);
+      ctx.fillStyle = bearFill;
+      ctx.fillRect(boxLeft, yMid, Math.max(4, boxW * (z.bearPct / 100)), halfH);
+
+      // 3. خط المنتصف المتقطع بلون اتجاه صافي السيولة
+      const dominantCol = z.netDelta >= 0 ? bullCol : bearCol;
+      if (cfg.showMidline !== false) {
+        ctx.strokeStyle = dominantCol;
+        ctx.lineWidth = 1.1;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(boxLeft, yMid);
+        ctx.lineTo(boxRight, yMid);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // 4. تسميات النسب المئوية بشكل مقروء ومتجاوب مع عرض المنطقة وحجم الشاشة
+      if (boxW >= 46 && halfH >= 7) {
+        const fontSize = isMobile ? 8.5 : 10;
+        ctx.font = `600 ${fontSize}px Inter, system-ui, sans-serif`;
+        ctx.fillStyle = '#f8fafc';
+        ctx.textBaseline = 'middle';
+        const bullTxt = (boxW < 115 || isMobile) ? `Bull ${z.bullPct.toFixed(0)}%` : `Bull % : ${z.bullPct.toFixed(2).replace(/\.00$/, '')}`;
+        const bearTxt = (boxW < 115 || isMobile) ? `Bear ${z.bearPct.toFixed(0)}%` : `Bear % : ${z.bearPct.toFixed(2).replace(/\.00$/, '')}`;
+        const bullW = ctx.measureText(bullTxt).width;
+        const bearW = ctx.measureText(bearTxt).width;
+        const bullFillW = Math.max(4, boxW * (z.bullPct / 100));
+        const bearFillW = Math.max(4, boxW * (z.bearPct / 100));
+        const bx = boxLeft + Math.min(Math.max(4, bullFillW - bullW - 6), Math.max(4, boxW - bullW - 4));
+        const sx = boxLeft + Math.min(Math.max(4, bearFillW - bearW - 6), Math.max(4, boxW - bearW - 4));
+        if (bullW < boxW - 6) ctx.fillText(bullTxt, bx, yMin + halfH / 2);
+        if (bearW < boxW - 6) ctx.fillText(bearTxt, sx, yMid + halfH / 2);
+      }
+
+      // 5. صندوق صافي الدلتا على الحافة اليمنى (Delta Callout Box)
+      if (cfg.showDeltaBox !== false) {
+        const hasClash = placedDeltaYs.some(py => Math.abs(py - yMid) < 22);
+        if (!hasClash) {
+          placedDeltaYs.push(yMid);
+          const dH = isMobile ? 20 : 24;
+          const dX = Math.min(maxPlotX - deltaW - 2, boxRight + 3);
+          const dY = Math.max(4, Math.min(h - dH - 18, yMid - dH / 2));
+
+          ctx.fillStyle = z.netDelta >= 0 ? 'rgba(6, 78, 59, 0.88)' : 'rgba(127, 29, 29, 0.88)';
+          ctx.fillRect(dX, dY, deltaW, dH);
+
+          // خط عمودي متقطع أنيق كتصميم TradingView المرجعي
+          ctx.strokeStyle = dominantCol;
+          ctx.lineWidth = 1;
+          ctx.setLineDash([2, 2]);
+          ctx.beginPath();
+          ctx.moveTo(dX, dY);
+          ctx.lineTo(dX, dY + dH);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          ctx.fillStyle = '#e2e8f0';
+          ctx.textBaseline = 'top';
+          ctx.font = `600 ${isMobile ? 7.5 : 8.5}px Inter, sans-serif`;
+          ctx.fillText('Delta:', dX + 4, dY + 2);
+          ctx.fillStyle = '#ffffff';
+          ctx.font = `700 ${isMobile ? 8.5 : 9.5}px Inter, sans-serif`;
+          ctx.fillText(this._formatLiquidityDelta(z.netDelta), dX + 4, dY + (isMobile ? 10 : 12));
+        }
+      }
+
+      ctx.restore();
+    }
+  },
+
   drawDistinctCurrentPriceLine(ctx, w, h, maxPlotX, priceScaleW) {
     const badgeEl = document.getElementById('livePriceScaleBadge');
     const valEl = document.getElementById('livePriceScaleVal');
     const iconEl = document.getElementById('livePriceScaleIcon');
+    const activeSeries = this.getActiveMainSeries();
 
-    if (!this.candleSeries || !this.mainChart || !this.candlesData || !this.candlesData.length) {
+    if (!activeSeries || !this.mainChart || !this.candlesData || !this.candlesData.length) {
       if (badgeEl) badgeEl.classList.add('hidden');
       return;
     }
@@ -5948,7 +6650,7 @@ const CustomChartEngine = {
       return;
     }
 
-    const yPrice = this.candleSeries.priceToCoordinate(curPrice);
+    const yPrice = activeSeries.priceToCoordinate(curPrice);
     if (yPrice == null || yPrice < 6 || yPrice > h - 22) {
       if (badgeEl) badgeEl.classList.add('hidden');
       return;

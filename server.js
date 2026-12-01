@@ -2919,21 +2919,44 @@ async function enrichCandlesWithHalanRealtime(symbol, interval, candles) {
       return candles;
     }
 
-    // الفريمات اللحظية (1m, 5m, 15m, 60m):
-    // تجميع صفقات الجلسة الحية بعد آخر شمعة تاريخية (لتجاوز تأخير الـ 15 دقيقة على 1د/5د) وتحديث الشمعة الجارية لحظياً
-    if (!isEgxTradingSessionNow() || !candles || !candles.length) {
+    // الفريمات اللحظية (1m, 5m, 15m, 60m, SESSION):
+    // تجميع صفقات الجلسة الحية وشموع مزاد الافتتاح (10:00) والإغلاق (14:15-14:30) بسعر وكمية التنفيذ الفعلي
+    const isShortIntraday = (interval === '1' || interval === '1m' || interval === '5' || interval === '5m' || interval === '15' || interval === '15m' || interval === 'SESSION');
+    if (!candles || !candles.length) {
+      return candles;
+    }
+    if (!isEgxTradingSessionNow() && !isShortIntraday) {
       return candles;
     }
 
-    const outCandles = candles.map((c, idx) => (idx === candles.length - 1 ? { ...c } : c));
-    const intervalMinutes = (interval === '60' || interval === '1h') ? 60 : (interval === '15' ? 15 : (interval === '5' ? 5 : 1));
+    const outCandles = candles.map((c, idx) => (idx === candles.length - 1 ? { ...c } : { ...c }));
+    const intervalMinutes = (interval === '60' || interval === '1h') ? 60 : (interval === '15' || interval === '15m' ? 15 : (interval === '5' || interval === '5m' ? 5 : 1));
     const stepSec = intervalMinutes * 60;
     const baseLastTime = Number(outCandles[outCandles.length - 1].time || 0);
+    const latestCandleCairoDate = baseLastTime > 0 ? TV_CAIRO_FORMATTER.format(new Date(baseLastTime * 1000)).slice(0, 10) : '';
+    const todayCairoDate = TV_CAIRO_FORMATTER.format(new Date()).slice(0, 10);
 
-    // 1. حقن الشموع اللحظية المبنية من سجل صفقات الجلسة الفعلية منذ آخر شمعة تاريخية
+    // 1. حقن الشموع اللحظية وشموع المزاد المبنية من سجل صفقات الجلسة الفعلية
     const yTrades = (typeof YounitEngine !== 'undefined' && YounitEngine.tradesBySymbol) ? YounitEngine.tradesBySymbol.get(clean)?.trades : null;
     const hTrades = HalanBrokerage.tradesCache?.[isin]?.trades;
-    const sessionTrades = (Array.isArray(yTrades) && yTrades.length) ? yTrades : (Array.isArray(hTrades) ? hTrades : []);
+    let sessionTrades = (Array.isArray(yTrades) && yTrades.length) ? yTrades : (Array.isArray(hTrades) ? hTrades : []);
+
+    // إذا كان الفريم 1د/5د/15د والذاكرة المحلية لا تحتوي صفقات بعد انتهاء المزاد (أو أثناء الجلسة)، نجلبها بسرعة بدون تعليق
+    if (!sessionTrades.length && isShortIntraday && !isDryRunMode() && typeof YounitEngine !== 'undefined' && typeof YounitEngine.getTradesWithFailover === 'function') {
+      const { minutesOfDay } = getCairoNow();
+      if (minutesOfDay >= 600 && minutesOfDay <= 960) {
+        try {
+          const fetchedTrades = await Promise.race([
+            YounitEngine.getTradesWithFailover(clean, isin),
+            new Promise((resolve) => setTimeout(() => resolve(null), 1600))
+          ]);
+          if (Array.isArray(fetchedTrades) && fetchedTrades.length) {
+            sessionTrades = fetchedTrades;
+          }
+        } catch (e) {}
+      }
+    }
+
     if (sessionTrades.length > 0 && baseLastTime > 0) {
       const recentTrades = [];
       for (let i = sessionTrades.length - 1; i >= 0; i--) {
@@ -2945,41 +2968,70 @@ async function enrichCandlesWithHalanRealtime(symbol, interval, candles) {
         if (tr.source !== 'YOUNIT_LIVE') {
           tSec -= getCairoOffsetSec(tSec);
         }
-        if (tSec >= baseLastTime) {
-          recentTrades.push({ tSec, price: tp, qty: Number(tr.qty || 0) });
+        const trFmt = TV_CAIRO_FORMATTER.format(new Date(tSec * 1000));
+        const trDay = trFmt.slice(0, 10);
+        const trHm = trFmt.slice(11, 19);
+        const isAuctionTrade = isShortIntraday && ((trHm >= '09:59:50' && trHm <= '10:00:15') || (trHm >= '14:15:00' && trHm <= '14:32:00'));
+        const matchesSessionDay = (trDay === latestCandleCairoDate) || (isEgxTradingSessionNow() && trDay === todayCairoDate);
+        if (matchesSessionDay && (tSec >= baseLastTime || isAuctionTrade)) {
+          recentTrades.push({ tSec, price: tp, qty: Number(tr.qty || 0), isAuctionTrade });
         }
       }
-      recentTrades.sort((a, b) => a.tSec - b.tSec);
-      const baseVol = Number(outCandles[outCandles.length - 1].volume || 0);
-      let updatedBaseVol = false;
-      for (const tr of recentTrades) {
-        const bucketSec = Math.floor(tr.tSec / stepSec) * stepSec;
-        const tail = outCandles[outCandles.length - 1];
-        if (tail.time === bucketSec) {
-          tail.close = tr.price;
-          tail.high = Math.max(Number(tail.high || tr.price), tr.price);
-          tail.low = Math.min(Number(tail.low || tr.price), tr.price);
-          if (bucketSec > baseLastTime) {
-            tail.volume = Number(tail.volume || 0) + tr.qty;
-          } else if (!updatedBaseVol && tr.qty > 0 && baseVol === 0) {
-            tail.volume = Number(tail.volume || 0) + tr.qty;
-            updatedBaseVol = true;
+      if (recentTrades.length > 0) {
+        recentTrades.sort((a, b) => a.tSec - b.tSec);
+        const candleByBucket = new Map();
+        for (const c of outCandles) {
+          candleByBucket.set(Number(c.time), c);
+        }
+        const auctionVolAccum = new Map();
+        let addedNewCandle = false;
+        for (const tr of recentTrades) {
+          const bucketSec = Math.floor(tr.tSec / stepSec) * stepSec;
+          const existing = candleByBucket.get(bucketSec);
+          if (existing) {
+            if (tr.isAuctionTrade) {
+              const prevAcc = auctionVolAccum.get(bucketSec) || 0;
+              const nextAcc = prevAcc + tr.qty;
+              auctionVolAccum.set(bucketSec, nextAcc);
+              existing.close = tr.price;
+              existing.high = Math.max(Number(existing.high || tr.price), tr.price);
+              const lowFloor = (existing.low != null && Number(existing.low) > 0) ? Number(existing.low) : tr.price;
+              existing.low = Math.min(lowFloor, tr.price);
+              existing.volume = Math.max(Number(existing.volume || 0), nextAcc);
+              existing.isAuction = true;
+            } else if (bucketSec >= baseLastTime) {
+              existing.close = tr.price;
+              existing.high = Math.max(Number(existing.high || tr.price), tr.price);
+              const lowFloor = (existing.low != null && Number(existing.low) > 0) ? Number(existing.low) : tr.price;
+              existing.low = Math.min(lowFloor, tr.price);
+              if (bucketSec > baseLastTime || Number(existing.volume || 0) === 0) {
+                existing.volume = Number(existing.volume || 0) + tr.qty;
+              }
+            }
+          } else {
+            const newBar = {
+              time: bucketSec,
+              open: tr.price,
+              high: tr.price,
+              low: tr.price,
+              close: tr.price,
+              volume: tr.qty,
+              ...(tr.isAuctionTrade ? { isAuction: true } : {})
+            };
+            outCandles.push(newBar);
+            candleByBucket.set(bucketSec, newBar);
+            if (tr.isAuctionTrade) auctionVolAccum.set(bucketSec, tr.qty);
+            addedNewCandle = true;
           }
-        } else if (bucketSec > tail.time) {
-          outCandles.push({
-            time: bucketSec,
-            open: tr.price,
-            high: tr.price,
-            low: tr.price,
-            close: tr.price,
-            volume: tr.qty
-          });
+        }
+        if (addedNewCandle) {
+          outCandles.sort((a, b) => Number(a.time) - Number(b.time));
         }
       }
     }
 
-    // 2. تحديث أو فتح الشمعة اللحظية الحالية بسعر التداول الأخير من البث المباشر
-    if (quote && quote.lastTradePrice > 0) {
+    // 2. تحديث أو فتح الشمعة اللحظية الحالية بسعر التداول الأخير من البث المباشر (أثناء ساعات التداول فقط)
+    if (isEgxTradingSessionNow() && quote && quote.lastTradePrice > 0) {
       const qLast = Number(quote.lastTradePrice);
       const nowSec = Math.floor(Date.now() / 1000);
       const curTs = Math.floor(nowSec / stepSec) * stepSec;
@@ -3893,17 +3945,25 @@ const server = http.createServer(async (req, res) => {
     const symbol = reqUrl.searchParams.get('symbol') || 'COMI';
     const interval = reqUrl.searchParams.get('interval') || 'D';
     const count = parseInt(reqUrl.searchParams.get('count') || '300', 10);
+    const isSessionTrend = (interval === 'SESSION');
+    const fetchInterval = isSessionTrend ? '1' : interval;
+    const fetchCount = isSessionTrend ? 400 : count;
 
     try {
-      let candles = await fetchTradingViewCandles(symbol, interval, count, true);
+      let candles = await fetchTradingViewCandles(symbol, fetchInterval, fetchCount, true);
       if (!candles || !candles.length) {
         // إعادة محاولة سريعة بأولوية قصوى في حال انقطاع مؤقت
-        candles = await fetchTradingViewCandles(symbol, interval, count, true).catch(() => []);
+        candles = await fetchTradingViewCandles(symbol, fetchInterval, fetchCount, true).catch(() => []);
       }
-      // دمج بيانات وصفقات حالا اللحظية الحية لكسر تأخير الـ 15 دقيقة
+      // دمج بيانات وصفقات حالا اللحظية الحية وشموع المزاد لكسر تأخير الـ 15 دقيقة
       const staleAt = candles && candles._staleFallbackAt ? candles._staleFallbackAt : 0;
-      candles = await enrichCandlesWithHalanRealtime(symbol, interval, candles);
+      candles = await enrichCandlesWithHalanRealtime(symbol, fetchInterval, candles);
+      if (isSessionTrend && Array.isArray(candles) && candles.length > 0) {
+        const lastDateStr = TV_CAIRO_FORMATTER.format(new Date(Number(candles[candles.length - 1].time) * 1000)).slice(0, 10);
+        candles = candles.filter(c => TV_CAIRO_FORMATTER.format(new Date(Number(c.time) * 1000)).slice(0, 10) === lastDateStr);
+      }
       const lastC = candles.length ? candles[candles.length - 1] : null;
+      const sessionRefPrice = (isSessionTrend && candles.length > 0) ? Number(candles[0].open || candles[0].close || 0) : 0;
       const isStale = Boolean(staleAt > 0);
       const ageMs = staleAt > 0 ? Math.max(0, Date.now() - staleAt) : 0;
       sendJsonResponse(req, res, 200, {
@@ -3911,6 +3971,7 @@ const server = http.createServer(async (req, res) => {
         interval,
         count: candles.length,
         candles,
+        ...(isSessionTrend && sessionRefPrice > 0 ? { sessionRefPrice } : {}),
         dataFreshness: {
           latestPrice: lastC ? lastC.close : 0,
           eventTime: lastC ? lastC.time * 1000 : 0,
