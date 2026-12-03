@@ -123,7 +123,6 @@ let prevLivePriceMap = new Map();
 
 // لوحة التداول اللحظي المزدوجة (Dual Columns Workstation)
 let proPanelVisible = true;
-let currentDepthMode = 'top5'; // 'top5', 'top10', 'full'
 let lastDepthData = null;
 let lastRenderedDepthSig = '';
 let lastTopIndicesSig = '';
@@ -1425,8 +1424,10 @@ function selectStockForChart(symbol) {
 
   // تصفير بصمة الصفقات والعمق لتهيئة السهم الجديد بنظافة تامة دون تداخل أو بقاء بيانات السهم السابق
   lastTradesList = [];
+  lastTradesSymbol = cleanSym;
   lastTradesTotalCount = 0;
   lastRenderedTradesSig = '';
+  window._tradesDomRenderedCount = 0;
   lastDepthData = null;
   lastRenderedDepthSig = '';
   prevOrdersMap.clear();
@@ -3019,17 +3020,6 @@ function toggleProPanel() {
   }, 250);
 }
 
-function setDepthViewMode(mode) {
-  currentDepthMode = mode;
-  lastRenderedDepthSig = '';
-  document.querySelectorAll('.depth-mode-pills .dmode-btn').forEach(b => {
-    b.classList.toggle('active', b.getAttribute('data-mode') === mode);
-  });
-  if (lastDepthData) {
-    renderDepthBook(lastDepthData);
-  }
-}
-
 function logThrottledPollWarn(tag, err) {
   window._pollWarnTs = window._pollWarnTs || {};
   const now = Date.now();
@@ -3286,7 +3276,7 @@ async function refreshDepthBook() {
   }
 }
 
-// 3. تحديث سجل الصفقات المنفذة الحية كل 4 ثوانٍ في مسار مستقل
+// 3. تحديث سجل الصفقات المنفذة الحية كل 4 ثوانٍ في مسار مستقل (سحب كامل أول مرة ثم دمج تزايدي فائق الخفة)
 async function refreshTradesTape() {
   const sym = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
   if (isIndexSymbol(sym)) {
@@ -3296,18 +3286,45 @@ async function refreshTradesTape() {
   if (isFetchingTrades) return;
   isFetchingTrades = true;
   const reqSeq = symbolSwitchSeq;
+  const hasExistingForSym = (lastTradesSymbol === sym && lastTradesList.length > 0);
   try {
-    const reqLimit = currentTradesLimit >= 6000 ? 6000 : Math.max(150, currentTradesLimit);
+    const reqLimit = hasExistingForSym ? 150 : 6000;
     const res = await fetchWithTimeout(`/api/halan/trades?symbol=${encodeURIComponent(sym)}&limit=${reqLimit}`, { signal: getSymbolSignal() }, 20000).then(r => r.json()).catch(() => null);
     const activeClean = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
     if (sym !== activeClean || reqSeq !== symbolSwitchSeq) return;
     if (res && res.symbol && res.symbol.toUpperCase() !== activeClean.toUpperCase()) return;
-    if (res && res.success && res.trades) {
-      getClientSymbolCache(sym).trades = res.trades;
-      lastTradesTotalCount = Number(res.totalTrades || res.trades.length || 0);
+    if (res && res.success && Array.isArray(res.trades)) {
+      let mergedTrades = res.trades;
+      if (hasExistingForSym && res.trades.length > 0 && lastTradesList.length > 0) {
+        const mkKey = (t) => t ? `${t.orderNumber || ''}_${t.time}_${t.price}_${t.qty}_${t.type}` : '';
+        const seenHead = new Set();
+        const headCheckLimit = Math.min(lastTradesList.length, 300);
+        for (let i = 0; i < headCheckLimit; i++) {
+          seenHead.add(mkKey(lastTradesList[i]));
+        }
+        const incomingNew = [];
+        for (let i = 0; i < res.trades.length; i++) {
+          const item = res.trades[i];
+          const k = mkKey(item);
+          if (seenHead.has(k)) break;
+          seenHead.add(k);
+          incomingNew.push(item);
+        }
+        mergedTrades = incomingNew.length > 0
+          ? incomingNew.concat(lastTradesList).slice(0, 6000)
+          : lastTradesList;
+      } else if (hasExistingForSym && res.trades.length === 0) {
+        mergedTrades = lastTradesList;
+      }
+      lastTradesSymbol = sym;
+      getClientSymbolCache(sym).trades = mergedTrades;
+      lastTradesTotalCount = Math.max(Number(res.totalTrades || 0), mergedTrades.length);
       if (res.younitStatus) updateLiveStreamUI(res.younitStatus, res.fallbackReason);
-      renderTradesTape(res.trades, res.streamSource, res.fallbackReason, lastTradesTotalCount, res.dataFreshness);
-      updateLivePaceBadge(res.trades);
+      renderTradesTape(mergedTrades, res.streamSource, res.fallbackReason, lastTradesTotalCount, res.dataFreshness);
+      updateLivePaceBadge(mergedTrades);
+      if (res.trades.length > 0 && typeof CustomChartEngine !== 'undefined' && typeof CustomChartEngine.syncIntradayWicksFromTrades === 'function') {
+        CustomChartEngine.syncIntradayWicksFromTrades(res.trades, sym, res.streamSource);
+      }
     } else if (!lastTradesList.length) {
       const _tb = document.getElementById('tradesGridBody');
       if (_tb) _tb.innerHTML = '<tr><td colspan="4" class="empty-depth">لا توجد صفقات منفذة مسجلة حالياً (السوق مغلق)</td></tr>';
@@ -3498,24 +3515,20 @@ function renderDepthBook(data) {
     }
   }
 
-  let bids = data.aggBids || data.bids || [];
-  let asks = data.aggAsks || data.asks || [];
-  if (currentDepthMode === 'top5') {
-    bids = bids.slice(0, 5);
-    asks = asks.slice(0, 5);
-  } else if (currentDepthMode === 'top10') {
-    bids = bids.slice(0, 10);
-    asks = asks.slice(0, 10);
-  }
-
+  const bids = data.aggBids || data.bids || [];
+  const asks = data.aggAsks || data.asks || [];
   const rowCount = Math.max(bids.length, asks.length);
+  const depthBadgeEl = document.getElementById('depthLevelsBadge');
+  if (depthBadgeEl) {
+    depthBadgeEl.innerText = rowCount > 0 ? `الكل (${rowCount})` : 'الكل';
+  }
   if (rowCount === 0) {
     if (tbody) tbody.innerHTML = '<tr><td colspan="4" class="empty-depth">لا توجد أوامر نشطة حالياً</td></tr>';
     return;
   }
 
   // بصمة ذكية لمنع إعادة رسم DOM لدفتر الأوامر إذا لم تتغير الأسعار أو الكميات (منع الوميض والتذبذب)
-  const depthSig = `${currentDepthMode}_${totBid}_${totAsk}_` +
+  const depthSig = `full_${totBid}_${totAsk}_` +
     bids.map(b => `${b.price}:${b.qty}`).join(',') + '|' +
     asks.map(a => `${a.price}:${a.qty}`).join(',');
   if (depthSig === lastRenderedDepthSig) {
@@ -3573,8 +3586,8 @@ function renderDepthBook(data) {
   if (tbody) tbody.innerHTML = html;
 }
 
-let currentTradesLimit = 100;
 let lastTradesList = [];
+let lastTradesSymbol = '';
 let lastTradesTotalCount = 0;
 let lastRenderedTradesSig = '';
 
@@ -3592,22 +3605,6 @@ function toggleAuctionDetailsDrawer(forceState) {
     drawer.classList.add('hidden');
     drawer.style.display = 'none';
     if (arrow) arrow.innerText = '▼';
-  }
-}
-
-function setTradesDisplayLimit(limit) {
-  const isAll = (limit === 'all' || limit === 'ALL' || Number(limit) >= 99999);
-  currentTradesLimit = isAll ? 999999 : (Number(limit) || 100);
-  const targetAttr = isAll ? 'all' : String(currentTradesLimit);
-  document.querySelectorAll('.limit-buttons .btn-limit, .tape-limit-pills .btn-limit').forEach(b => {
-    b.classList.toggle('active', b.getAttribute('data-limit') === targetAttr);
-  });
-  if (isAll && lastTradesTotalCount > lastTradesList.length) {
-    refreshTradesTape();
-  }
-  if (lastTradesList.length) {
-    lastRenderedTradesSig = ''; // إعادة رسم فوري لتطبيق الحد الجديد
-    renderTradesTape(lastTradesList, null, null, lastTradesTotalCount);
   }
 }
 
@@ -3682,22 +3679,21 @@ function renderTradesTape(trades, streamSource = null, fallbackReason = null, to
   const tbody = document.getElementById('tradesGridBody');
   if (!tbody) return;
 
-  const visibleTrades = lastTradesList.slice(0, currentTradesLimit);
+  const visibleTrades = lastTradesList;
 
-  // بصمة O(1) سريعة تمنع بناء نصوص ضخمة عند عرض 6,000 صفقة
+  // بصمة O(1) سريعة تمنع بناء نصوص ضخمة عند عرض كامل صفقات الجلسة
   const _mkKey = (t) => t ? `${t.orderNumber || ''}_${t.time}_${t.price}_${t.qty}_${t.type}` : '';
   const _headSig = visibleTrades.slice(0, 5).map(_mkKey).join('|');
   const _tailSig = visibleTrades.length > 5 ? _mkKey(visibleTrades[visibleTrades.length - 1]) : '';
-  const sig = `${displayTotal}:${lastTradesList.length}:${visibleTrades.length}:${_headSig}:${_tailSig}`;
+  const sig = `${displayTotal}:${lastTradesList.length}:${_headSig}:${_tailSig}`;
   if (sig === lastRenderedTradesSig) {
     return;
   }
   lastRenderedTradesSig = sig;
 
-  // تفعيل التحديث اللحظي صفقة بصفقة في O(k) بالاعتماد على أعلى الصفوف المعروضة دون مسح آلاف عناصر الـ DOM
+  // تفعيل التحديث اللحظي صفقة بصفقة في O(k) بإدراج الصفقات الجديدة في أعلى الجدول دون إعادة بناء DOM الكامل
   const firstRow = tbody.firstElementChild;
   if (firstRow && firstRow.hasAttribute('data-trade-id')) {
-    const existingRowCount = tbody.children.length;
     const anchorIds = new Set();
     let ptr = firstRow;
     for (let k = 0; k < 5 && ptr; k++) {
@@ -3717,7 +3713,7 @@ function renderTradesTape(trades, streamSource = null, fallbackReason = null, to
       }
       newItems.push({ trade: t, tid });
     }
-    if (matchedAnchor && newItems.length > 0 && existingRowCount + newItems.length >= visibleTrades.length) {
+    if (matchedAnchor && newItems.length > 0) {
       const fragment = document.createDocumentFragment();
       for (const { trade: t, tid } of newItems) {
         let timeStr = t.timeStr;
@@ -3735,7 +3731,6 @@ function renderTradesTape(trades, streamSource = null, fallbackReason = null, to
         const whaleBadge = isWhaleTrade ? `<span class="trade-whale-badge" title="صفقة مؤسسية كبرى (حجم > 25 ألف أو قيمة > 500 ألف ج.م)">🐋</span> ` : '';
         const formattedQty = Number(t.qty || 0).toLocaleString('en-US');
         const formattedVal = Number(t.value || (t.price * t.qty)).toLocaleString('en-US', { maximumFractionDigits: 0 });
-        const safeTid = escapeHtml(tid);
         const safeTimeStr = escapeHtml(timeStr || '--');
         const tr = document.createElement('tr');
         tr.className = `${execColorClass} ${flashClass}${isWhaleTrade ? ' row-whale-trade' : ''}`;
@@ -3749,7 +3744,8 @@ function renderTradesTape(trades, streamSource = null, fallbackReason = null, to
         fragment.appendChild(tr);
       }
       tbody.insertBefore(fragment, tbody.firstChild);
-      while (tbody.children.length > currentTradesLimit) {
+      window._tradesDomRenderedCount = Number(window._tradesDomRenderedCount || 0) + newItems.length;
+      while (tbody.children.length > 6000) {
         tbody.removeChild(tbody.lastChild);
       }
       return;
@@ -3793,23 +3789,26 @@ function renderTradesTape(trades, streamSource = null, fallbackReason = null, to
     `;
   };
 
-  const FIRST_BATCH = 250;
-  tbody.innerHTML = visibleTrades.slice(0, FIRST_BATCH).map(buildTradeRowHtml).join('');
-  if (visibleTrades.length > FIRST_BATCH) {
-    let offset = FIRST_BATCH;
-    const renderToken = lastRenderedTradesSig;
-    const appendChunk = () => {
-      if (lastRenderedTradesSig !== renderToken) return;
-      const chunkHtml = visibleTrades.slice(offset, offset + 400).map(buildTradeRowHtml).join('');
-      if (chunkHtml) tbody.insertAdjacentHTML('beforeend', chunkHtml);
-      offset += 400;
-      if (offset < visibleTrades.length) {
-        window._tradesChunkRafId = requestAnimationFrame(appendChunk);
-      } else {
-        window._tradesChunkRafId = null;
+  const INITIAL_DOM_TRADES = 150;
+  tbody.innerHTML = visibleTrades.slice(0, INITIAL_DOM_TRADES).map(buildTradeRowHtml).join('');
+  window._tradesDomRenderedCount = Math.min(INITIAL_DOM_TRADES, visibleTrades.length);
+
+  const tradesWrap = document.getElementById('tradesTableWrapper');
+  if (tradesWrap && !tradesWrap._hasLazyTradesScroll) {
+    tradesWrap._hasLazyTradesScroll = true;
+    tradesWrap.addEventListener('scroll', () => {
+      const rendered = Number(window._tradesDomRenderedCount || 0);
+      if (rendered >= lastTradesList.length) return;
+      if (tradesWrap.scrollTop + tradesWrap.clientHeight >= tradesWrap.scrollHeight - 220) {
+        const nextEnd = Math.min(lastTradesList.length, rendered + 150);
+        const chunkHtml = lastTradesList.slice(rendered, nextEnd).map(buildTradeRowHtml).join('');
+        if (chunkHtml) {
+          const tb = document.getElementById('tradesGridBody');
+          if (tb) tb.insertAdjacentHTML('beforeend', chunkHtml);
+        }
+        window._tradesDomRenderedCount = nextEnd;
       }
-    };
-    window._tradesChunkRafId = requestAnimationFrame(appendChunk);
+    }, { passive: true });
   }
 }
 

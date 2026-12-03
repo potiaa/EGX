@@ -2950,8 +2950,11 @@ async function enrichCandlesWithHalanRealtime(symbol, interval, candles) {
             YounitEngine.getTradesWithFailover(clean, isin),
             new Promise((resolve) => setTimeout(() => resolve(null), 1600))
           ]);
-          if (Array.isArray(fetchedTrades) && fetchedTrades.length) {
-            sessionTrades = fetchedTrades;
+          const fetchedList = Array.isArray(fetchedTrades)
+            ? fetchedTrades
+            : (fetchedTrades && Array.isArray(fetchedTrades.trades) ? fetchedTrades.trades : []);
+          if (fetchedList.length) {
+            sessionTrades = fetchedList;
           }
         } catch (e) {}
       }
@@ -2973,7 +2976,7 @@ async function enrichCandlesWithHalanRealtime(symbol, interval, candles) {
         const trHm = trFmt.slice(11, 19);
         const isAuctionTrade = isShortIntraday && ((trHm >= '09:59:50' && trHm <= '10:00:15') || (trHm >= '14:15:00' && trHm <= '14:32:00'));
         const matchesSessionDay = (trDay === latestCandleCairoDate) || (isEgxTradingSessionNow() && trDay === todayCairoDate);
-        if (matchesSessionDay && (tSec >= baseLastTime || isAuctionTrade)) {
+        if (matchesSessionDay && (tSec >= (baseLastTime - stepSec) || isAuctionTrade)) {
           recentTrades.push({ tSec, price: tp, qty: Number(tr.qty || 0), isAuctionTrade });
         }
       }

@@ -398,10 +398,12 @@ async function runTests() {
       const distinctDates = new Set(sessRes.body.candles.map(c => dtf.format(new Date(Number(c.time) * 1000))));
       assert.strictEqual(distinctDates.size, 1, `SESSION candles must belong strictly to a single session day (got ${distinctDates.size})`);
 
-      // Verify auction enrichment logic inside server.js for 1m/5m/15m opening & closing auctions
+      // Verify auction enrichment logic + Younit array unwrapping inside server.js for 1m/5m/15m
       const serverSrc = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
       assert.ok(serverSrc.includes('isAuctionTrade') && serverSrc.includes('09:59:50') && serverSrc.includes('14:15:00') && serverSrc.includes('14:32:00'), 'server.js must include opening/closing auction merging');
       assert.ok(serverSrc.includes('isAuction: true'), 'server.js must tag synthetic auction execution candles cleanly');
+      assert.ok(serverSrc.includes('Array.isArray(fetchedTrades.trades)'), 'server.js must unwrap fetchedTrades.trades object cleanly');
+      assert.ok(serverSrc.includes('tSec >= (baseLastTime - stepSec)'), 'server.js must widen intraday merge window to capture previous/current bar wicks');
       console.log('✅ Test 4 passed: Live server /api/candles SESSION single-day filter + auction candle logic verified');
     } finally {
       proc.kill();
@@ -409,7 +411,51 @@ async function runTests() {
     }
   }
 
-  console.log('🎉 All 4 Pro Chart Upgrade suites PASSED!');
+  // 5. Test Intraday Upper & Lower Wicks Sync from Executed Trades on Small Frames (1m/5m/15m)
+  {
+    const nowSec = Math.floor(Date.now() / 1000);
+    for (const [tf, stepSec] of [['1', 60], ['5', 300], ['15', 900]]) {
+      const { engine, candleSeries } = loadChartEngineInSandbox();
+      engine.isMarketSessionNow = () => true;
+      const lastBucket = Math.floor(nowSec / stepSec) * stepSec - stepSec;
+      const bars = [];
+      for (let k = 10; k >= 0; k--) {
+        const t = lastBucket - k * stepSec;
+        bars.push({ time: t, open: 50.0, high: 50.2, low: 49.9, close: 50.1, volume: 10000 });
+      }
+      engine.setData(bars, true, tf, 'COMI');
+      const nextBucket = lastBucket + stepSec;
+      const trades = [
+        { orderNumber: 1, time: (lastBucket + 5) * 1000, price: 51.4, qty: 2000, source: 'YOUNIT_LIVE' }, // Upper wick spike inside existing bucket
+        { orderNumber: 2, time: (lastBucket + 12) * 1000, price: 48.6, qty: 2500, source: 'YOUNIT_LIVE' }, // Lower wick dip inside existing bucket
+        { orderNumber: 3, time: (nextBucket + 3) * 1000, price: 50.0, qty: 1000, source: 'YOUNIT_LIVE' },
+        { orderNumber: 4, time: (nextBucket + 10) * 1000, price: 52.1, qty: 1500, source: 'YOUNIT_LIVE' }, // Upper wick in forming candle
+        { orderNumber: 5, time: (nextBucket + 18) * 1000, price: 49.2, qty: 1200, source: 'YOUNIT_LIVE' }, // Lower wick in forming candle
+        { orderNumber: 6, time: (nextBucket + 25) * 1000, price: 50.4, qty: 800, source: 'YOUNIT_LIVE' }
+      ];
+      const mutated = engine.syncIntradayWicksFromTrades(trades, 'COMI', 'YOUNIT_LIVE');
+      assert.strictEqual(mutated, true, `syncIntradayWicksFromTrades must update ${tf}m candle wicks`);
+      const prevBar = engine.candleByTimeMap.get(lastBucket);
+      const newBar = engine.candleByTimeMap.get(nextBucket);
+      assert.strictEqual(prevBar.high, 51.4, `${tf}m existing bar must capture upper wick 51.4`);
+      assert.strictEqual(prevBar.low, 48.6, `${tf}m existing bar must capture lower wick 48.6`);
+      assert.ok(newBar && newBar.high === 52.1 && newBar.low === 49.2 && newBar.close === 50.4 && newBar.open === 50.0, `${tf}m forming bar must keep exact O/H/L/C wicks from trades`);
+      assert.strictEqual(candleSeries._lastUpdate.time, nextBucket, `${tf}m series must receive latest bar update`);
+    }
+    console.log('✅ Test 5 passed: Upper & lower intraday wicks form accurately across 1m/5m/15m frames');
+  }
+
+  // 6. Test UI Hygiene (Depth & Trades limit buttons removed cleanly, Mobile Delete Alert has Cancel, zero orphans)
+  {
+    const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+    const appJs = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+    assert.ok(!html.includes('dmode-btn') && !html.includes('btn-limit'), 'Obsolete (5/10/All) and (50/100/All) filter buttons must be removed from index.html');
+    assert.ok(!appJs.includes('setDepthViewMode') && !appJs.includes('setTradesDisplayLimit'), 'Obsolete limit setter functions must be removed from app.js');
+    assert.ok(html.includes('depthLevelsBadge') && html.includes('closeAlertDeleteBubble'), 'index.html must include depthLevelsBadge and Cancel button in delete alert popup');
+    console.log('✅ Test 6 passed: Depth/Trades UI simplified & alert delete cancel + zero dead handlers verified');
+  }
+
+  console.log('🎉 All 6 Pro Chart Upgrade suites PASSED!');
 }
 
 runTests().catch(err => {

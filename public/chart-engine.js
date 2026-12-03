@@ -1708,7 +1708,7 @@ const CustomChartEngine = {
         this.candlesData.push(newCandle);
         if (this.candleByTimeMap) this.candleByTimeMap.set(newCandle.time, newCandle);
         try {
-          this.candleSeries.update(newCandle);
+          this._pushCandleToSeries(newCandle);
           if (tf === 'SESSION' && this.sessionLineSeries) {
             const refOpen = Number(this.candlesData[0]?.open || this.candlesData[0]?.close || numPrice);
             const isUp = numPrice >= refOpen;
@@ -1803,7 +1803,7 @@ const CustomChartEngine = {
     if (this.candleByTimeMap) this.candleByTimeMap.set(Number(lastCandle.time), lastCandle);
 
     try {
-      this.candleSeries.update(updated);
+      this._pushCandleToSeries(updated);
       if (tf === 'SESSION' && this.sessionLineSeries) {
         const refOpen = Number(this.candlesData[0]?.open || this.candlesData[0]?.close || numPrice);
         const isUp = numPrice >= refOpen;
@@ -1827,6 +1827,134 @@ const CustomChartEngine = {
       this.updateIndicatorsLegend();
       this.redrawCanvas();
     } catch (e) {}
+  },
+
+  _pushCandleToSeries(rawBar) {
+    if (!this.candleSeries || !rawBar) return;
+    if (this.activeCandleType === 'heikin_ashi' && this.candlesData && this.candlesData.length > 0) {
+      const haSlice = this.calcHeikinAshi(this.candlesData.slice(-25));
+      const haLast = haSlice.find(h => Number(h.time) === Number(rawBar.time)) || haSlice[haSlice.length - 1];
+      if (haLast) {
+        this.candleSeries.update(haLast);
+        return;
+      }
+    }
+    this.candleSeries.update(rawBar);
+  },
+
+  syncIntradayWicksFromTrades(trades, symbol = null, streamSource = null) {
+    if (!this.candleSeries || !Array.isArray(trades) || !trades.length || !this.candlesData || !this.candlesData.length) return false;
+    if (!this.isReadyForTicks) return false;
+
+    const normCurrentSym = String(this.currentSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase().replace(/EWI$/i, '');
+    if (symbol && normCurrentSym) {
+      const normIncoming = String(symbol).replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase().replace(/EWI$/i, '');
+      if (normIncoming !== normCurrentSym) return false;
+    }
+
+    const rawTf = String(this.activeInterval || 'D');
+    const tf = rawTf.toUpperCase();
+    let stepSec = 0;
+    if (rawTf === '1' || rawTf === '1m' || tf === 'SESSION') stepSec = 60;
+    else if (rawTf === '5' || rawTf === '5m') stepSec = 300;
+    else if (rawTf === '15' || rawTf === '15m') stepSec = 900;
+    else if (rawTf === '60' || rawTf === '1h' || rawTf === '1H') stepSec = 3600;
+    if (stepSec <= 0) return false;
+
+    const isIdx = (normCurrentSym === 'EGX30' || normCurrentSym === 'EGX70' || normCurrentSym === 'EGX70EWI' || normCurrentSym === 'EGX100' || normCurrentSym === 'EGX100EWI');
+    if (!isIdx && !this.isMarketSessionNow(symbol || normCurrentSym)) return false;
+
+    const lastBar = this.candlesData[this.candlesData.length - 1];
+    if (!lastBar) return false;
+    const minWindowSec = Number(lastBar.time) - stepSec;
+    const nowSec = Math.floor(Date.now() / 1000);
+    const curDay = this.getCairoPartsFrontend(lastBar.time).dateStr;
+
+    const bucketTrades = [];
+    for (let i = 0; i < trades.length; i++) {
+      const tr = trades[i];
+      if (!tr) continue;
+      const tp = Number(tr.price || 0);
+      const rawT = Number(tr.time || 0);
+      if (tp <= 0 || rawT <= 0) continue;
+      let tSec = rawT > 1e11 ? Math.floor(rawT / 1000) : Math.floor(rawT);
+      if (tr.source !== 'YOUNIT_LIVE' && streamSource !== 'YOUNIT_LIVE' && tSec > nowSec + 1800) {
+        tSec -= 7200;
+      }
+      if (tSec < minWindowSec) continue;
+      if (this.getCairoPartsFrontend(tSec).dateStr !== curDay && tSec < Number(lastBar.time)) continue;
+      bucketTrades.push({ tSec, price: tp, qty: Number(tr.qty || 0) });
+    }
+    if (!bucketTrades.length) return false;
+
+    bucketTrades.sort((a, b) => a.tSec - b.tSec);
+    let didMutate = false;
+    const touchedBuckets = new Set();
+
+    for (const tr of bucketTrades) {
+      const bucketSec = Math.floor(tr.tSec / stepSec) * stepSec;
+      let bar = this.candleByTimeMap ? this.candleByTimeMap.get(bucketSec) : null;
+      if (!bar && bucketSec > Number(this.candlesData[this.candlesData.length - 1].time)) {
+        bar = {
+          time: bucketSec,
+          open: tr.price,
+          high: tr.price,
+          low: tr.price,
+          close: tr.price,
+          volume: tr.qty
+        };
+        this.candlesData.push(bar);
+        if (this.candleByTimeMap) this.candleByTimeMap.set(bucketSec, bar);
+        didMutate = true;
+        touchedBuckets.add(bucketSec);
+      } else if (bar) {
+        const prevHi = Number(bar.high || tr.price);
+        const prevLo = (Number(bar.low) > 0) ? Number(bar.low) : tr.price;
+        const nextHi = Math.max(prevHi, tr.price);
+        const nextLo = Math.min(prevLo, tr.price);
+        if (nextHi !== prevHi || nextLo !== prevLo || (bucketSec === Number(this.candlesData[this.candlesData.length - 1].time) && tr.price !== Number(bar.close))) {
+          bar.high = nextHi;
+          bar.low = nextLo;
+          if (bucketSec === Number(this.candlesData[this.candlesData.length - 1].time)) {
+            bar.close = tr.price;
+          }
+          didMutate = true;
+          touchedBuckets.add(bucketSec);
+        }
+      }
+    }
+
+    if (didMutate) {
+      try {
+        const sortedTimes = Array.from(touchedBuckets).sort((a, b) => a - b);
+        for (const bt of sortedTimes) {
+          const b = this.candleByTimeMap ? this.candleByTimeMap.get(bt) : null;
+          if (!b) continue;
+          this._pushCandleToSeries({
+            time: Number(b.time),
+            open: Number(b.open),
+            high: Number(b.high),
+            low: Number(b.low),
+            close: Number(b.close)
+          });
+          if (tf === 'SESSION' && this.sessionLineSeries && bt === Number(this.candlesData[this.candlesData.length - 1].time)) {
+            this.sessionLineSeries.update({ time: Number(b.time), value: Number(b.close) });
+          }
+          if (this.volumeSeries && this.activeIndicators.volume && Number(b.volume) > 0) {
+            this.volumeSeries.update({
+              time: Number(b.time),
+              value: Number(b.volume),
+              color: Number(b.close) >= Number(b.open) ? 'rgba(16, 185, 129, 0.45)' : 'rgba(239, 68, 68, 0.45)'
+            });
+          }
+        }
+        const latest = this.candlesData[this.candlesData.length - 1];
+        if (latest) this.updateIndicatorsForLiveTick(latest.time, latest.close);
+        if (!this.isHoveringCandle) this.renderLatestOhlc();
+        this.redrawCanvas();
+      } catch (e) {}
+    }
+    return didMutate;
   },
 
   updateIndicatorsForLiveTick(time, close) {
@@ -5479,6 +5607,37 @@ const CustomChartEngine = {
     }
   },
 
+  _positionAlertBubble(bubble, y) {
+    if (!bubble) return;
+    const isMob = typeof window !== 'undefined' && window.innerWidth <= 768;
+    const mainEl = typeof document !== 'undefined' ? document.getElementById('lwMainChart') : null;
+    if (isMob) {
+      if (typeof document !== 'undefined' && document.body && bubble.parentElement !== document.body) {
+        document.body.appendChild(bubble);
+      }
+      bubble.classList.add('is-mobile-sheet');
+      bubble.style.top = '';
+      bubble.style.left = '';
+      bubble.style.right = '';
+      bubble.style.bottom = '';
+    } else {
+      if (mainEl && bubble.parentElement !== mainEl) {
+        mainEl.appendChild(bubble);
+      }
+      bubble.classList.remove('is-mobile-sheet');
+      const hostH = (mainEl && mainEl.clientHeight) ? mainEl.clientHeight : 380;
+      const clampBubbleTop = () => {
+        const bh = bubble.offsetHeight || 135;
+        const clampedTop = Math.max(12, Math.min(Math.max(12, hostH - bh - 12), Number(y || 25) - 25));
+        bubble.style.top = `${Math.round(clampedTop)}px`;
+      };
+      clampBubbleTop();
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(clampBubbleTop);
+      }
+    }
+  },
+
   openQuickAlertBubble(price, y) {
     const bubble = document.getElementById('tvAlertQuickBubble');
     if (!bubble) return;
@@ -5493,8 +5652,8 @@ const CustomChartEngine = {
     if (step1) step1.classList.remove('hidden');
     if (step2) step2.classList.add('hidden');
 
-    bubble.style.top = `${Math.max(20, y - 25)}px`;
     bubble.classList.remove('hidden');
+    this._positionAlertBubble(bubble, y);
   },
 
   proceedToAlertSetup() {
@@ -5502,6 +5661,12 @@ const CustomChartEngine = {
     const step2 = document.getElementById('tvAlertBubbleStep2');
     if (step1) step1.classList.add('hidden');
     if (step2) step2.classList.remove('hidden');
+
+    const bubble = document.getElementById('tvAlertQuickBubble');
+    if (bubble) {
+      const curTop = parseFloat(bubble.style.top) || 60;
+      this._positionAlertBubble(bubble, curTop + 25);
+    }
 
     const sym = this.currentSymbol;
     const price = this.pendingAlertPrice || 0;
@@ -5573,8 +5738,8 @@ const CustomChartEngine = {
     const title = document.getElementById('tvAlertDeleteTitle');
     if (title) title.innerText = `حذف تنبيه السعر لـ ${sym} عند ${Number(p).toFixed(2)} ج.م؟`;
 
-    bubble.style.top = `${Math.max(20, y - 25)}px`;
     bubble.classList.remove('hidden');
+    this._positionAlertBubble(bubble, y);
   },
 
   executeDeleteAlert() {
@@ -5595,6 +5760,10 @@ const CustomChartEngine = {
       onChartAlertDelete(this.currentSymbol, p);
     }
 
+    this.closeDeleteAlertBubble();
+  },
+
+  closeAlertDeleteBubble() {
     this.closeDeleteAlertBubble();
   },
 
@@ -6774,69 +6943,41 @@ const CustomChartEngine = {
     }
 
     const isBull = Number(lastCandle.close) >= Number(lastCandle.open);
-    const mainColor = isBull ? '#10b981' : '#f43f5e';
-    const glowColor = isBull ? 'rgba(16, 185, 129, 0.28)' : 'rgba(244, 63, 94, 0.28)';
     const timeScale = this.mainChart.timeScale();
     let candleX = timeScale.logicalToCoordinate(lastIdx);
     if (candleX == null) candleX = timeScale.timeToCoordinate(lastCandle.time);
+    const yLine = Math.round(yPrice) + 0.5;
 
     ctx.save();
-    // 1. هالة مضيئة خفيفة على امتداد خط السعر الحالي لتمييزه عن أي خط مؤشر أو صفقة
-    ctx.strokeStyle = glowColor;
-    ctx.lineWidth = 4;
-    ctx.setLineDash([]);
-    ctx.beginPath();
-    ctx.moveTo(0, yPrice);
-    ctx.lineTo(maxPlotX, yPrice);
-    ctx.stroke();
-
-    // 2. خط ليزر متقطع دقيق من اليسار حتى الشمعة الحالية، وخط ليزر ساطع من الشمعة الحالية حتى عمود الأسعار
-    ctx.strokeStyle = isBull ? 'rgba(16, 185, 129, 0.55)' : 'rgba(244, 63, 94, 0.55)';
-    ctx.lineWidth = 1.2;
+    // خط سعر رفيع وهادئ لا يطغى على الشموع أو ذيولها، مع تمييز خفيف في الهامش الأيمن
+    const chartEndX = (candleX != null && candleX < maxPlotX) ? Math.min(candleX, maxPlotX) : maxPlotX;
+    ctx.strokeStyle = isBull ? 'rgba(52, 211, 153, 0.30)' : 'rgba(251, 113, 133, 0.32)';
+    ctx.lineWidth = 0.75;
     ctx.setLineDash([2, 4]);
     ctx.beginPath();
-    ctx.moveTo(0, yPrice);
-    ctx.lineTo(candleX != null ? Math.min(candleX, maxPlotX) : maxPlotX, yPrice);
+    ctx.moveTo(0, yLine);
+    ctx.lineTo(chartEndX, yLine);
     ctx.stroke();
 
     if (candleX != null && candleX < maxPlotX) {
-      // إزاحة بداية خط الليزر ونقطة النبض إلى يمين الشمعة الأخيرة (في الهامش الفارغ قبل المقياس) حتى لا تغطي جسم الشمعة أو ذيولها إطلاقاً
-      const barHalfW = Math.max(6, Math.round((this.savedBarSpacing || 10) * 0.65));
+      const barHalfW = Math.max(4, Math.round((this.savedBarSpacing || 10) * 0.55));
       const lineStartX = Math.min(maxPlotX - 4, Math.max(0, candleX + barHalfW));
-      const beaconX = Math.min(maxPlotX - 8, Math.max(lineStartX + 4, candleX + barHalfW + 8));
 
-      ctx.strokeStyle = mainColor;
-      ctx.lineWidth = 1.7;
-      ctx.setLineDash([6, 3, 2, 3]);
+      ctx.strokeStyle = isBull ? 'rgba(16, 185, 129, 0.52)' : 'rgba(244, 63, 94, 0.54)';
+      ctx.lineWidth = 0.85;
+      ctx.setLineDash([3, 3]);
       ctx.beginPath();
-      ctx.moveTo(lineStartX, yPrice);
-      ctx.lineTo(maxPlotX, yPrice);
+      ctx.moveTo(lineStartX, yLine);
+      ctx.lineTo(maxPlotX, yLine);
       ctx.stroke();
 
-      // 3. نقطة نبض حية (Live Beacon Dot) في المساحة الفارغة يمين آخر شمعة دون لمس جسم الشمعة
-      if (beaconX > candleX + 4 && beaconX <= maxPlotX - 6) {
-        ctx.setLineDash([]);
-        ctx.fillStyle = glowColor;
-        ctx.beginPath();
-        ctx.arc(beaconX, yPrice, 5.5, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = mainColor;
-        ctx.beginPath();
-        ctx.arc(beaconX, yPrice, 2.6, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      ctx.setLineDash([]);
+      ctx.fillStyle = isBull ? 'rgba(16, 185, 129, 0.72)' : 'rgba(244, 63, 94, 0.72)';
+      ctx.beginPath();
+      ctx.arc(Math.max(lineStartX + 2, maxPlotX - 4), yLine, 1.8, 0, Math.PI * 2);
+      ctx.fill();
     }
 
-    // 4. مؤشر سهم ماسي صغير عند حافة عمود الأسعار
-    ctx.setLineDash([]);
-    ctx.fillStyle = mainColor;
-    ctx.beginPath();
-    ctx.moveTo(maxPlotX, yPrice);
-    ctx.lineTo(maxPlotX - 6, yPrice - 4.5);
-    ctx.lineTo(maxPlotX - 6, yPrice + 4.5);
-    ctx.closePath();
-    ctx.fill();
     ctx.restore();
 
     // 5. تحديث موضع وتصميم بطاقة السعر الاحترافية على عمود الأسعار الأيمن

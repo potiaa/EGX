@@ -1133,12 +1133,17 @@ select.ind-set-input, .ind-set-select {
 }
 
 /* عمق السوق ودفتر الأوامر */
-.depth-mode-pills { display: flex; gap: 2px; }
-.dmode-btn {
-  background: rgba(255, 255, 255, 0.05); border: 1px solid var(--border); color: var(--text-muted);
-  font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 3px; cursor: pointer;
+.depth-levels-pill {
+  background: rgba(56, 189, 248, 0.12);
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
-.dmode-btn.active { background: var(--accent); color: #060a12; font-weight: 800; border-color: var(--accent); }
 
 .power-bar-box { padding: 4px 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.04); }
 .power-bar {
@@ -1222,12 +1227,7 @@ select.ind-set-input, .ind-set-select {
   overflow: hidden;
 }
 
-/* فلتر عدد صفقات شريط التنفيذات (50 / 100 / 250) */
-.tape-limit-pills {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
+/* شريط عدد الصفقات الحية */
 .trades-badge-count { 
   background: rgba(56, 189, 248, 0.12); 
   color: var(--accent); 
@@ -1235,28 +1235,6 @@ select.ind-set-input, .ind-set-select {
   border-radius: 4px; 
   font-weight: 700; 
   font-size: 10px; 
-}
-.limit-buttons {
-  display: flex;
-  gap: 2px;
-  background: rgba(255, 255, 255, 0.04);
-  padding: 2px;
-  border-radius: 4px;
-  border: 1px solid var(--border);
-}
-.btn-limit {
-  background: transparent;
-  border: none;
-  color: var(--text-muted);
-  font-size: 10px;
-  font-weight: 700;
-  padding: 1px 6px;
-  border-radius: 3px;
-  cursor: pointer;
-  transition: 0.15s;
-}
-.btn-limit:hover {
-  color: #fff;
 }
 .btn-limit.active {
   background: var(--accent);
@@ -7040,16 +7018,28 @@ body {
   border-top: 1px solid rgba(255, 255, 255, 0.08) !important;
 }
 
+@keyframes tvAlertMobilePop {
+  from { opacity: 0; transform: translate(-50%, -46%) scale(0.96); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+
 /* 7. Mobile Price Alert & Touch Scale Support */
-@media (max-width: 600px) {
-  #tvAlertQuickBubble {
+@media (max-width: 768px) {
+  #tvAlertQuickBubble,
+  #tvAlertDeleteBubble,
+  .tv-alert-popup.is-mobile-sheet {
     position: fixed !important;
     top: 50% !important;
     left: 50% !important;
+    right: auto !important;
+    bottom: auto !important;
     transform: translate(-50%, -50%) !important;
-    width: 90vw !important;
-    max-width: 320px !important;
-    z-index: 9999 !important;
+    width: min(92vw, 336px) !important;
+    max-width: calc(100vw - 24px) !important;
+    max-height: 82dvh !important;
+    overflow-y: auto !important;
+    z-index: 10050 !important;
+    animation: tvAlertMobilePop 0.16s ease-out !important;
     box-shadow: 0 0 35px rgba(0, 0, 0, 0.95), 0 0 20px rgba(0, 240, 255, 0.35) !important;
   }
 
@@ -7800,57 +7790,6 @@ body {
   display: inline-flex;
   align-items: baseline;
   gap: 5px;
-}
-
-/* Unified Segmented Filter Buttons Above Order Book (5/10/الكل) & Executions Tape (50/100/الكل) */
-.depth-mode-pills,
-.limit-buttons,
-.tape-limit-pills {
-  display: inline-flex !important;
-  align-items: center !important;
-  gap: 3px !important;
-  background: rgba(6, 10, 19, 0.85) !important;
-  padding: 2.5px !important;
-  border-radius: 8px !important;
-  border: 1px solid rgba(56, 189, 248, 0.22) !important;
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5) !important;
-}
-
-.depth-mode-pills .dmode-btn,
-.limit-buttons .btn-limit,
-.tape-limit-pills .btn-limit {
-  background: transparent !important;
-  border: 1px solid transparent !important;
-  color: #94a3b8 !important;
-  font-size: 11px !important;
-  font-weight: 800 !important;
-  font-family: var(--font-main, 'Cairo', sans-serif) !important;
-  padding: 2px 9px !important;
-  min-width: 28px !important;
-  height: 22px !important;
-  line-height: 1 !important;
-  border-radius: 6px !important;
-  cursor: pointer !important;
-  transition: all 0.18s ease !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-}
-
-.depth-mode-pills .dmode-btn:hover,
-.limit-buttons .btn-limit:hover,
-.tape-limit-pills .btn-limit:hover {
-  color: #e2e8f0 !important;
-  background: rgba(56, 189, 248, 0.1) !important;
-}
-
-.depth-mode-pills .dmode-btn.active,
-.limit-buttons .btn-limit.active,
-.tape-limit-pills .btn-limit.active {
-  background: linear-gradient(135deg, #0ea5e9, #2563eb) !important;
-  color: #ffffff !important;
-  border-color: rgba(125, 211, 252, 0.45) !important;
-  box-shadow: 0 2px 8px rgba(14, 165, 233, 0.4) !important;
 }
 
 /* Desktop Order Book Scrollbar Matching Executions Tape */
@@ -8919,35 +8858,6 @@ body {
 @keyframes microDotPulse {
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.35; transform: scale(0.85); }
-}
-
-.limit-buttons {
-  display: inline-flex !important;
-  align-items: center !important;
-  gap: 3px !important;
-  flex-shrink: 0 !important;
-}
-
-.btn-limit {
-  min-width: 28px !important;
-  height: 20px !important;
-  line-height: 18px !important;
-  padding: 0 6px !important;
-  font-size: 10px !important;
-  font-weight: 700 !important;
-  border-radius: 4px !important;
-  background: rgba(255, 255, 255, 0.05) !important;
-  border: 1px solid rgba(255, 255, 255, 0.10) !important;
-  color: #94A3B8 !important;
-  cursor: pointer !important;
-  transition: all 0.12s ease !important;
-  user-select: none !important;
-}
-
-.btn-limit:hover {
-  background: rgba(56, 189, 248, 0.15) !important;
-  border-color: rgba(56, 189, 248, 0.4) !important;
-  color: #38BDF8 !important;
 }
 
 .btn-limit.active {
@@ -10569,21 +10479,6 @@ select:disabled {
   html body .tape-header-slim .tape-src-micro-pill {
     font-size: 9px !important;
     padding: 1px 4px !important;
-  }
-  html body #tapeLimitButtons.limit-buttons {
-    flex: 0 0 auto !important;
-    flex-shrink: 0 !important;
-    display: inline-flex !important;
-    align-items: center !important;
-    gap: 2px !important;
-    padding: 2px !important;
-  }
-  html body #tapeLimitButtons .btn-limit {
-    min-width: 24px !important;
-    height: 22px !important;
-    padding: 2px 6px !important;
-    font-size: 10px !important;
-    white-space: nowrap !important;
     flex-shrink: 0 !important;
   }
   .heatmap-treemap-grid,

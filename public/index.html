@@ -597,7 +597,10 @@
               <div id="tvAlertDeleteBubble" class="tv-alert-popup hidden">
                 <div class="tv-alert-bubble-content">
                   <div class="tv-alert-title" id="tvAlertDeleteTitle">حذف تنبيه السعر لـ COMI عند 100.50 ج.م؟</div>
-                  <button class="tv-alert-delete-btn" onclick="CustomChartEngine.executeDeleteAlert()">تأكيد 🗑️</button>
+                  <div class="tv-alert-actions-row">
+                    <button class="tv-alert-delete-btn" onclick="CustomChartEngine.executeDeleteAlert()">تأكيد 🗑️</button>
+                    <button class="tv-alert-cancel-btn" onclick="CustomChartEngine.closeAlertDeleteBubble()">إلغاء</button>
+                  </div>
                 </div>
               </div>
 
@@ -969,11 +972,7 @@
                   <div class="subcard-header depth-header-pro">
                     <div class="depth-header-top-row">
                       <div class="subcard-title"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> عمق السوق ودفتر الأوامر</div>
-                      <div class="depth-mode-pills">
-                        <button class="dmode-btn active" data-mode="top5" onclick="setDepthViewMode('top5')">5</button>
-                        <button class="dmode-btn" data-mode="top10" onclick="setDepthViewMode('top10')">10</button>
-                        <button class="dmode-btn" data-mode="full" onclick="setDepthViewMode('full')">الكل</button>
-                      </div>
+                      <span class="depth-levels-pill" id="depthLevelsBadge">الكل</span>
                     </div>
                     <div class="depth-unified-power-card">
                       <div class="depth-header-metrics-row">
@@ -1032,13 +1031,8 @@
                       <div class="subcard-title-group">
                         <span class="subcard-title tape-title-clean"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> الصفقات الحية</span>
                         <span class="tape-count-pill" id="tradesBadgeCount">0</span>
-                        <span class="tape-src-micro-pill src-live" id="tapeStreamSourceDot" title="بث Younit فوري (0ms)"><span class="dot-pulse"></span>0ms</span>
                       </div>
-                      <div class="limit-buttons" id="tapeLimitButtons">
-                        <button class="btn-limit" data-limit="50" onclick="setTradesDisplayLimit(50)">50</button>
-                        <button class="btn-limit active" data-limit="100" onclick="setTradesDisplayLimit(100)">100</button>
-                        <button class="btn-limit" data-limit="all" onclick="setTradesDisplayLimit('all')">الكل</button>
-                      </div>
+                      <span class="tape-src-micro-pill src-live" id="tapeStreamSourceDot" title="بث Younit فوري (0ms)"><span class="dot-pulse"></span>0ms</span>
                     </div>
                   </div>
                   <!-- سجل الصفقات بكامل مساحة البطاقة -->
