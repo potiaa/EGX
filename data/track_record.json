@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-01T11:55:41.462Z",
+  "updatedAt": "2026-12-03T08:18:56.203Z",
   "signals": [
     {
       "id": "SIG_AMER_20261201_398",
@@ -38,7 +38,7 @@
       "tp1": 4.18,
       "tp2": 4.3,
       "sl": 3.88,
-      "trailingSl": 3.88,
+      "trailingSl": 4,
       "grossTp1Pct": 5.03,
       "netTp1Pct": 4.48,
       "grossTp2Pct": 8.04,
@@ -54,22 +54,23 @@
       "tp1Label": "هدف لحظي T+0",
       "tp2Label": "هدف قصير الأجل (2-4 جلسات)",
       "t0Note": "مؤهل للمضاربة اللحظية T+0 في نفس الجلسة وللاحتفاظ قصير الأجل",
-      "status": "OPEN",
-      "lifecycleStatus": "Active",
-      "tp1Reached": false,
+      "status": "TP1_HIT",
+      "lifecycleStatus": "TP1",
+      "tp1Reached": true,
       "tp2Reached": false,
       "earlyExitWarning": false,
-      "pnlPct": 0,
-      "lastPrice": 3.97,
+      "pnlPct": 4.48,
+      "lastPrice": 4.18,
       "createdAt": 1796119342425,
-      "tp1HitAt": null,
+      "tp1HitAt": 1796285936203,
       "tp2HitAt": null,
       "closedAt": null,
       "closeReason": null,
       "notifiedEvents": {
         "ISSUED": 1796119345880
       },
-      "_isNew": true
+      "_isNew": true,
+      "lastTransition": "TP1"
     },
     {
       "id": "SIG_ACAMD_20261201_200",
@@ -200,7 +201,7 @@
       "tp2Reached": false,
       "earlyExitWarning": false,
       "pnlPct": 0,
-      "lastPrice": 11.2,
+      "lastPrice": 11.28,
       "createdAt": 1796029165502,
       "tp1HitAt": null,
       "tp2HitAt": null,
@@ -267,7 +268,7 @@
       "tp2Reached": false,
       "earlyExitWarning": false,
       "pnlPct": 4.46,
-      "lastPrice": 18.45,
+      "lastPrice": 18,
       "createdAt": 1796029108195,
       "tp1HitAt": 1796126141462,
       "tp2HitAt": null,
