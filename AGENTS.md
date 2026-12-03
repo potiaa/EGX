@@ -26,4 +26,5 @@ This repository hosts the **EGX Pro Trading Platform** and REA engine at `C:\Use
 
 ## 4. Reference Documentation & Master Handoff History
 - **MUST READ FIRST in any new conversation:** `PLATFORM_HANDOFF_HISTORY.md` (contains the complete chronological engineering history from beginning to latest commit, why each architectural mechanism is written the way it is, and strict anti-regression rules for bugs already solved).
+- **Mandatory Living Docs Rule:** Whenever any major feature, UI change, bug fix, or architectural milestone is completed, automatically append/update `PLATFORM_HANDOFF_HISTORY.md` (and `C:\Users\cavo center\.gemini\GEMINI.md` baseline if architecture/tests changed) so the platform's life story stays 100% up-to-date. Use `[skip render]` in the commit message when committing documentation-only updates.
 - Also consult `GEMINI.md`, `PROJECT_SYNC_STATUS.md`, and `AUDIT_REPORT.md` for complete architectural baselines and memory limits (512MB RAM on Render).

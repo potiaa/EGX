@@ -87,6 +87,30 @@
 - **تنبيهات تليجرام وإدارة الصفقات (`engine/telegram.js` و `TrackRecordStore`):**
   - تحريك وقف الخسارة تلقائياً لنقطة التعادل الشاملة للعمولة بعد تحقيق الهدف الأول (`TP1_HIT`)، وإرسال تنبيهات تليجرام عربية منسقة مع سجل منع التكرار `NotificationLedger`.
 
+### المرحلة 6: إعادة التصميم (`EGX Obsidian Terminal`) وتجربة `Honor Magic 8 Pro` (`Hallmark`)
+- **الهوية البصرية والموبايل (`public/style.css`, `public/index.html`, `public/app.js`):**
+  - توحيد الثيم الداكن (`#020408`) مع زجاج `Glassmorphism` وحذف الثيمات الزائدة.
+  - إعادة بناء شريط `OHLC` على سطرين فوق الشارت بدون خلفية صلبة وبإظهار الحجم (`V`) عند لمس أو تمرير أي شمعة (`resolveCandleAtTouchOrCrosshair`).
+  - ضغط شريط رادار الذكاء الاصطناعي على الموبايل ليكون في سطر واحد مدمج لتسهيل التنقل بين الشارت وعمق السوق.
+  - تصحيح مسميات الأسهم العربية (مثل `SNFC`: الشرقية الوطنية للأمن الغذائي)، وضمان أولوية ظهور بداية الاسم العربي عند ضيق المساحة، وتمييز السهم المختار في قوائم المفضلة والرادار، واعتماد مقاس **`Honor Magic 8 Pro` (`427×933`, `3x`, `hasTouch: true`, `isMobile: true`)** كمرجع قياسي لفحص الموبايل.
+  - إصلاح استقرار خادم `Render` على الخطة المجانية عبر معالجة أحجام البيانات الكبيرة، ضغط `Gzip`، وتوحيد استدعاءات `getCandles` و`HalanBrokerage`.
+
+### المرحلة 7: ترقيات الشارت الاحترافي، مناطق السيولة `VIP Liquidity`، المزاد، وكفاءة التدفق (`59b2aff` – `835d189`)
+- **حفظ إعدادات مقياس الشارت بين الأسهم (`egx_chart_view_prefs` في `public/chart-engine.js`):**
+  - حفظ `barSpacing`، `rightOffset`، `scrollPos`، وحالة `autoScale` مع معامل الزووم والإزاحة الرأسية النسبية (`manualZoomFactor`, `manualCenterShift`) وتطبيقها مؤقتاً عبر `autoscaleInfoProvider` عند الانتقال لسهم آخر (مع استعادة التلقائي عند النقر المزدوج `dblclick`).
+- **فريم "تريند الجلسة" اللحظي (`SESSION`):**
+  - خيار في قائمة الفريمات يحوّل الخادم `/api/candles?interval=SESSION` لجلب فريم الدقيقة لأحدث جلسة تداول فقط مع `sessionRefPrice`، ويعرض في الشارت سلسلة خطية متدرجة `sessionLineSeries` (`addAreaSeries`) تتلون أخضر/أحمر مقارنةً بخط `افتتاح الجلسة` المتقطع وتستجيب للتحديثات اللحظية ومؤشرات الشارت عبر `getActiveMainSeries()`.
+- **مؤشر السيولة المؤسسي `VIP Liquidity Zones` (`vip_liquidity`):**
+  - خوارزمية `computeLiquidityZones` مع تكيّف `ATR(14)` وتفكيك حجم التداول الداخلي للشمعة إلى `Bull %` و`Bear %` و`Delta:`، مع منع الارتكازات الوهمية للشموع المسطحة (`hasDropRight` / `hasBounceRight`).
+  - **إخفاء المخترق فوراً وترتيب الأحدث:** الافتراضي `mitigationMode: 'Wick'` (مع خيار `Close` و`Off`)؛ أي ارتكاز يُخترق بالذيل أو الإغلاق في أي شمعة لاحقة (`j > i`) يُستبعد فوراً ولا يظهر، وتُعرض أحدث `maxZones` مناطق فقط، مع إبطال الكاش عند تغير `last.high`/`last.low`.
+  - **إعدادات متكاملة وحماية التعديلات:** إضافة شريط الشفافية (`Opacity` `10%–90%` لـ `vip_liquidity` و`vip_heat_zones` و`vip_smc`)، وترقية نافذة `#indicatorSettingsModal` بشريط تأكيد `#indSetConfirmBar` وأزرار ثابتة (`✓ تأكيد وحفظ` / `✕ إلغاء` / `↺ الافتراضي`) لمنع الإغلاق العشوائي قبل الحفظ.
+- **شموع المزاد والذيول اللحظية (`server.js` و `public/chart-engine.js`):**
+  - حقن صفقات مزاد الافتتاح (`09:59:50–10:00:15`) ومزاد الإغلاق (`14:15:00–14:32:00`) في فريمات `1د`/`5د`/`15د`/`SESSION` بعلامة `isAuction: true`.
+  - إصلاح استخراج `fetchedTrades.trades` في `enrichCandlesWithHalanRealtime` وتوسيع نافذة الدمج (`tSec >= baseLastTime - stepSec`)، وإضافة `syncIntradayWicksFromTrades` في `public/chart-engine.js` و`_pushCandleToSeries` (لدعم هيكن آشي) لظهور الذيول العلوية والسفلية لحظياً على الفريمات القصيرة.
+- **تبسيط عمق السوق والصفقات وتنبيه الموبايل وخط السعر الحالي (`835d189`):**
+  - إلغاء أزرار `(5-10-الكل)` و`(50-100-الكل)` وعرض **الكل** افتراضياً مع شارة `#depthLevelsBadge` في عمق السوق، والسحب التراكمي في `refreshTradesTape()` (`6000` أول مرة ثم `150` صفقة كل `4s` بحجم `~1.1 KB` gzipped) مع `Lazy Scroll` (`150` صفاً مبدئياً في الـ DOM).
+  - إصلاح خروج فقاعتي تنبيه السعر (`#tvAlertQuickBubble`, `#tvAlertDeleteBubble`) في الموبايل بنقلها لـ `document.body` بفئة `is-mobile-sheet` وإضافة زر `إلغاء`، وتخفيف خط السعر الحالي `drawDistinctCurrentPriceLine` إلى خط شعري شفاف (`0.75px` / `0.85px`) لا يحجب الشموع.
+
 ---
 
 ## 3. لماذا كُتب الكود بالشكل الحالي؟ (أخطاء تلافيناها يُمنع كسرها — Anti-Regression Rules)
@@ -123,23 +147,31 @@
    - معرّف الطلب الصالح للتقييم في `POST https://coarena.ai/api/v1/feedback` يبدأ بـ `req_` ويؤخذ من الترويسة `x-coarena-request-id` أو `x-request-id` (أو تحويل البادئة `chatcmpl-` إلى `req_`)، وقيم التقييم المعتمدة هي `"good"` و`"bad"`.
    - في `public/app.js:4300` (`rateCopilotReply`)، يجب دائماً إرسال `headers: getAuthHeaders({ 'Content-Type': 'application/json' })` لأن مسار `/api/ai/feedback` محمي بـ `requirePinAuth`.
 
-8. **قواعد شريط سجل التنفيذات على الموبايل (`public/style.css:10343-10404`):**
-   - الفئة `.subcard-header` العامة تحتوي `flex-direction: column !important`؛ لذلك يجب أن يحتفظ `.subcard-header.tape-header-slim` بـ `flex-direction: row !important; min-height: 36px !important; max-height: none !important; overflow: visible !important;` مع عدم وضع `max-height: 520px` على `.pro-trading-panel` في الموبايل حتى تظل أزرار `50` و`100` و`الكل` ظاهرة بالكامل.
+8. **قواعد عمق السوق، الصفقات التراكمية، وفقاعات تنبيه السعر في الموبايل (`public/app.js`, `public/chart-engine.js`, `public/style.css`):**
+   - تم إلغاء أزرار الفلترة `(5-10-الكل)` و`(50-100-الكل)` لصالح عرض **الكل** افتراضياً مع استبدال شريط `عمق السوق` بشارة `#depthLevelsBadge` وإبقاء `.tape-header-slim` مرناً في سطر واحد على الموبايل.
+   - في `refreshTradesTape()`: أول تحميل للسهم يجلب `limit=6000`، والتحديثات الدورية لنفس السهم تجلب `limit=150` وتدمج الجديد في أعلى `lastTradesList` مع عرض أول `150` صفاً و`Lazy Scroll` في `#tradesTableWrapper` حتى لا يتجمد DOM الموبايل أو يستهلك سيرفر `Render`.
+   - في `_positionAlertBubble`: على الشاشات `<= 768px` يجب نقل `#tvAlertQuickBubble` و`#tvAlertDeleteBubble` مؤقتاً إلى `document.body` (`is-mobile-sheet`) لأن حاوية `#lwMainChart` ذات `overflow: hidden` / `backdrop-filter` تحبس `position: fixed` وتُخرج الفقاعة عن شاشة الهاتف.
+9. **توحيد قراءة السلسلة النشطة (`getActiveMainSeries`) عند استخدام فريم `SESSION`:**
+   - في وضع `SESSION` تكون `candleSeries` مخفية (`visible: false`) و`sessionLineSeries` ظاهرة؛ لذلك يجب أن تستخدم دوال الإحداثيات (`priceToCoordinate`/`coordinateToPrice`) ورسم المؤشرات `this.getActiveMainSeries()` وليس `this.candleSeries` مباشرةً.
 
 ---
 
 ## 4. حزم الاختبار والتحقق الإلزامية قبل أي رفع (Verification Suite)
 
-قبل اعتبار أي تعديل ناجحاً، يجب تشغيل الأوامر التالية من المسار `C:\Users\cavo center\Desktop\REA` والتأكد من نجاحها بنسبة `100%`:
+قبل اعتبار أي تعديل ناجحاً، يجب تشغيل الأوامر التالية معزولةً (`EGX_DRY_RUN=1` و`EGX_DATA_DIR` مؤقت) من المسار `C:\Users\cavo center\Desktop\REA` والتأكد من نجاحها بنسبة `100%`:
 
-1. **الحزم الأساسية الست (`npm test`):**
-   - `node tests/phase1_test.js`
-   - `node tests/phase2_test.js`
-   - `node tests/phase3_test.js`
-   - `node tests/phase4_test.js`
+1. **فحص الصياغة وترقيات الشارت والموبايل والسيولة (`6/6`):**
+   - `node -c server.js && node -c public/app.js && node -c public/chart-engine.js`
+   - `node tests/pro_chart_upgrades_test.js`
+   - `node tests/mobile_ohlc_touch_test.js`
+   - `node tests/render_stability_and_high_volume_test.js`
+2. **الحزم الأساسية الست وبصمة السهم:**
+   - `node tests/phase1_test.js` .. `node tests/phase4_test.js`
    - `node tests/trades_matching_test.js`
    - `node tests/younit_hybrid_test.js`
-2. **فحص الإرجونوميا المادي للواجهة (`9/9`):**
+   - `node tests/stock_dna_upgrades_test.js`
+3. **فحص الإرجونوميا المادي للواجهة (`9/9`) والشامل (`275/275`):**
    - `node tests/ui_ergonomics_audit.js`
-3. **حزمة اختبارات النهاية للنهاية الشاملة (`275/275` عبر `Tier 1..5`):**
    - `node tests/e2e/runner.js`
+4. **الفحص البصري التفاعلي الحي في المتصفح (`Honor Magic 8 Pro` بمقاس `427×933` و`Desktop` بمقاس `1440×900`):**
+   - التأكد من خلو الكونسول من أخطاء JS وفحص اللقطات فعلياً قبل الرفع.
