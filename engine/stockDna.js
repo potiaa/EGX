@@ -41,7 +41,7 @@ function groupCandlesByCairoDay(candles = []) {
       volume: Number(c.volume || 0),
       timeStr: fp.timeStr,
       hh: fp.hh,
-      mm: fp.mm
+      mm: fp.mi
     });
   }
   for (const list of byDay.values()) {

@@ -506,6 +506,149 @@ async function run() {
     console.log('PASS [5]: Batch 4 RSI flat=50, tape side attribution & Younit source accuracy');
   }
 
+  // 6. Multi-Timeframe HistoricalStore + StockDnaStore (D + 15m + 5m) + Quant/AI Wiring
+  {
+    const { HistoricalStore } = require('../engine/historicalStore');
+    const { StockDnaStore } = require('../engine/stockDna');
+    const { runQuantAnalysis } = require('../engine/quant');
+    const { buildDeepAnalyticalReport } = require('../engine/aiAnalyst');
+
+    // Reset caches for deterministic isolated TMP_DIR assertions
+    HistoricalStore._cache.clear();
+    StockDnaStore.profiles.clear();
+    StockDnaStore._loadedPath = null;
+
+    // A. HistoricalStore upsert, mergeWithLiveCandles & 25-entry LRU bound
+    const seedDaily = [
+      { d: '2026-11-30', o: 100, h: 102, l: 99, c: 101, v: 1000000 },
+      { d: '2026-12-01', o: 101, h: 103, l: 100, c: 102, v: 1100000 },
+      { d: '2026-12-02', o: 102, h: 104, l: 101, c: 103, v: 1200000 }
+    ];
+    const up = HistoricalStore.upsertDailyCandles('DNA_TEST', seedDaily, { securityId: 999 });
+    assert.strictEqual(up.updated, true);
+    assert.strictEqual(up.endDate, '2026-12-02');
+    assert.strictEqual(HistoricalStore.getLastDate('DNA_TEST'), '2026-12-02');
+
+    const liveOverride = [
+      { time: Math.floor(Date.parse('2026-12-02T08:00:00Z') / 1000), open: 102, high: 105, low: 101, close: 104.5, volume: 1500000 },
+      { time: Math.floor(Date.parse('2026-12-03T08:00:00Z') / 1000), open: 104.5, high: 106, low: 104, close: 105.5, volume: 1800000 }
+    ];
+    const mergedD = HistoricalStore.mergeWithLiveCandles('DNA_TEST', liveOverride, 300);
+    assert.strictEqual(mergedD.length, 4, 'Merged daily candles must combine archived and live dates without duplicates');
+    assert.strictEqual(mergedD[2].close, 104.5, 'Live bar must override archived bar on matching date');
+    assert.strictEqual(mergedD[3].close, 105.5, 'Latest live bar must append cleanly');
+    assert.strictEqual(HistoricalStore.mergeWithLiveCandles('DNA_TEST', [], 300).length, 3, 'Empty live must fall back to archived candles');
+
+    for (let i = 0; i < 30; i++) {
+      HistoricalStore.upsertDailyCandles(`LRU_${i}`, seedDaily);
+    }
+    assert.ok(HistoricalStore._cache.size <= 25, 'HistoricalStore LRU cache must remain <= 25 entries for 512MB RAM safety');
+
+    // B. Multi-Timeframe StockDnaStore (D + 15m + 5m) across 5 Cairo sessions ending 2026-12-03
+    const synthD = [];
+    const synth15 = [];
+    const synth5 = [];
+    const sessionDates = ['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03'];
+    // Extend daily list to 20 sessions so ATR(14) & avgSessionVolume populate fully
+    for (let dIdx = 1; dIdx <= 15; dIdx++) {
+      const dd = String(dIdx + 5).padStart(2, '0');
+      synthD.push({
+        time: Math.floor(Date.parse(`2026-11-${dd}T08:00:00Z`) / 1000),
+        open: 100, high: 102, low: 98.5, close: 101, volume: 1000000
+      });
+    }
+    for (const sDate of sessionDates) {
+      synthD.push({
+        time: Math.floor(Date.parse(`${sDate}T08:00:00Z`) / 1000),
+        open: 100, high: 104, low: 99, close: 103.5, volume: 2000000
+      });
+      // Build 5m bars from 10:00 to 14:10 Cairo (+02:00 => 08:00Z to 12:10Z)
+      const dayStartSec = Math.floor(Date.parse(`${sDate}T08:00:00Z`) / 1000);
+      for (let m = 0; m <= 250; m += 5) {
+        const hh = 10 + Math.floor(m / 60);
+        const mi = m % 60;
+        const barTime = dayStartSec + m * 60;
+        // Morning shakeout dip around 10:15-10:30 (< -0.7%), breakout after 10:20, strong 14:00 surge, hold above VWAP
+        let open = 100;
+        let close = 101;
+        let low = 99.8;
+        let high = 101.2;
+        if (hh === 10 && mi < 15) {
+          open = 100; high = 100.3; low = 99.7; close = 100.1;
+        } else if (hh === 10 && mi >= 15 && mi < 35) {
+          open = 99.6; low = 99.0; high = 99.8; close = 99.4; // Shakeout -1.0%
+        } else if (hh === 13 && mi >= 45 || hh === 14) {
+          open = 102.5; low = 102.3; high = 103.8; close = 103.5; // Pre-close surge +0.97%
+        } else {
+          open = 100.6; low = 100.4; high = 102.2; close = 101.8; // Holds above OR & VWAP
+        }
+        synth5.push({ time: barTime, open, high, low, close, volume: 40000 });
+        if (m % 15 === 0) {
+          synth15.push({ time: barTime, open, high, low, close, volume: 120000 });
+        }
+      }
+    }
+
+    const dna = StockDnaStore.buildFromCandles('DNA_TEST', synth15, synthD, null, synth5);
+    assert.strictEqual(dna.lastSessionDate, '2026-12-03', 'DNA lastSessionDate must reflect latest Cairo date');
+    assert.deepStrictEqual(dna.dataTimeframes, ['D', '15m', '5m'], 'DNA dataTimeframes must record all 3 fed timeframes');
+    assert.ok(dna.avgSessionVolume > 1000000, 'avgSessionVolume must aggregate daily sessions');
+    assert.ok(dna.avgDailyValueEgp > 0, 'avgDailyValueEgp must be populated');
+    assert.ok(dna.vwapRespectPct >= 60, `vwapRespectPct should capture VWAP holding sessions (got ${dna.vwapRespectPct})`);
+    assert.ok(dna.avg5mRangePct > 0, 'avg5mRangePct must be computed from 5m bars');
+    assert.ok(dna.opening15mBreakoutWinPct >= 60, `opening15mBreakoutWinPct should capture 15m OR wins (got ${dna.opening15mBreakoutWinPct})`);
+    assert.ok(Array.isArray(dna.bestScalp5mWindows) && dna.bestScalp5mWindows.length > 0, 'bestScalp5mWindows must populate from 5m bars');
+    assert.strictEqual(dna.volumeCurveByHour['14:15'], 1, 'volumeCurveByHour must end at 1.0 by market close');
+    assert.ok(StockDnaStore.getTopLiquidSymbols(5).includes('DNA_TEST'), 'getTopLiquidSymbols must surface liquid DNA profiles');
+
+    // C. Quant Time-of-Day RVOL Calibration & dnaSig Cache Invalidation & dnaSignals Output
+    const now1030Ms = Date.parse('2026-12-03T08:30:00Z'); // 10:30 AM Cairo
+    const dnaCustom = {
+      ...dna,
+      volumeCurveByHour: { '10:30': 0.2, '11:00': 0.35, '12:00': 0.55, '13:00': 0.75, '14:15': 1.0 },
+      vwapRespectPct: 80
+    };
+    const qTod = runQuantAnalysis({
+      symbol: 'TOD_TEST',
+      stockMeta: { price: 101.5, volume: Math.round(dna.avgSessionVolume * 0.4), change: 1.5 },
+      candlesIntraday: synth15.slice(-40),
+      candlesDaily: synthD,
+      stockDna: dnaCustom,
+      nowMs: now1030Ms
+    });
+    assert.strictEqual(qTod.rvol, 2.0, 'Time-of-day RVOL at 10:30 (20% curve) with 40% volume must normalize to 2.0x');
+    assert.ok(qTod.dnaSignals && qTod.dnaSignals.rvolExpectedShare === 0.2, 'dnaSignals must report rvolExpectedShare=0.2 at 10:30');
+    assert.strictEqual(qTod.dnaSignals.vwapRespectPct, 80);
+
+    // Backward compatibility: without volumeCurveByHour, rvol = raw volume / avgSessionVolume
+    const dnaPlain = { ...dna, volumeCurveByHour: null };
+    const qPlain = runQuantAnalysis({
+      symbol: 'TOD_PLAIN',
+      stockMeta: { price: 101.5, volume: Math.round(dna.avgSessionVolume * 0.4), change: 1.5 },
+      candlesIntraday: synth15.slice(-40),
+      candlesDaily: synthD,
+      stockDna: dnaPlain,
+      nowMs: now1030Ms
+    });
+    assert.strictEqual(qPlain.rvol, 0.4, 'Without volumeCurveByHour, RVOL must remain raw session ratio');
+
+    // Cache invalidation check when DNA changes for same symbol
+    const qMut = runQuantAnalysis({
+      symbol: 'TOD_TEST',
+      stockMeta: { price: 101.5, volume: Math.round(dna.avgSessionVolume * 0.4), change: 1.5 },
+      candlesIntraday: synth15.slice(-40),
+      candlesDaily: synthD,
+      stockDna: { ...dnaCustom, lastSessionDate: '2026-12-04', vwapRespectPct: 95 },
+      nowMs: now1030Ms
+    });
+    assert.strictEqual(qMut.dnaSignals.lastSessionDate, '2026-12-04', 'dnaSig must invalidate memo cache when DNA profile updates');
+
+    // D. AI Analyst Deep Report uses new multi-timeframe DNA metrics
+    const aiText = buildDeepAnalyticalReport('ما هو الاتجاه قصير الأجل؟', qTod, dnaCustom, { changePct: 0.2 }, {});
+    assert.ok(aiText.includes('2026-12-03') && aiText.includes('VWAP') && aiText.includes('اختراق الافتتاح 15د'), 'AI deep report must surface lastSessionDate & intraday DNA metrics');
+    console.log('PASS [6]: HistoricalStore LRU + Multi-timeframe StockDna + ToD RVOL & AI Analyst wiring');
+  }
+
   console.log('\n🎉 ALL DYNAMIC AUDIT REGRESSION TESTS PASSED!');
 }
 

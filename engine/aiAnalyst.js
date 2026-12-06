@@ -1075,6 +1075,7 @@ module.exports = {
   resolveGeminiApiKey,
   setRuntimeGeminiKey,
   generateAutoSignalSummary,
+  buildDeepAnalyticalReport,
   answerCopilotQuestion,
   TrackRecordStore
 };

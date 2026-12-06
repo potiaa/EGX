@@ -8,7 +8,7 @@
 // without saving raw multi-hundred-MB intraday blobs to Git.
 //
 // Usage:
-//   node scripts/sync_historical_and_dna.js --mode=all [--resume] [--limit=N]
+//   node scripts/sync_historical_and_dna.js --mode=all|daily|dna [--resume] [--limit=N]
 // ============================================================================
 
 const fs = require('fs');
@@ -84,7 +84,8 @@ async function getYounitToken() {
     const res = await fetch(`${BASE_URL}/api/public-keys/token`, {
       method: 'POST',
       headers: YOUNIT_HEADERS,
-      body: JSON.stringify({ tradingId: tid, secret: key })
+      body: JSON.stringify({ tradingId: tid, secret: key }),
+      signal: AbortSignal.timeout(8000)
     });
     if (!res.ok) return null;
     const json = await res.json();
@@ -107,11 +108,12 @@ async function getYounitToken() {
 async function fetchYounitDailyCandles(token, securityId, fromDate, toDate) {
   if (!token || !securityId) return { ok: false, status: 0, candles: [] };
   const url = `${BASE_URL}/api/charts/GetChartingHistoricalDataFeed?SecurityID=${securityId}&Period=Day&DateFrom=${fromDate}&DateTo=${toDate}`;
-  const backoffs = [1500, 3000, 6000];
+  const backoffs = [1200, 2500];
   for (let attempt = 0; attempt <= backoffs.length; attempt++) {
     try {
       const res = await fetch(url, {
-        headers: { ...YOUNIT_HEADERS, 'Authorization': `Bearer ${token}` }
+        headers: { ...YOUNIT_HEADERS, 'Authorization': `Bearer ${token}` },
+        signal: AbortSignal.timeout(8000)
       });
       if (res.status === 429 && attempt < backoffs.length) {
         await sleep(backoffs[attempt]);
@@ -129,11 +131,12 @@ async function fetchYounitDailyCandles(token, securityId, fromDate, toDate) {
   return { ok: false, status: 429, candles: [] };
 }
 
-function fetchTvCandlesOnce(symbol, interval = '15', count = 600, timeoutMs = 12000) {
+function fetchTvCandlesOnce(symbol, interval = '15', count = 600, timeoutMs = 8000) {
   return new Promise((resolve) => {
     const clean = cleanEgxSymbol(symbol);
     let settled = false;
     let bars = [];
+    let hardError = false;
     const cs = 'cs_' + Math.random().toString(36).slice(2, 10);
     const ws = new WebSocket('wss://data.tradingview.com/socket.io/websocket', {
       origin: 'https://www.tradingview.com',
@@ -144,7 +147,7 @@ function fetchTvCandlesOnce(symbol, interval = '15', count = 600, timeoutMs = 12
       settled = true;
       clearTimeout(timer);
       try { ws.close(); } catch (e) {}
-      resolve(arr);
+      resolve({ bars: arr, hardError });
     };
     const timer = setTimeout(() => finish(bars), timeoutMs);
     const send = (m, p) => {
@@ -179,7 +182,11 @@ function fetchTvCandlesOnce(symbol, interval = '15', count = 600, timeoutMs = 12
                 close: Number(x.v[4]),
                 volume: Math.max(0, Number(x.v[5] || 0))
               }));
-          } else if (msg.m === 'series_completed' || msg.m === 'symbol_error') {
+          } else if (msg.m === 'symbol_error' || msg.m === 'series_error' || msg.m === 'critical_error') {
+            hardError = true;
+            finish(bars);
+            return;
+          } else if (msg.m === 'series_completed') {
             finish(bars);
             return;
           }
@@ -191,12 +198,11 @@ function fetchTvCandlesOnce(symbol, interval = '15', count = 600, timeoutMs = 12
 }
 
 async function fetchTvCandlesWithRetry(symbol, interval, count) {
-  let bars = await fetchTvCandlesOnce(symbol, interval, count, 12000);
-  if (!bars.length) {
-    await sleep(350);
-    bars = await fetchTvCandlesOnce(symbol, interval, count, 13000);
-  }
-  return bars;
+  const first = await fetchTvCandlesOnce(symbol, interval, count, 8000);
+  if (first.bars.length > 0 || first.hardError) return first.bars;
+  await sleep(250);
+  const second = await fetchTvCandlesOnce(symbol, interval, count, 9000);
+  return second.bars;
 }
 
 function loadMasterMeta() {
@@ -214,7 +220,8 @@ function loadMasterMeta() {
           securityId: s.securityId ?? null,
           reuterCode: s.reuterCode || `${sym}.CA`,
           isin: s.isin || null,
-          name: s.name || sym
+          name: s.name || sym,
+          hasHistoricalData: s.hasHistoricalData !== false
         });
       }
     }
@@ -229,11 +236,12 @@ function loadMasterMeta() {
       securityId: prev.securityId ?? rec.securityId ?? null,
       reuterCode: prev.reuterCode || rec.reuterCode || `${sym}.CA`,
       isin: prev.isin || rec.isin || null,
-      name: prev.name || rec.name || sym
+      name: prev.name || rec.name || sym,
+      hasHistoricalData: true
     });
   }
 
-  let watchlistSyms = new Set();
+  const watchlistSyms = new Set();
   try {
     const wlPath = path.join(dataDir, 'watchlist.json');
     if (fs.existsSync(wlPath)) {
@@ -243,7 +251,8 @@ function loadMasterMeta() {
         const sym = cleanEgxSymbol(typeof s === 'string' ? s : s?.symbol);
         if (sym) {
           watchlistSyms.add(sym);
-          if (!metaMap.has(sym)) metaMap.set(sym, { symbol: sym, reuterCode: `${sym}.CA`, name: sym });
+          const prev = metaMap.get(sym);
+          metaMap.set(sym, { ...(prev || {}), symbol: sym, reuterCode: prev?.reuterCode || `${sym}.CA`, name: prev?.name || sym, hasHistoricalData: true });
         }
       }
     }
@@ -265,34 +274,53 @@ async function runPool(items, concurrency, fn) {
   await Promise.all(workers);
 }
 
-async function syncDailyPhase(metaMap, watchlistSyms, limit = 0) {
+async function detectLatestMarketDate() {
+  const bars = await fetchTvCandlesWithRetry('COMI', 'D', 10);
+  if (bars.length) {
+    const last = bars[bars.length - 1];
+    return new Date(Number(last.time) * 1000).toISOString().slice(0, 10);
+  }
+  return new Date().toISOString().slice(0, 10);
+}
+
+async function syncDailyPhase(metaMap, watchlistSyms, opts) {
   console.log('\n[Phase A] Starting Incremental Daily Historical Sync...');
   const todayIso = new Date().toISOString().slice(0, 10);
+  const latestMarketDate = await detectLatestMarketDate();
   const token = await getYounitToken();
-  console.log(`Younit auth ready: ${Boolean(token)}`);
+  console.log(`Younit auth ready: ${Boolean(token)} | Latest EGX market date: ${latestMarketDate}`);
 
-  const allSyms = Array.from(metaMap.keys()).sort((a, b) => {
-    const wa = watchlistSyms.has(a) ? 1 : 0;
-    const wb = watchlistSyms.has(b) ? 1 : 0;
-    if (wa !== wb) return wb - wa;
-    const da = HistoricalStore.getLastDate(a) || '0000-00-00';
-    const db = HistoricalStore.getLastDate(b) || '0000-00-00';
-    return db.localeCompare(da);
-  });
-  const targets = limit > 0 ? allSyms.slice(0, limit) : allSyms;
+  // Focus on stocks that have historical archives or watchlist membership (skip delisted/empty 0-candle bonds unless active)
+  const allSyms = Array.from(metaMap.keys())
+    .filter(sym => metaMap.get(sym)?.hasHistoricalData || watchlistSyms.has(sym))
+    .sort((a, b) => {
+      const wa = watchlistSyms.has(a) ? 1 : 0;
+      const wb = watchlistSyms.has(b) ? 1 : 0;
+      if (wa !== wb) return wb - wa;
+      const da = HistoricalStore.getLastDate(a) || '0000-00-00';
+      const db = HistoricalStore.getLastDate(b) || '0000-00-00';
+      return db.localeCompare(da);
+    });
+  const targets = opts.limit > 0 ? allSyms.slice(0, opts.limit) : allSyms;
 
   let updatedFiles = 0;
   let totalAdded = 0;
   let tvFallbackCount = 0;
   let unchangedCount = 0;
-  let errCount = 0;
+  let skippedFresh = 0;
   let processed = 0;
 
-  await runPool(targets, 2, async (sym) => {
+  await runPool(targets, 3, async (sym, idx) => {
+    await sleep((idx % 3) * 60);
     const meta = metaMap.get(sym) || { symbol: sym };
     const lastDate = HistoricalStore.getLastDate(sym);
-    const fromDate = lastDate ? shiftIsoDate(lastDate, -3) : '2020-01-01';
+    if (lastDate && lastDate >= latestMarketDate) {
+      skippedFresh++;
+      processed++;
+      return;
+    }
 
+    const fromDate = lastDate ? shiftIsoDate(lastDate, -3) : '2020-01-01';
     let incoming = [];
     let usedTvFallback = false;
 
@@ -307,14 +335,12 @@ async function syncDailyPhase(metaMap, watchlistSyms, limit = 0) {
           usedTvFallback = true;
         }
       }
-      await sleep(220);
+      await sleep(160);
     } else {
       const tvBars = await fetchTvCandlesWithRetry(sym, 'D', 60);
       if (tvBars.length > 0) {
         incoming = tvBars;
         usedTvFallback = true;
-      } else {
-        errCount++;
       }
     }
 
@@ -332,12 +358,12 @@ async function syncDailyPhase(metaMap, watchlistSyms, limit = 0) {
     }
 
     processed++;
-    if (processed % 40 === 0 || processed === targets.length) {
-      console.log(`Daily progress: ${processed}/${targets.length} | updatedFiles=${updatedFiles} (+${totalAdded} bars) | tvFallback=${tvFallbackCount}`);
+    if (processed % 25 === 0 || processed === targets.length) {
+      console.log(`Daily progress: ${processed}/${targets.length} | updated=${updatedFiles} (+${totalAdded} bars) | fresh=${skippedFresh} | tvFallback=${tvFallbackCount}`);
     }
   });
 
-  console.log(`[Phase A] Completed: targets=${targets.length}, updatedFiles=${updatedFiles}, addedBars=${totalAdded}, unchanged=${unchangedCount}, tvFallback=${tvFallbackCount}, errors=${errCount}`);
+  console.log(`[Phase A] Completed: targets=${targets.length}, updated=${updatedFiles}, addedBars=${totalAdded}, skippedFresh=${skippedFresh}, unchanged=${unchangedCount}, tvFallback=${tvFallbackCount}`);
 }
 
 async function syncDnaPhase(metaMap, watchlistSyms, opts) {
@@ -366,8 +392,8 @@ async function syncDnaPhase(metaMap, watchlistSyms, opts) {
   let skippedResume = 0;
   let processed = 0;
 
-  await runPool(targets, 4, async (sym, idx) => {
-    await sleep((idx % 4) * 50);
+  await runPool(targets, 5, async (sym, idx) => {
+    await sleep((idx % 5) * 40);
     let dailyCandles = HistoricalStore.getDailyCandles(sym, 500);
     let lastDailyDate = HistoricalStore.getLastDate(sym) || '';
     const prevProf = StockDnaStore.getProfile(sym);
@@ -405,7 +431,7 @@ async function syncDnaPhase(metaMap, watchlistSyms, opts) {
     }
 
     processed++;
-    if (processed % 25 === 0 || processed === targets.length) {
+    if (processed % 20 === 0 || processed === targets.length) {
       StockDnaStore.saveToDisk();
       console.log(`DNA progress: ${processed}/${targets.length} | rebuilt=${rebuilt} | with15m=${withIntraday} | with5m=${with5m} | skipped=${skippedResume}`);
     }
@@ -413,7 +439,6 @@ async function syncDnaPhase(metaMap, watchlistSyms, opts) {
 
   StockDnaStore.saveToDisk();
 
-  // Final distribution report
   const dateDist = {};
   let totalWithVol = 0;
   let totalWithVwap = 0;
@@ -467,7 +492,7 @@ async function main() {
   const { metaMap, watchlistSyms } = loadMasterMeta();
 
   if (opts.mode === 'all' || opts.mode === 'daily') {
-    await syncDailyPhase(metaMap, watchlistSyms, opts.limit);
+    await syncDailyPhase(metaMap, watchlistSyms, opts);
   }
   if (opts.mode === 'all' || opts.mode === 'dna') {
     await syncDnaPhase(metaMap, watchlistSyms, opts);

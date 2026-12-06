@@ -31,8 +31,12 @@
    - معايرة `nearLimitUp` لأسهم `10%` و`20%`، وإضافة حسابات المخاطرة الصافية بعد العمولة (`0.55%`) في `calculatePositionSize`، وتوحيد إغلاق الصفقات (`TP2/SL/CLOSED`) في `StockDnaStore`.
    - عرض `الكل` افتراضياً في دفتر الأوامر والتنفيذات (`6000` أولاً ثم `150` + `Lazy Scroll`)، خط السعر الشعري الرفيع `0.75px`، التحديث الموضعي لصفوف المفضلة (`in-place`)، شريط السعر العائم بالموبايل عبر `IntersectionObserver`، تمكين التكبير اليدوي، وتفعيل رادار التلاعب `#spoofMeterCard` تلقائياً عند توفر بيانات التدفق.
 
-6. **حالة الاختبارات الآلية (`100% Pass` بعد المراجعة الشاملة على 4 دفعات):**
-   - `tests/dynamic_audit_regression_test.js` (`5/5` عقود ديناميكية قابلة لإعادة الاستخدام)، `tests/ui_ergonomics_audit.js` (`9/9`)، `tests/e2e/runner.js` (`275/275`)، وفحص `Hallmark sloplint` (`0 FAIL, 0 REFLEX, 0 WARN`).
+6. **التغذية التاريخية وبصمة السهم متعددة الفريمات (`D + 15m + 5m`):**
+   - تغذية الأرشيف اليومي عبر `scripts/sync_historical_and_dna.js` حتى آخر جلسة مسجلة (`2026-12-03` بتحديث `210` ملفاً و`+2,997` شمعة يومية، وربطه حياً عبر `engine/historicalStore.js` بذاكرة `LRU <= 25`).
+   - إعادة بناء `data/stock_dna.json` لـ **`309` أسهماً** (`470.8 KB`) تشمل **`242` سهماً** بفريمات `D + 15m + 5m` (`304` بمتوسط حجم و`227` بنسبة احترام `VWAP`)، مع استهلاك فعلي كامل لكل مقياس جديد داخل `engine/quant.js` (معايرة `RVOL` بالمنحنى الزمني `volumeCurveByHour` وإشارات `dnaSignals`) و`/api/ai/alpha-scanner` و`engine/aiAnalyst.js` ونافذة بصمة السهم في الواجهة.
+
+7. **حالة الاختبارات والاعتماد الآلي (`100% Pass`):**
+   - `tests/dynamic_audit_regression_test.js` (`6/6` عقود ديناميكية قابلة لإعادة الاستخدام)، `tests/ui_ergonomics_audit.js` (`9/9`)، `tests/e2e/runner.js` (`275/275`)، وفحص `Hallmark sloplint` (`0 FAIL, 0 REFLEX, 0 WARN`).
    - الحزم المرجعية: `phase1..4`، `trades_matching_test.js`، `younit_hybrid_test.js`، `stock_dna_upgrades_test.js`، `pro_chart_upgrades_test.js` (`6/6`)، `mobile_ohlc_touch_test.js`، و`render_stability_and_high_volume_test.js`.
 
 ---
