@@ -2955,7 +2955,9 @@ const WatchlistAutoTracker = {
 
     const yHealthy = (typeof YounitEngine !== 'undefined' && typeof YounitEngine.isStreamHealthy === 'function' && YounitEngine.isStreamHealthy());
     if (yHealthy) {
-      YounitEngine.ensureSubscribed(sym).catch(() => false);
+      if (!YounitEngine.subscriptions.has(sym) && typeof YounitEngine.subscribeMarketQuotes === 'function') {
+        YounitEngine.subscribeMarketQuotes([sym]);
+      }
       const yq = YounitEngine.getLiveQuote(sym);
       const livePrice = Number(yq?.lastTradePrice || HalanBrokerage.lastKnownPrice[isin] || 0);
       if (livePrice > 0) {
@@ -3216,7 +3218,7 @@ async function fetchAndBuildAccurateDepth(cleanSym, isin) {
 
       const bestBid = (yQNow && yQNow.bestBid > 0) ? yQNow.bestBid : ((bbo && bbo.hasBid) ? bbo.bestBid : (aggBids[0] ? aggBids[0].price : 0));
       const bestAsk = (yQNow && yQNow.bestAsk > 0) ? yQNow.bestAsk : ((bbo && bbo.hasAsk) ? bbo.bestAsk : (aggAsks[0] ? aggAsks[0].price : 0));
-      const iep = HalanBrokerage.calculateIEP(rawBids, rawAsks, bestBid || bestAsk);
+      const iep = HalanBrokerage.calculateIEP(aggBids, aggAsks, bestBid || bestAsk);
 
       let built = reconcileDepthPayload({
         success: true,
@@ -3260,11 +3262,34 @@ const RealtimeSymbolHub = {
   activeDepthSymbols: new Map(),
   lastQuotePushAt: new Map(),
   lastQuoteDepthBgAt: new Map(),
+  tradeBurstState: new Map(), // sym -> { lastImmediateAt, pending: [], totalTrades: 0, timer: null }
   MAX_CLIENTS: 20,
   totalClients: 0,
   _started: false,
   _keepaliveTimer: null,
   _depthWarmTimer: null,
+
+  _flushTradeBurst(sym) {
+    const state = this.tradeBurstState.get(sym);
+    if (!state) return;
+    if (state.timer) {
+      clearTimeout(state.timer);
+      state.timer = null;
+    }
+    if (!state.pending.length || !this.hasClients(sym)) {
+      state.pending.length = 0;
+      return;
+    }
+    const trades = state.pending.splice(0, state.pending.length);
+    const totalTrades = state.totalTrades || trades.length;
+    this.broadcast(sym, 'trades_batch', {
+      symbol: sym,
+      trades,
+      totalTrades,
+      streamSource: 'YOUNIT_LIVE',
+      serverTime: Date.now()
+    });
+  },
 
   ensureStarted() {
     if (this._started) return;
@@ -3272,10 +3297,58 @@ const RealtimeSymbolHub = {
 
     if (typeof YounitEngine !== 'undefined' && typeof YounitEngine.onTrade === 'function') {
       YounitEngine.onTrade((sym, trade, buf) => {
-        this.broadcast(sym, 'trade', {
+        if (!this.hasClients(sym)) return;
+        const now = Date.now();
+        const totalTrades = Math.max(Number(buf?.totalTradesCount || 0), Number(buf?.trades?.length || 0));
+        let state = this.tradeBurstState.get(sym);
+        if (!state) {
+          state = { lastImmediateAt: 0, pending: [], totalTrades: 0, timer: null };
+          this.tradeBurstState.set(sym, state);
+        }
+        state.totalTrades = totalTrades;
+        // الحفاظ على 0ms للصفقات المنفردة مع تجميع الرشقات السريعة خلال 40ms لمنع تشبع SSE في الأسهم عالية السيولة
+        if (!state.timer && (now - state.lastImmediateAt >= 40)) {
+          state.lastImmediateAt = now;
+          this.broadcast(sym, 'trade', {
+            symbol: sym,
+            trade,
+            totalTrades,
+            streamSource: 'YOUNIT_LIVE',
+            serverTime: now
+          });
+          return;
+        }
+        state.pending.push(trade);
+        if (state.pending.length > 250) {
+          state.pending.splice(0, state.pending.length - 250);
+        }
+        if (!state.timer) {
+          state.timer = setTimeout(() => this._flushTradeBurst(sym), 40);
+          if (state.timer.unref) state.timer.unref();
+        }
+      });
+    }
+
+    if (typeof YounitEngine !== 'undefined' && typeof YounitEngine.onSnapshot === 'function') {
+      YounitEngine.onSnapshot((sym, buf) => {
+        if (!this.hasClients(sym) || !buf) return;
+        const st = this.tradeBurstState.get(sym);
+        if (st) {
+          if (st.timer) {
+            clearTimeout(st.timer);
+            st.timer = null;
+          }
+          st.pending.length = 0;
+        }
+        const sorted = YounitEngine._getSortedTrades(buf);
+        const topTrades = sorted.slice(0, 250);
+        const expectedCnt = Number(YounitEngine.summaryBySymbol?.get(sym)?.tradeCount || 0);
+        this.broadcast(sym, 'trades_snapshot', {
           symbol: sym,
-          trade,
-          totalTrades: Math.max(Number(buf?.totalTradesCount || 0), Number(buf?.trades?.length || 0)),
+          trades: topTrades,
+          totalTrades: Math.max(buf.totalTradesCount || 0, expectedCnt, sorted.length),
+          hasMore: sorted.length > topTrades.length,
+          snapshotComplete: true,
           streamSource: 'YOUNIT_LIVE',
           serverTime: Date.now()
         });
@@ -3400,6 +3473,11 @@ const RealtimeSymbolHub = {
     }
     if (set.size === 0) {
       this.clientsBySymbol.delete(sym);
+      const st = this.tradeBurstState.get(sym);
+      if (st) {
+        if (st.timer) clearTimeout(st.timer);
+        this.tradeBurstState.delete(sym);
+      }
     }
   },
 
@@ -3449,6 +3527,10 @@ const RealtimeSymbolHub = {
   closeAll() {
     if (this._keepaliveTimer) { clearInterval(this._keepaliveTimer); this._keepaliveTimer = null; }
     if (this._depthWarmTimer) { clearInterval(this._depthWarmTimer); this._depthWarmTimer = null; }
+    for (const st of this.tradeBurstState.values()) {
+      if (st && st.timer) clearTimeout(st.timer);
+    }
+    this.tradeBurstState.clear();
     for (const set of this.clientsBySymbol.values()) {
       for (const res of set) {
         try { res.end(); } catch (_) {}
@@ -3600,8 +3682,12 @@ async function enrichCandlesWithHalanRealtime(symbol, interval, candles) {
     const isMonthly = (interval === 'M' || interval === '1M' || interval === '1mo');
     const isMultiDay = (isDaily || isWeekly || isMonthly);
 
-    // الأولوية الأولى: السعر الفوري من Younit Live، والاحتياطي: حالا
-    const quote = YounitEngine.getLiveQuote(clean) || await HalanBrokerage.getSharedQuote(isin, 1800, 3000);
+    // الأولوية الأولى: السعر الفوري من Younit Live، ثم الكاش، ولا ننتظر حالا للشبكة عندما يكون السوق مغلقاً
+    const tvFbQ = TVLiveStream.getQuote('EGX:' + clean);
+    const quote = YounitEngine.getLiveQuote(clean)
+      || HalanBrokerage.rawQuoteCache[isin]?.quote
+      || (isEgxMarketActiveNow() ? await HalanBrokerage.getSharedQuote(isin, 1800, 2200) : null)
+      || (tvFbQ && tvFbQ.price > 0 ? { lastTradePrice: tvFbQ.price, highPrice: tvFbQ.high, lowPrice: tvFbQ.low, cumVolume: tvFbQ.volume } : null);
 
     if (isMultiDay) {
       if (!quote || !quote.lastTradePrice) return candles;
@@ -3662,8 +3748,8 @@ async function enrichCandlesWithHalanRealtime(symbol, interval, candles) {
     const intervalMinutes = (interval === '60' || interval === '1h') ? 60 : (interval === '15' || interval === '15m' ? 15 : (interval === '5' || interval === '5m' ? 5 : 1));
     const stepSec = intervalMinutes * 60;
     const baseLastTime = Number(outCandles[outCandles.length - 1].time || 0);
-    const latestCandleCairoDate = baseLastTime > 0 ? TV_CAIRO_FORMATTER.format(new Date(baseLastTime * 1000)).slice(0, 10) : '';
-    const todayCairoDate = TV_CAIRO_FORMATTER.format(new Date()).slice(0, 10);
+    const latestCandleCairoDate = baseLastTime > 0 ? fastCairoParts(baseLastTime).dateStr : '';
+    const todayCairoDate = fastCairoParts(Date.now()).dateStr;
 
     // 1. حقن الشموع اللحظية وشموع المزاد المبنية من سجل صفقات الجلسة الفعلية
     const yTrades = (typeof YounitEngine !== 'undefined' && YounitEngine.tradesBySymbol) ? YounitEngine.tradesBySymbol.get(clean)?.trades : null;
@@ -3700,9 +3786,9 @@ async function enrichCandlesWithHalanRealtime(symbol, interval, candles) {
         if (tr.source !== 'YOUNIT_LIVE' && !tr._timeNormalized) {
           tSec -= getCairoOffsetSec(tSec);
         }
-        const trFmt = TV_CAIRO_FORMATTER.format(new Date(tSec * 1000));
-        const trDay = trFmt.slice(0, 10);
-        const trHm = trFmt.slice(11, 19);
+        const trFp = fastCairoParts(tSec);
+        const trDay = trFp.dateStr;
+        const trHm = trFp.timeSecStr;
         const isAuctionTrade = isShortIntraday && ((trHm >= '09:59:50' && trHm <= '10:00:15') || (trHm >= '14:15:00' && trHm <= '14:32:00'));
         const matchesSessionDay = (trDay === latestCandleCairoDate) || (isEgxTradingSessionNow() && trDay === todayCairoDate);
         if (matchesSessionDay && (tSec >= (baseLastTime - stepSec) || isAuctionTrade)) {
@@ -3747,7 +3833,7 @@ async function enrichCandlesWithHalanRealtime(symbol, interval, candles) {
           } else {
             const newBar = {
               time: bucketSec,
-              dateStr: TV_CAIRO_FORMATTER.format(new Date(bucketSec * 1000)).replace('T', ' '),
+              dateStr: fastCairoParts(bucketSec).fullStr,
               open: tr.price,
               high: tr.price,
               low: tr.price,
@@ -4230,6 +4316,28 @@ const server = http.createServer(async (req, res) => {
       YounitEngine.ensureSubscribed(clean).catch(() => false);
     }
 
+    const yQuoteSnap = YounitEngine.getLiveQuote(clean);
+    if (yQuoteSnap && yQuoteSnap.lastTradePrice > 0) {
+      const refP = Number(yQuoteSnap.lastTradePrice || yQuoteSnap.bestBid || yQuoteSnap.bestAsk || 0);
+      const priceDec = getDepthPricePrecision(refP);
+      const sp = (yQuoteSnap.bestBid > 0 && yQuoteSnap.bestAsk > 0) ? Number((yQuoteSnap.bestAsk - yQuoteSnap.bestBid).toFixed(priceDec)) : 0;
+      const spPct = (yQuoteSnap.bestBid > 0 && sp > 0) ? Number(((sp / yQuoteSnap.bestBid) * 100).toFixed(2)) : 0;
+      res.write(`event: quote\ndata: ${JSON.stringify({
+        symbol: clean,
+        price: yQuoteSnap.lastTradePrice || 0,
+        changePct: yQuoteSnap.changePct || 0,
+        bestBid: yQuoteSnap.bestBid || 0,
+        bidVol: yQuoteSnap.bidVol || 0,
+        bestAsk: yQuoteSnap.bestAsk || 0,
+        askVol: yQuoteSnap.askVol || 0,
+        spread: sp,
+        spreadPct: spPct,
+        volume: yQuoteSnap.cumVolume || 0,
+        source: 'YOUNIT_LIVE',
+        serverTime: Date.now()
+      })}\n\n`);
+    }
+
     const cachedDepth = isin && HalanBrokerage.depthCache[isin]?.data ? reconcileDepthPayload(HalanBrokerage.depthCache[isin].data, clean) : null;
     if (cachedDepth) {
       res.write(`event: depth\ndata: ${JSON.stringify({
@@ -4242,15 +4350,21 @@ const server = http.createServer(async (req, res) => {
           status: isEgxMarketActiveNow() ? 'LIVE' : 'CLOSED_SNAPSHOT'
         }
       })}\n\n`);
+    } else if (isin && HalanBrokerage.getToken()) {
+      RealtimeSymbolHub.refreshAndPushDepth(clean, isin).catch(() => {});
     }
 
     const liveBuf = YounitEngine.tradesBySymbol.get(clean);
-    if (liveBuf && liveBuf.trades && liveBuf.trades.length > 0) {
-      const topTrades = YounitEngine._getSortedTrades(liveBuf).slice(0, 60);
+    if (liveBuf && liveBuf.snapshotComplete && liveBuf.trades && liveBuf.trades.length > 0) {
+      const sortedAll = YounitEngine._getSortedTrades(liveBuf);
+      const topTrades = sortedAll.slice(0, 250);
+      const expectedCnt = Number(YounitEngine.summaryBySymbol?.get(clean)?.tradeCount || 0);
       res.write(`event: trades_snapshot\ndata: ${JSON.stringify({
         symbol: clean,
         trades: topTrades,
-        totalTrades: Math.max(liveBuf.totalTradesCount || 0, liveBuf.trades.length),
+        totalTrades: Math.max(liveBuf.totalTradesCount || 0, expectedCnt, sortedAll.length),
+        hasMore: sortedAll.length > topTrades.length,
+        snapshotComplete: true,
         streamSource: 'YOUNIT_LIVE',
         serverTime: Date.now()
       })}\n\n`);
@@ -4791,20 +4905,41 @@ const server = http.createServer(async (req, res) => {
     const fetchCount = isSessionTrend ? 400 : count;
 
     try {
-      let candles = await fetchTradingViewCandles(symbol, fetchInterval, fetchCount, true);
-      if (!candles || !candles.length) {
-        // إعادة محاولة سريعة بأولوية قصوى في حال انقطاع مؤقت
-        candles = await fetchTradingViewCandles(symbol, fetchInterval, fetchCount, true).catch(() => []);
-      }
-      // دمج بيانات وصفقات حالا اللحظية الحية وشموع المزاد لكسر تأخير الـ 15 دقيقة
-      const staleAt = candles && candles._staleFallbackAt ? candles._staleFallbackAt : 0;
-      if (fetchInterval === 'D') {
-        candles = HistoricalStore.mergeWithLiveCandles(symbol, candles, fetchCount);
+      let candles = [];
+      let staleAt = 0;
+      if (fetchInterval === 'D' && !isIndexSymbol(symbol) && !isGlobalOrForexSymbol(symbol)) {
+        const localDaily = HistoricalStore.getDailyCandles(symbol, fetchCount);
+        if (localDaily && localDaily.length >= 30) {
+          const tvTask = fetchTradingViewCandles(symbol, fetchInterval, fetchCount, true).catch(() => []);
+          tvTask.then((fresh) => {
+            if (Array.isArray(fresh) && fresh.length > 0) {
+              try { HistoricalStore.upsertDailyCandles(symbol, fresh); } catch (_) {}
+            }
+          }).catch(() => {});
+          const racedTv = await Promise.race([tvTask, new Promise((resolve) => setTimeout(() => resolve([]), 900))]);
+          if (racedTv && racedTv._staleFallbackAt) staleAt = racedTv._staleFallbackAt;
+          candles = HistoricalStore.mergeWithLiveCandles(symbol, racedTv || [], fetchCount);
+        } else {
+          candles = await fetchTradingViewCandles(symbol, fetchInterval, fetchCount, true);
+          if (!candles || !candles.length) {
+            candles = await fetchTradingViewCandles(symbol, fetchInterval, fetchCount, true).catch(() => []);
+          }
+          staleAt = candles && candles._staleFallbackAt ? candles._staleFallbackAt : 0;
+          candles = HistoricalStore.mergeWithLiveCandles(symbol, candles, fetchCount);
+        }
+      } else {
+        candles = await fetchTradingViewCandles(symbol, fetchInterval, fetchCount, true);
+        if (!candles || !candles.length) {
+          // إعادة محاولة سريعة بأولوية قصوى في حال انقطاع مؤقت
+          candles = await fetchTradingViewCandles(symbol, fetchInterval, fetchCount, true).catch(() => []);
+        }
+        // دمج بيانات وصفقات حالا اللحظية الحية وشموع المزاد لكسر تأخير الـ 15 دقيقة
+        staleAt = candles && candles._staleFallbackAt ? candles._staleFallbackAt : 0;
       }
       candles = await enrichCandlesWithHalanRealtime(symbol, fetchInterval, candles);
       if (isSessionTrend && Array.isArray(candles) && candles.length > 0) {
-        const lastDateStr = TV_CAIRO_FORMATTER.format(new Date(Number(candles[candles.length - 1].time) * 1000)).slice(0, 10);
-        candles = candles.filter(c => TV_CAIRO_FORMATTER.format(new Date(Number(c.time) * 1000)).slice(0, 10) === lastDateStr);
+        const lastDateStr = fastCairoParts(Number(candles[candles.length - 1].time)).dateStr;
+        candles = candles.filter(c => fastCairoParts(Number(c.time)).dateStr === lastDateStr);
       }
       const lastC = candles.length ? candles[candles.length - 1] : null;
       const sessionRefPrice = (isSessionTrend && candles.length > 0) ? Number(candles[0].open || candles[0].close || 0) : 0;
@@ -5371,6 +5506,12 @@ const server = http.createServer(async (req, res) => {
     try {
       const quotes = {};
       const now = Date.now();
+      if (YounitEngine.isTokenValid() && YounitEngine.lsConnected && typeof YounitEngine.subscribeMarketQuotes === 'function') {
+        const quoteTargets = rawSymbols.slice(0, 30)
+          .map(s => HalanBrokerage.cleanSymbol(s))
+          .filter(c => c && !isIndexSymbol(c) && !isGlobalOrForexSymbol(c) && !YounitEngine.subscriptions.has(c));
+        if (quoteTargets.length > 0) YounitEngine.subscribeMarketQuotes(quoteTargets);
+      }
 
       await Promise.all(rawSymbols.slice(0, 30).map(async (rawSym) => {
         try {
@@ -5407,7 +5548,6 @@ const server = http.createServer(async (req, res) => {
           }
 
           if (YounitEngine.isTokenValid() && YounitEngine.lsConnected) {
-            YounitEngine.ensureSubscribed(clean).catch(() => false);
             const yq = YounitEngine.getLiveQuote(clean);
             if (yq && yq.lastTradePrice > 0) {
               quotes[clean] = {
@@ -5497,16 +5637,44 @@ const server = http.createServer(async (req, res) => {
       const isin = await HalanBrokerage.resolveIsin(clean);
       const hybrid = await YounitEngine.getTradesWithFailover(clean, isin, () => HalanBrokerage.getTrades(isin, clean));
 
-      // أثناء بث Younit الحقيقي، نحدث إحصائيات تدفق الأوامر من سجل الأوامر بتوازن concurrency <= 2 وكل 60 ثانية
-      if (hybrid.source === 'YOUNIT_LIVE' && isin) {
+      // أثناء بث Younit الحقيقي، نؤجل تحديث رادار التدفق الثقيل (15-25MB) بـ concurrency=1 حتى لا يزاحم تحميل الشارت والعمق على Render
+      if (hybrid.source === 'YOUNIT_LIVE' && isin && !isDryRunMode()) {
         const ramEntry = SessionRamStore.stocks.get(clean);
-        const ofAge = ramEntry?.orderFlow?.updatedAt ? (Date.now() - ramEntry.orderFlow.updatedAt) : Infinity;
+        const hasFlowToday = Boolean(ramEntry?.orderFlow && ramEntry.orderFlow.updatedAt);
+        const ofAge = hasFlowToday ? (Date.now() - ramEntry.orderFlow.updatedAt) : Infinity;
+        const mktActiveForFlow = isEgxMarketActiveNow();
+        const needsBgFlow = mktActiveForFlow ? (!hasFlowToday || ofAge > 90000) : !hasFlowToday;
         global._bgOrderFlowInFlight = global._bgOrderFlowInFlight || 0;
-        if ((!ramEntry?.orderFlow || ofAge > 60000) && global._bgOrderFlowInFlight < 2) {
-          global._bgOrderFlowInFlight += 1;
-          HalanBrokerage.getTrades(isin, clean, { orderFlowOnly: true })
-            .catch(() => {})
-            .finally(() => { global._bgOrderFlowInFlight = Math.max(0, (global._bgOrderFlowInFlight || 1) - 1); });
+        if (needsBgFlow && global._bgOrderFlowInFlight < 1 && !global._deferredOrderFlowPending?.has(clean)) {
+          global._deferredOrderFlowPending = global._deferredOrderFlowPending || new Set();
+          global._deferredOrderFlowPending.add(clean);
+          const ofTimer = setTimeout(() => {
+            global._deferredOrderFlowPending.delete(clean);
+            const stillViewing = RealtimeSymbolHub.hasClients(clean) || RealtimeSymbolHub.activeDepthSymbols.has(clean);
+            if (!stillViewing || (global._bgOrderFlowInFlight || 0) >= 1) return;
+            global._bgOrderFlowInFlight += 1;
+            HalanBrokerage.getTrades(isin, clean, { orderFlowOnly: true })
+              .then(() => {
+                if (RealtimeSymbolHub.hasClients(clean) && HalanBrokerage.depthCache[isin]?.data) {
+                  const flowEntry = SessionRamStore.stocks.get(clean);
+                  const enrichedDepth = reconcileDepthPayload({ ...HalanBrokerage.depthCache[isin].data }, clean);
+                  if (flowEntry && flowEntry.orderFlow) enrichedDepth.orderFlow = flowEntry.orderFlow;
+                  RealtimeSymbolHub.broadcast(clean, 'depth', {
+                    ...enrichedDepth,
+                    dataFreshness: {
+                      receivedAt: Date.now(),
+                      ageMs: Math.max(0, Date.now() - Number(HalanBrokerage.depthCache[isin]?.cachedAt || Date.now())),
+                      isStale: false,
+                      source: 'HALAN_DEPTH_STREAM',
+                      status: isEgxMarketActiveNow() ? 'LIVE' : 'CLOSED_SNAPSHOT'
+                    }
+                  });
+                }
+              })
+              .catch(() => {})
+              .finally(() => { global._bgOrderFlowInFlight = Math.max(0, (global._bgOrderFlowInFlight || 1) - 1); });
+          }, 2500);
+          if (ofTimer.unref) ofTimer.unref();
         }
       }
 
@@ -5527,6 +5695,7 @@ const server = http.createServer(async (req, res) => {
         latencyMs: hybrid.latencyMs,
         fallbackReason: hybrid.fallbackReason,
         totalTrades,
+        snapshotComplete: hybrid.snapshotComplete !== false,
         hasMore: allTrades.length > outTrades.length,
         trades: outTrades,
         younitStatus: YounitEngine.getStatus(),
@@ -6040,7 +6209,7 @@ async function evaluateStockUnified(symbol, options = {}) {
             const bestAsk = aggAsks[0]?.price || 0;
             const spread = (bestBid && bestAsk) ? Number((bestAsk - bestBid).toFixed(2)) : 0;
             const spreadPct = (bestBid && spread) ? Number(((spread / bestBid) * 100).toFixed(2)) : 0;
-            const iep = HalanBrokerage.calculateIEP(rawBids, rawAsks, bestBid || bestAsk);
+            const iep = HalanBrokerage.calculateIEP(aggBids, aggAsks, bestBid || bestAsk);
             depthPayload = {
               success: true,
               symbol: sym,
@@ -6337,7 +6506,11 @@ async function evaluateStockUnified(symbol, options = {}) {
     const symbol = cleanEgxSymbol(reqUrl.searchParams.get('symbol') || 'COMI');
     try {
       const mktCtx = getLiveMarketContext();
-      const evalRes = await evaluateStockUnified(symbol, { marketContext: mktCtx });
+      const evalRes = await evaluateStockUnified(symbol, {
+        marketContext: mktCtx,
+        preferLocalDaily: true,
+        intradayTimeoutMs: 3500
+      });
       const { analysis, gate1: gate1Eval, dna, candlesIntraday, trades, isin } = evalRes;
 
       // 1. إدارة التوصيات النشطة أولاً لتحديث حالتها (Active -> TP1 -> TP2 / SL / Closed)

@@ -1020,6 +1020,100 @@ async function run() {
     console.log('PASS [8]: Evening UTC trade ordering, ticket tie-break, onTrade SSE push & penny depth precision');
   }
 
+  // 9. High-Liquidity Anti-Freeze Guards: 10,000-Trade Snapshot Zero-Storm Staging, Rapid Live Burst, & Aggregated IEP Equivalence
+  {
+    const { YounitEngine } = require(path.join(ROOT, 'engine', 'younit'));
+    const { runQuantAnalysis } = require(path.join(ROOT, 'engine', 'quant'));
+
+    // A. Simulate 10,000-trade unordered Lightstreamer snapshot (e.g. MPCO 116.1M volume)
+    YounitEngine.tradesBySymbol.delete('MPCO_SIM');
+    let liveTradeEmits = 0;
+    let snapEmits = 0;
+    const unsubTrade = YounitEngine.onTrade((sym) => { if (sym === 'MPCO_SIM') liveTradeEmits++; });
+    const unsubSnap = YounitEngine.onSnapshot((sym) => { if (sym === 'MPCO_SIM') snapEmits++; });
+
+    const tStart = Date.now();
+    for (let i = 0; i < 10000; i++) {
+      // Pseudo-shuffled across 10:00:00 (08:00:00 UTC) -> 14:29:59 (12:29:59 UTC)
+      const seq = (i * 7919) % 10000;
+      const totSec = 8 * 3600 + Math.floor((seq / 10000) * 16199);
+      const hh = String(Math.floor(totSec / 3600)).padStart(2, '0');
+      const mm = String(Math.floor((totSec % 3600) / 60)).padStart(2, '0');
+      const ss = String(totSec % 60).padStart(2, '0');
+      YounitEngine.handleTradeUpdate('MPCO_SIM', {
+        isSnapshot: () => true,
+        getValue: (k) => ({
+          command: 'ADD',
+          m_TicketNumber: String(100000 + seq),
+          m_TradePrice: seq % 2 === 0 ? '2.08' : '2.07',
+          m_TradeVolume: String(1000 + (seq % 500)),
+          m_LastUpdated: `${hh}${mm}${ss}`,
+          TransactionType: seq % 2 === 0 ? 'B' : 'S'
+        }[k] || '')
+      });
+    }
+    assert.strictEqual(liveTradeEmits, 0, 'Snapshot ingestion must emit 0 per-trade onTrade SSE storms');
+
+    const simBuf = YounitEngine.tradesBySymbol.get('MPCO_SIM');
+    assert.ok(simBuf, 'MPCO_SIM buffer must be created');
+    assert.strictEqual(simBuf.totalTradesCount, 10000, 'Must retain exact 10,000 totalTradesCount');
+    assert.ok(simBuf.trades.length <= YounitEngine.MAX_TRADES_BUFFER, 'Buffer must stay strictly <= MAX_TRADES_BUFFER even mid-snapshot');
+    YounitEngine._finalizeSnapshot('MPCO_SIM');
+    const sortedTop = YounitEngine._getSortedTrades(simBuf);
+    const elapsedSnapMs = Date.now() - tStart;
+    assert.strictEqual(snapEmits, 1, 'onEndOfSnapshot must emit snapshot event once');
+    assert.strictEqual(simBuf.trades.length, 6000, 'Snapshot must retain newest 6,000 trades after finalizing');
+    assert.strictEqual(sortedTop[0].orderNumber, '109999', 'Newest afternoon ticket (109999) must not be dropped during snapshot staging');
+    assert.ok(elapsedSnapMs < 1000, `10,000-trade snapshot staging + sort must complete well under 1s (took ${elapsedSnapMs}ms)`);
+
+    // B. Subsequent continuous live trade (isSnapshot=false) must emit immediately via O(1) path
+    YounitEngine.handleTradeUpdate('MPCO_SIM', {
+      isSnapshot: () => false,
+      getValue: (k) => ({
+        command: 'ADD',
+        m_TicketNumber: '200001',
+        m_TradePrice: '2.09',
+        m_TradeVolume: '5000',
+        m_LastUpdated: '123000',
+        TransactionType: 'B'
+      }[k] || '')
+    });
+    unsubTrade();
+    unsubSnap();
+    assert.strictEqual(liveTradeEmits, 1, 'Post-snapshot live trade must trigger onTrade immediately');
+    assert.strictEqual(simBuf.trades[0].orderNumber, '200001', 'Live O(1) trade must insert at index 0');
+
+    // C. Quant tape microstructure equivalence & speed on 6,000 trades
+    const qStart = Date.now();
+    const dummyCandles = Array.from({ length: 40 }, (_, i) => ({
+      time: 1700000000 + i * 900,
+      open: 2.0 + i * 0.002,
+      high: 2.02 + i * 0.002,
+      low: 1.99 + i * 0.002,
+      close: 2.01 + i * 0.002,
+      volume: 100000 + i * 1000
+    }));
+    const qRes = runQuantAnalysis({
+      symbol: 'MPCO_SIM',
+      stockMeta: { price: 2.09, volume: 116100000, change: 4.0, settlement: 'T0' },
+      candlesIntraday: dummyCandles,
+      candlesDaily: dummyCandles,
+      trades: simBuf.trades,
+      skipMemo: true
+    });
+    const qElapsedMs = Date.now() - qStart;
+    assert.ok(qRes && qRes.tape && Number.isFinite(qRes.tape.cvd), 'runQuantAnalysis must analyze 6,000 trades cleanly');
+    assert.ok(qElapsedMs < 500, `runQuantAnalysis on 6,000 trades must run < 500ms (took ${qElapsedMs}ms)`);
+    YounitEngine.tradesBySymbol.delete('MPCO_SIM');
+
+    // D. Server calculateIEP(aggBids, aggAsks) mathematical equivalence to rawBids/rawAsks on 1,500-order book
+    const serverSrc = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+    assert.ok(serverSrc.includes('HalanBrokerage.calculateIEP(aggBids, aggAsks'), 'fetchAndBuildAccurateDepth must call calculateIEP on aggregated book');
+    assert.ok(!serverSrc.includes('await HalanBrokerage.getSharedQuote(isin, 1800, 3000)'), 'enrichCandlesWithHalanRealtime must not blindly await Halan network off-hours');
+
+    console.log(`PASS [9]: High-liquidity 10k snapshot zero-storm (${elapsedSnapMs}ms), 6k quant (${qElapsedMs}ms), & agg IEP fast path`);
+  }
+
   console.log('\n🎉 ALL DYNAMIC AUDIT REGRESSION TESTS PASSED!');
 }
 

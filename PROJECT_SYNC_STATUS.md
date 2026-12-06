@@ -1,7 +1,7 @@
 # حالة مزامنة المشروع والتحديثات الأخيرة (Project Sync Status)
 
-**تاريخ آخر تحديث:** 6 ديسمبر 2026  
-**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — محدث بنظام البث والمحركات وإصلاحات `Alpha Scanner` والتوقيت والموبايل)  
+**تاريخ آخر تحديث:** 7 ديسمبر 2026  
+**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — محدث بنظام منع التجمّد للأسهم عالية السيولة وحماية خادم Render المجاني)  
 **المسار الفعلي المعتمد:** `C:\Users\cavo center\Desktop\REA` (ممنوع استخدام OneDrive نهائياً)  
 **مجلد النسخ الاحتياطية اليدوية:** `C:\Users\cavo center\Desktop\REA_Backups`  
 **المرجع التاريخي والهندسي الكامل:** [`PLATFORM_HANDOFF_HISTORY.md`](file:///C:/Users/cavo%20center/Desktop/REA/PLATFORM_HANDOFF_HISTORY.md) | **قواعد الاستمرارية:** [`AGENTS.md`](file:///C:/Users/cavo%20center/Desktop/REA/AGENTS.md) | **قائمة متابعة المراجعة:** [`AUDIT_FIX_CHECKLIST.md`](file:///C:/Users/cavo%20center/Desktop/REA/AUDIT_FIX_CHECKLIST.md)
@@ -36,9 +36,10 @@
    - تغذية الأرشيف اليومي عبر `scripts/sync_historical_and_dna.js` حتى آخر جلسة مسجلة (`2026-12-03` بتحديث `210` ملفاً و`+2,997` شمعة يومية، وربطه حياً عبر `engine/historicalStore.js` بذاكرة `LRU <= 25`).
    - إعادة بناء `data/stock_dna.json` لـ **`309` أسهماً** (`470.8 KB`) تشمل **`242` سهماً** بفريمات `D + 15m + 5m` (`304` بمتوسط حجم و`227` بنسبة احترام `VWAP`)، مع استهلاك فعلي كامل لكل مقياس جديد داخل `engine/quant.js` (معايرة `RVOL` بالمنحنى الزمني `volumeCurveByHour` وإشارات `dnaSignals`) و`/api/ai/alpha-scanner` و`engine/aiAnalyst.js` ونافذة بصمة السهم في الواجهة.
    - إصلاح تأخر توقيت صفقات `Younit Live` بساعتين ومنع قفز صفقات الصباح مساءً (`+86400s`) مع الترتيب الحتمي `compareTradesDesc` ومتابعة `onEndOfSnapshot`، وإنشاء قناة البث الفوري `SSE` (`/api/realtime/stream`) + تدفئة ومطابقة عمق السوق `reconcileDepthPayload` ودقة `3` خانات لأسهم القروش (`?v=26.2`)، بجانب تسريع `/api/ai/alpha-scanner` وإصلاح تلميح القطاعات `#sectorHeatmapTooltip` وتنقل الموبايل.
+   - منع التجمّد في الأسهم عالية السيولة وتخفيف الحمل على `Render`: عزل لقطة `Lightstreamer COMMAND` (`update.isSnapshot()`) بتجميع `O(1)` ومنع عاصفة الـ `10,000` حدث مع تثبيت الحد الصارم `<= 6000` وإطلاق `onSnapshot` مرة واحدة، وتجميع رشقات `SSE` (`trades_batch 40ms`) + إطار الرسم `requestAnimationFrame`، واستبدال اشتراكات الـ `Watchlist` الكاملة بـ `subscribeMarketQuotes` الخفيف، وترحيل `orderFlowOnly` بالخلفية (`2500ms`)، وتسريع `analyzeTapeMicrostructure` وحساب `IEP` من `aggBids/aggAsks` و`HistoricalStore` الفوري في `/api/candles` وتوزيع مقابس الشبكة (`?v=26.3`).
 
 7. **حالة الاختبارات والاعتماد الآلي (`100% Pass`):**
-   - `tests/dynamic_audit_regression_test.js` (`8/8` عقود ديناميكية قابلة لإعادة الاستخدام)، `tests/ui_ergonomics_audit.js` (`9/9`)، `tests/e2e/runner.js` (`275/275`)، وفحص `Hallmark sloplint` (`0 FAIL, 0 REFLEX, 0 WARN`).
+   - `tests/dynamic_audit_regression_test.js` (`9/9` عقود ديناميكية قابلة لإعادة الاستخدام)، `tests/ui_ergonomics_audit.js` (`9/9`)، `tests/e2e/runner.js` (`275/275`).
    - الحزم المرجعية: `phase1..4`، `trades_matching_test.js`، `younit_hybrid_test.js`، `stock_dna_upgrades_test.js`، `pro_chart_upgrades_test.js` (`6/6`)، `mobile_ohlc_touch_test.js`، و`render_stability_and_high_volume_test.js`.
 
 ---
@@ -49,6 +50,6 @@
 
 ## 3. أوامر التشغيل والصيانة السريعة
 - **تحديث البيانات التاريخية وبصمة السهم تدريجياً:** `node scripts/sync_historical_and_dna.js --mode=all --resume`
-- **الاختبار الديناميكي الشامل:** `node tests/dynamic_audit_regression_test.js` (`8/8`)
+- **الاختبار الديناميكي الشامل:** `node tests/dynamic_audit_regression_test.js` (`9/9`)
 - **اختبار تجربة المستخدم:** `node tests/ui_ergonomics_audit.js` (`9/9`)
 - **الاختبار الشامل للمنصة:** `node tests/e2e/runner.js` (`275/275`)

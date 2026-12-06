@@ -68,6 +68,50 @@ function parseJwtExpMs(token) {
   return 0;
 }
 
+let _cachedCairoDayMin = -1;
+let _cachedCairoDayYmd = [0, 0, 0];
+
+function getCairoYmdCached(safeNow) {
+  const minBucket = Math.floor(safeNow / 60000);
+  if (minBucket !== _cachedCairoDayMin) {
+    _cachedCairoDayMin = minBucket;
+    const todayCairo = fastCairoParts(safeNow);
+    const parts = todayCairo.dateStr.split('-');
+    _cachedCairoDayYmd = [Number(parts[0]), Number(parts[1]), Number(parts[2])];
+  }
+  return _cachedCairoDayYmd;
+}
+
+/**
+ * Fast integer extractor for exchange ticket IDs without regex allocation inside comparators.
+ */
+function extractTicketNum(val) {
+  const s = String(val || '');
+  if (!s) return 0;
+  let allDigits = true;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 48 || c > 57) {
+      allDigits = false;
+      break;
+    }
+  }
+  if (allDigits) {
+    const n = Number(s);
+    return Number.isFinite(n) ? n : 0;
+  }
+  let acc = 0;
+  let seen = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c >= 48 && c <= 57) {
+      acc = acc * 10 + (c - 48);
+      seen = true;
+    }
+  }
+  return seen && Number.isFinite(acc) ? acc : 0;
+}
+
 /**
  * Parses Younit Lightstreamer `m_LastUpdated` (`HHMMSS`, `HH:MM:SS`, or ISO date/time)
  * as UTC and returns a real UTC epoch in milliseconds without jumping morning trades into tomorrow.
@@ -85,8 +129,7 @@ function parseYounitTradeTimestampMs(rawTime, nowMs = Date.now()) {
     const msPart = hhmmssMatch[4] ? Number(hhmmssMatch[4].padEnd(3, '0')) : 0;
     if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59 && ss >= 0 && ss <= 59) {
       // الاعتماد على تاريخ يوم القاهرة المرجعي يمنع قفز صفقات الصباح إلى اليوم التالي عند التحديث مساءً
-      const todayCairo = fastCairoParts(safeNow);
-      const [yr, mo, dy] = todayCairo.dateStr.split('-').map(Number);
+      const [yr, mo, dy] = getCairoYmdCached(safeNow);
       let candidateMs = Date.UTC(yr, mo - 1, dy, hh, mm, ss, msPart);
       if (Number.isFinite(candidateMs)) {
         // البورصة المصرية لا تنفذ صفقات في المستقبل: عند عبور منتصف الليل نرجع يوماً فقط إذا تجاوز المستقبل
@@ -118,8 +161,8 @@ function compareTradesDesc(a, b) {
   if (!b) return -1;
   const timeDiff = (Number(b.time) || 0) - (Number(a.time) || 0);
   if (timeDiff !== 0) return timeDiff;
-  const numA = Number(String(a.orderNumber || a.ticket || '').replace(/\D/g, '')) || 0;
-  const numB = Number(String(b.orderNumber || b.ticket || '').replace(/\D/g, '')) || 0;
+  const numA = a._ticketNum !== undefined ? a._ticketNum : extractTicketNum(a.orderNumber || a.ticket);
+  const numB = b._ticketNum !== undefined ? b._ticketNum : extractTicketNum(b.orderNumber || b.ticket);
   if (numB !== numA) return numB - numA;
   return String(b.orderNumber || b.ticket || '').localeCompare(String(a.orderNumber || a.ticket || ''));
 }
@@ -178,19 +221,43 @@ const YounitEngine = {
 
   // Bounded Per-Symbol Live Buffers (Capped at 6,000 per stock for Render 512MB RAM safety)
   MAX_TRADES_BUFFER: 6000,
+  MAX_SNAPSHOT_STAGE: 15000,
   tradesBySymbol: new Map(), // symbol -> { trades: [], seenTickets: Set, totalTradesCount: 0, buyVol: 0, sellVol: 0, cvd: 0, lastPrice: 0, snapshotComplete: false, _mutationSeq: 0 }
   summaryBySymbol: new Map(), // symbol -> quote object
   tradeListeners: new Set(),
+  snapshotListeners: new Set(),
   summaryListeners: new Set(),
   onTrade(fn) {
     if (typeof fn !== 'function') return () => {};
     this.tradeListeners.add(fn);
     return () => { this.tradeListeners.delete(fn); };
   },
+  onSnapshot(fn) {
+    if (typeof fn !== 'function') return () => {};
+    this.snapshotListeners.add(fn);
+    return () => { this.snapshotListeners.delete(fn); };
+  },
   onSummary(fn) {
     if (typeof fn !== 'function') return () => {};
     this.summaryListeners.add(fn);
     return () => { this.summaryListeners.delete(fn); };
+  },
+  _pruneTradesBuffers(keepClean = null) {
+    if (this.tradesBySymbol.size <= 28) return;
+    for (const k of this.tradesBySymbol.keys()) {
+      if (this.tradesBySymbol.size <= 28) break;
+      if (k !== keepClean && !this.subscriptions.has(k)) {
+        this.tradesBySymbol.delete(k);
+      }
+    }
+    if (this.tradesBySymbol.size > 28) {
+      for (const k of this.tradesBySymbol.keys()) {
+        if (this.tradesBySymbol.size <= 28) break;
+        if (k !== keepClean) {
+          this.tradesBySymbol.delete(k);
+        }
+      }
+    }
   },
 
   // Market Master Dictionary (/api/stocks/market/1) + Unified Local Dictionary Indices
@@ -855,6 +922,37 @@ const YounitEngine = {
     } catch (e) {}
   },
 
+  _finalizeSnapshot(clean) {
+    let b = this.tradesBySymbol.get(clean);
+    if (!b) {
+      b = { trades: [], seenTickets: new Set(), totalTradesCount: 0, buyVol: 0, sellVol: 0, cvd: 0, lastPrice: 0, snapshotComplete: true, _mutationSeq: 0 };
+      this.tradesBySymbol.set(clean, b);
+    }
+    if (Array.isArray(b._snapPending) && b._snapPending.length > 0) {
+      for (let i = 0; i < b._snapPending.length; i++) b.trades.push(b._snapPending[i]);
+      b._snapPending.length = 0;
+    }
+    b._snapCutoff = null;
+    b.snapshotComplete = true;
+    b._mutationSeq = (b._mutationSeq || 0) + 1;
+    const sorted = this._getSortedTrades(b);
+    if (b.trades.length > this.MAX_TRADES_BUFFER) {
+      b.trades.length = this.MAX_TRADES_BUFFER;
+      b._sortedCache = b.trades;
+      b._sortedLen = b.trades.length;
+      b._sortedSeq = b._mutationSeq;
+      b._sortedTotalCount = b.totalTradesCount;
+    } else {
+      b._sortedCache = sorted;
+    }
+    if (this.snapshotListeners && this.snapshotListeners.size > 0) {
+      for (const fn of this.snapshotListeners) {
+        try { fn(clean, b); } catch (_) {}
+      }
+    }
+    return b;
+  },
+
   async ensureSubscribed(symbol, forceResub = false) {
     if (!LightstreamerPkg || !this.lsClient || !this.isTokenValid()) return false;
     const rawClean = String(symbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
@@ -910,8 +1008,10 @@ const YounitEngine = {
             if (oldSub.sySub) this.lsClient.unsubscribe(oldSub.sySub);
           } catch (e) {}
           this.subscriptions.delete(oldestSym);
+          this.tradesBySymbol.delete(oldestSym);
         }
       }
+      this._pruneTradesBuffers(clean);
       if (this.quoteOnlySubs.has(clean)) {
         this.quoteOnlySubs.delete(clean);
       }
@@ -932,12 +1032,7 @@ const YounitEngine = {
             this.handleTradeUpdate(clean, update);
           },
           onEndOfSnapshot: () => {
-            const b = this.tradesBySymbol.get(clean);
-            if (b) {
-              b.snapshotComplete = true;
-              b._mutationSeq = (b._mutationSeq || 0) + 1;
-              this._getSortedTrades(b);
-            }
+            this._finalizeSnapshot(clean);
           }
         });
 
@@ -1015,35 +1110,63 @@ const YounitEngine = {
       const cairo = fastCairoParts(tsMs);
       const timeStr = cairo.timeSecStr || `${cairo.timeStr}:${String(new Date(tsMs).getUTCSeconds()).padStart(2, '0')}`;
 
-      const prevP = (buf.lastPrice && buf.lastPrice > 0) ? buf.lastPrice : (buf.trades.length ? buf.trades[0].price : price);
-      const tick = price > prevP ? 1 : (price < prevP ? -1 : 0);
-      buf.lastPrice = price;
+      const orderNumber = ticket || `YT_${tsMs}`;
+      const _ticketNum = extractTicketNum(orderNumber);
 
       const tradeObj = {
-        orderNumber: ticket || `YT_${tsMs}`,
+        orderNumber,
+        _ticketNum,
         time: tsMs,
         timeStr,
         price: Number(price.toFixed(3)),
         qty,
         value: Math.round(price * qty),
         type,
-        tick,
+        tick: 0,
         count: 1,
         source: 'YOUNIT_LIVE'
       };
 
-      // الحفاظ على أحدث صفقة في بداية المصفوفة مع احترام الترتيب الزمني الحتمي حتى لو وصلت لقطة غير مرتبة
-      if (buf.trades.length === 0 || compareTradesDesc(tradeObj, buf.trades[0]) <= 0) {
-        buf.trades.unshift(tradeObj);
-      } else {
-        buf.trades.push(tradeObj);
-      }
-      if (buf.trades.length > this.MAX_TRADES_BUFFER) {
-        if (buf.snapshotComplete) {
-          this._getSortedTrades(buf);
+      const isSnapItem = Boolean(typeof update.isSnapshot === 'function' && update.isSnapshot());
+
+      if (isSnapItem) {
+        // أثناء اللقطة الأولية: تجميع O(1) بدون إطلاق tradeListeners مع إبقاء buf.trades <= MAX_TRADES_BUFFER دائماً
+        if (buf.trades.length < this.MAX_TRADES_BUFFER) {
+          buf.trades.push(tradeObj);
+        } else {
+          if (!buf._snapCutoff) {
+            buf.trades.sort(compareTradesDesc);
+            buf._snapCutoff = buf.trades[buf.trades.length - 1];
+          }
+          if (compareTradesDesc(tradeObj, buf._snapCutoff) < 0) {
+            if (!buf._snapPending) buf._snapPending = [];
+            buf._snapPending.push(tradeObj);
+            if (buf._snapPending.length >= 1000) {
+              for (let i = 0; i < buf._snapPending.length; i++) buf.trades.push(buf._snapPending[i]);
+              buf._snapPending.length = 0;
+              buf.trades.sort(compareTradesDesc);
+              if (buf.trades.length > this.MAX_TRADES_BUFFER) buf.trades.length = this.MAX_TRADES_BUFFER;
+              buf._snapCutoff = buf.trades[buf.trades.length - 1];
+            }
+          }
         }
-        buf.trades.length = this.MAX_TRADES_BUFFER;
+        buf._mutationSeq = (buf._mutationSeq || 0) + 1;
+        buf.totalTradesCount += 1;
+        if (type === 'BUY') {
+          buf.buyVol += qty;
+          buf.cvd += qty;
+        } else {
+          buf.sellVol += qty;
+          buf.cvd -= qty;
+        }
+        buf.lastPrice = price;
+        return;
       }
+
+      const prevP = (buf.lastPrice && buf.lastPrice > 0) ? buf.lastPrice : (buf.trades.length ? buf.trades[0].price : price);
+      tradeObj.tick = price > prevP ? 1 : (price < prevP ? -1 : 0);
+      buf.lastPrice = price;
+
       buf._mutationSeq = (buf._mutationSeq || 0) + 1;
       buf.totalTradesCount += 1;
       if (type === 'BUY') {
@@ -1053,6 +1176,29 @@ const YounitEngine = {
         buf.sellVol += qty;
         buf.cvd -= qty;
       }
+
+      // الحفاظ على الترتيب في O(1) للصفقات الواردة لحظياً مع إبقاء كاش الفرز صالحاً وحد الـ 6000 صارماً
+      if (buf.trades.length === 0 || compareTradesDesc(tradeObj, buf.trades[0]) <= 0) {
+        buf.trades.unshift(tradeObj);
+        if (buf.trades.length > this.MAX_TRADES_BUFFER) {
+          buf.trades.pop();
+        }
+        buf._sortedCache = buf.trades;
+        buf._sortedSeq = buf._mutationSeq;
+        buf._sortedLen = buf.trades.length;
+        buf._sortedTotalCount = buf.totalTradesCount;
+      } else {
+        buf.trades.push(tradeObj);
+        if (buf.trades.length > this.MAX_TRADES_BUFFER) {
+          buf.trades.sort(compareTradesDesc);
+          buf.trades.length = this.MAX_TRADES_BUFFER;
+          buf._sortedCache = buf.trades;
+          buf._sortedSeq = buf._mutationSeq;
+          buf._sortedLen = buf.trades.length;
+          buf._sortedTotalCount = buf.totalTradesCount;
+        }
+      }
+
       if (this.tradeListeners && this.tradeListeners.size > 0) {
         for (const fn of this.tradeListeners) {
           try { fn(symbol, tradeObj, buf); } catch (_) {}
@@ -1158,7 +1304,15 @@ const YounitEngine = {
   },
 
   _getSortedTrades(buf) {
-    if (!buf || !Array.isArray(buf.trades) || buf.trades.length === 0) return [];
+    if (!buf || !Array.isArray(buf.trades) || (buf.trades.length === 0 && (!buf._snapPending || buf._snapPending.length === 0))) return [];
+    if (Array.isArray(buf._snapPending) && buf._snapPending.length > 0) {
+      for (let i = 0; i < buf._snapPending.length; i++) buf.trades.push(buf._snapPending[i]);
+      buf._snapPending.length = 0;
+      buf.trades.sort(compareTradesDesc);
+      if (buf.trades.length > this.MAX_TRADES_BUFFER) buf.trades.length = this.MAX_TRADES_BUFFER;
+      buf._snapCutoff = buf.trades[buf.trades.length - 1];
+      buf._sortedCache = null;
+    }
     const len = buf.trades.length;
     const seq = Number(buf._mutationSeq || 0);
     if (
@@ -1208,16 +1362,17 @@ const YounitEngine = {
     const healthy = this.isStreamHealthy();
 
     if (healthy) {
-      // ضمان الاشتراك في السهم وانتظار اكتمال لقطة Lightstreamer الأولية أو استقرارها لفترة محكومة (<= 605ms)
+      // ضمان الاشتراك في السهم وانتظار اكتمال لقطة Lightstreamer الأولية أو استقرارها لفترة محكومة (<= 950ms)
       await this.ensureSubscribed(clean).catch(() => false);
       if (!buf.snapshotComplete && this.lsConnected && !isDryRunMode()) {
         let lastLen = buf.trades.length;
         let stableTicks = 0;
-        for (let w = 0; w < 11 && !buf.snapshotComplete; w++) {
-          await new Promise(r => setTimeout(r, 55));
+        for (let w = 0; w < 19 && !buf.snapshotComplete; w++) {
+          await new Promise(r => setTimeout(r, 50));
+          const expectedCnt = Number(this.summaryBySymbol.get(clean)?.tradeCount || 0);
           if (buf.trades.length > 0 && buf.trades.length === lastLen) {
             stableTicks += 1;
-            if (w >= 2 && stableTicks >= 2) break;
+            if (stableTicks >= 5 && (expectedCnt <= 0 || buf.totalTradesCount >= expectedCnt * 0.9)) break;
           } else {
             stableTicks = 0;
             lastLen = buf.trades.length;
@@ -1227,11 +1382,13 @@ const YounitEngine = {
 
       if (buf.trades.length > 0) {
         const sortedTrades = this._getSortedTrades(buf);
+        const expectedCnt = Number(this.summaryBySymbol.get(clean)?.tradeCount || 0);
         return {
           source: 'YOUNIT_LIVE',
           latencyMs: 0,
           trades: sortedTrades,
-          totalTrades: Math.max(buf.totalTradesCount, sortedTrades.length),
+          totalTrades: Math.max(buf.totalTradesCount, expectedCnt, sortedTrades.length),
+          snapshotComplete: Boolean(buf.snapshotComplete),
           fallbackReason: null
         };
       }
@@ -1253,12 +1410,14 @@ const YounitEngine = {
           normTime -= getCairoOffsetSec(normTime) * 1000;
           wasNormalized = true;
         }
+        const ordNo = rawHt.orderNumber || rawHt.ticket;
         const ht = {
           ...rawHt,
           source: rawHt.source || 'HALAN_V39',
           time: normTime,
           _timeNormalized: wasNormalized,
-          orderNumber: rawHt.orderNumber || rawHt.ticket
+          orderNumber: ordNo,
+          _ticketNum: rawHt._ticketNum !== undefined ? rawHt._ticketNum : extractTicketNum(ordNo)
         };
         const tKey = String(ht.orderNumber || ht.ticket || `${ht.timeStr || ''}_${ht.price}_${ht.qty}_${ht.type}`);
         if (!buf.seenTickets.has(tKey)) {
@@ -1288,11 +1447,13 @@ const YounitEngine = {
 
     if (healthy && buf.trades.length > 0 && buf.trades.some(t => t && t.source === 'YOUNIT_LIVE')) {
       const sortedTrades = this._getSortedTrades(buf);
+      const expectedCnt = Number(this.summaryBySymbol.get(clean)?.tradeCount || 0);
       return {
         source: 'YOUNIT_LIVE',
         latencyMs: 0,
         trades: sortedTrades,
-        totalTrades: Math.max(buf.totalTradesCount, sortedTrades.length),
+        totalTrades: Math.max(buf.totalTradesCount, expectedCnt, sortedTrades.length),
+        snapshotComplete: Boolean(buf.snapshotComplete),
         fallbackReason: null
       };
     }

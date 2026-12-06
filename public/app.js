@@ -21,10 +21,50 @@ function findStockMetaClient(sym) {
   return masterDictionaryMap.get(clean) || null;
 }
 
+const EN_INT_FMT = (typeof Intl !== 'undefined') ? new Intl.NumberFormat('en-US') : null;
+const EN_VAL_FMT = (typeof Intl !== 'undefined') ? new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }) : null;
+
+function formatEnIntClient(v) {
+  const n = Number(v || 0);
+  return EN_INT_FMT ? EN_INT_FMT.format(n) : n.toLocaleString('en-US');
+}
+
+function formatEnValClient(v) {
+  const n = Number(v || 0);
+  return EN_VAL_FMT ? EN_VAL_FMT.format(n) : n.toLocaleString('en-US', { maximumFractionDigits: 0 });
+}
+
 function formatPriceDecimalsClient(p) {
   const num = Number(p || 0);
   if (!Number.isFinite(num) || num <= 0) return '0.00';
   return num.toFixed(num < 2 ? 3 : 2);
+}
+
+function extractTicketNumClient(val) {
+  const s = String(val || '');
+  if (!s) return 0;
+  let allDigits = true;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 48 || c > 57) {
+      allDigits = false;
+      break;
+    }
+  }
+  if (allDigits) {
+    const n = Number(s);
+    return Number.isFinite(n) ? n : 0;
+  }
+  let acc = 0;
+  let seen = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c >= 48 && c <= 57) {
+      acc = acc * 10 + (c - 48);
+      seen = true;
+    }
+  }
+  return seen && Number.isFinite(acc) ? acc : 0;
 }
 
 function compareTradesDescClient(a, b) {
@@ -33,21 +73,58 @@ function compareTradesDescClient(a, b) {
   if (!b) return -1;
   const timeDiff = (Number(b.time) || 0) - (Number(a.time) || 0);
   if (timeDiff !== 0) return timeDiff;
-  const numA = Number(String(a.orderNumber || a.ticket || '').replace(/\D/g, '')) || 0;
-  const numB = Number(String(b.orderNumber || b.ticket || '').replace(/\D/g, '')) || 0;
+  const numA = a._ticketNum !== undefined ? a._ticketNum : extractTicketNumClient(a.orderNumber || a.ticket);
+  const numB = b._ticketNum !== undefined ? b._ticketNum : extractTicketNumClient(b.orderNumber || b.ticket);
   if (numB !== numA) return numB - numA;
   return String(b.orderNumber || b.ticket || '').localeCompare(String(a.orderNumber || a.ticket || ''));
 }
 
 function mergeAndSortTradesClient(primaryList = [], secondaryList = [], maxItems = 6000) {
   const mkKey = (t) => t ? `${t.orderNumber || ''}_${t.time}_${t.price}_${t.qty}_${t.type}` : '';
+  const pArr = Array.isArray(primaryList) ? primaryList : [];
+  const sArr = Array.isArray(secondaryList) ? secondaryList : [];
+
+  // المسار السريع O(k): عند وصول دفعة صغيرة جديدة أحدث من أول صفقة في مصفوفة مفروزة بالفعل
+  if (pArr.length > 0 && pArr.length <= 64 && sArr.length > 0 && sArr._sortedDesc) {
+    const headSec = sArr[0];
+    const headSecKey = mkKey(headSec);
+    const seenFast = new Set();
+    const freshSorted = [];
+    for (let i = 0; i < Math.min(20, sArr.length); i++) {
+      const k = mkKey(sArr[i]);
+      if (k) seenFast.add(k);
+    }
+    let allNewer = true;
+    for (let i = 0; i < pArr.length; i++) {
+      const t = pArr[i];
+      if (!t || Number(t.price || 0) <= 0 || Number(t.qty || 0) <= 0) continue;
+      if (t._ticketNum === undefined) t._ticketNum = extractTicketNumClient(t.orderNumber || t.ticket);
+      const k = mkKey(t);
+      if (k && (seenFast.has(k) || k === headSecKey)) continue;
+      if (compareTradesDescClient(t, headSec) > 0) {
+        allNewer = false;
+        break;
+      }
+      if (k) seenFast.add(k);
+      freshSorted.push(t);
+    }
+    if (allNewer) {
+      if (freshSorted.length === 0) return sArr;
+      if (freshSorted.length > 1) freshSorted.sort(compareTradesDescClient);
+      const combined = freshSorted.concat(sArr);
+      if (combined.length > maxItems) combined.length = maxItems;
+      combined._sortedDesc = true;
+      return combined;
+    }
+  }
+
   const merged = [];
   const seen = new Set();
-  for (const src of [primaryList, secondaryList]) {
-    if (!Array.isArray(src)) continue;
+  for (const src of [pArr, sArr]) {
     for (let i = 0; i < src.length; i++) {
       const t = src[i];
       if (!t || Number(t.price || 0) <= 0 || Number(t.qty || 0) <= 0) continue;
+      if (t._ticketNum === undefined) t._ticketNum = extractTicketNumClient(t.orderNumber || t.ticket);
       const k = mkKey(t);
       if (k && seen.has(k)) continue;
       if (k) seen.add(k);
@@ -56,14 +133,117 @@ function mergeAndSortTradesClient(primaryList = [], secondaryList = [], maxItems
   }
   merged.sort(compareTradesDescClient);
   if (merged.length > maxItems) merged.length = maxItems;
+  merged._sortedDesc = true;
   return merged;
 }
 
 let activeSymbolEventSource = null;
 let activeStreamSymbol = '';
 let isSymbolSseConnected = false;
+let _pendingStreamTrades = [];
+let _pendingStreamSource = 'YOUNIT_LIVE';
+let _pendingStreamTotal = 0;
+let _streamFlushTimer = null;
+let _streamFlushIsRaf = false;
+let _tradesBackfillTimer = null;
+let _tradesBackfillInFlightSym = '';
+
+function clearPendingStreamFlushClient() {
+  if (_streamFlushTimer != null) {
+    if (_streamFlushIsRaf && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(_streamFlushTimer);
+    } else {
+      clearTimeout(_streamFlushTimer);
+    }
+    _streamFlushTimer = null;
+    _streamFlushIsRaf = false;
+  }
+  _pendingStreamTrades = [];
+}
+
+function scheduleTradesBackfillClient(sym, reqSeq, delayMs = 320) {
+  if (_tradesBackfillTimer) {
+    clearTimeout(_tradesBackfillTimer);
+    _tradesBackfillTimer = null;
+  }
+  if (!sym || _tradesBackfillInFlightSym === sym) return;
+  _tradesBackfillTimer = setTimeout(() => {
+    _tradesBackfillTimer = null;
+    const curClean = (currentChartSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+    if (sym !== curClean || reqSeq !== symbolSwitchSeq || _tradesBackfillInFlightSym === sym) return;
+    _tradesBackfillInFlightSym = sym;
+    fetchWithTimeout(`/api/halan/trades?symbol=${encodeURIComponent(sym)}&limit=6000`, { signal: getSymbolSignal() }, 20000)
+      .then(r => r.json())
+      .then((fullRes) => {
+        if (!fullRes || !fullRes.success || !Array.isArray(fullRes.trades) || !fullRes.trades.length) return;
+        const activeNow = (currentChartSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+        if (sym !== activeNow || reqSeq !== symbolSwitchSeq) return;
+        const fullMerged = mergeAndSortTradesClient(lastTradesList, fullRes.trades, 6000);
+        lastTradesList = fullMerged;
+        getClientSymbolCache(sym).trades = fullMerged;
+        lastTradesTotalCount = Math.max(Number(fullRes.totalTrades || 0), fullMerged.length);
+        renderTradesTape(fullMerged, fullRes.streamSource || 'YOUNIT_LIVE', fullRes.fallbackReason, lastTradesTotalCount, fullRes.dataFreshness);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (_tradesBackfillInFlightSym === sym) _tradesBackfillInFlightSym = '';
+      });
+  }, delayMs);
+}
+
+function flushPendingStreamTradesClient(targetSym) {
+  _streamFlushTimer = null;
+  _streamFlushIsRaf = false;
+  if (!_pendingStreamTrades.length || isPlatformLocked) return;
+  const batch = _pendingStreamTrades.splice(0, _pendingStreamTrades.length);
+  const activeClean = (currentChartSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+  if (!activeClean || (targetSym && targetSym !== activeClean)) return;
+
+  const merged = mergeAndSortTradesClient(batch, lastTradesList, 6000);
+  lastTradesSymbol = activeClean;
+  lastTradesList = merged;
+  getClientSymbolCache(activeClean).trades = merged;
+  lastTradesTotalCount = Math.max(_pendingStreamTotal, Number(lastTradesTotalCount || 0), merged.length);
+  renderTradesTape(merged, _pendingStreamSource || 'YOUNIT_LIVE', null, lastTradesTotalCount, { isStale: false, source: 'YOUNIT_LIVE', status: 'LIVE' });
+  updateLivePaceBadge(merged);
+  const newestTrade = merged[0] || batch[batch.length - 1];
+  if (newestTrade && newestTrade.price > 0) {
+    applyIncomingRealtimeQuote(activeClean, { price: newestTrade.price });
+  }
+  if (typeof CustomChartEngine !== 'undefined' && typeof CustomChartEngine.syncIntradayWicksFromTrades === 'function') {
+    CustomChartEngine.syncIntradayWicksFromTrades(batch, activeClean, _pendingStreamSource || 'YOUNIT_LIVE');
+  }
+}
+
+function queueStreamTradesClient(tradesArr, streamSource, totalTrades, targetSym) {
+  if (!Array.isArray(tradesArr) || !tradesArr.length) return;
+  for (let i = 0; i < tradesArr.length; i++) {
+    if (tradesArr[i]) _pendingStreamTrades.push(tradesArr[i]);
+  }
+  if (_pendingStreamTrades.length > 400) {
+    _pendingStreamTrades.splice(0, _pendingStreamTrades.length - 400);
+  }
+  if (streamSource) _pendingStreamSource = streamSource;
+  if (Number(totalTrades) > 0) _pendingStreamTotal = Math.max(_pendingStreamTotal, Number(totalTrades));
+  if (_streamFlushTimer == null) {
+    if (typeof requestAnimationFrame === 'function') {
+      _streamFlushIsRaf = true;
+      _streamFlushTimer = requestAnimationFrame(() => flushPendingStreamTradesClient(targetSym));
+    } else {
+      _streamFlushIsRaf = false;
+      _streamFlushTimer = setTimeout(() => flushPendingStreamTradesClient(targetSym), 16);
+    }
+  }
+}
 
 function disconnectSymbolRealtimeStream() {
+  clearPendingStreamFlushClient();
+  _pendingStreamTotal = 0;
+  if (_tradesBackfillTimer) {
+    clearTimeout(_tradesBackfillTimer);
+    _tradesBackfillTimer = null;
+  }
+  _tradesBackfillInFlightSym = '';
   if (activeSymbolEventSource) {
     try { activeSymbolEventSource.close(); } catch (e) {}
     activeSymbolEventSource = null;
@@ -141,18 +321,19 @@ function connectSymbolRealtimeStream(sym) {
         const activeClean = (currentChartSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
         if (!msg.trade || msgSym !== activeClean) return;
         isSymbolSseConnected = true;
+        queueStreamTradesClient([msg.trade], msg.streamSource || 'YOUNIT_LIVE', msg.totalTrades, activeClean);
+      } catch (_) {}
+    });
 
-        const merged = mergeAndSortTradesClient([msg.trade], lastTradesList, 6000);
-        lastTradesSymbol = activeClean;
-        lastTradesList = merged;
-        getClientSymbolCache(activeClean).trades = merged;
-        lastTradesTotalCount = Math.max(Number(msg.totalTrades || 0), merged.length);
-        renderTradesTape(merged, msg.streamSource || 'YOUNIT_LIVE', null, lastTradesTotalCount, { isStale: false, source: 'YOUNIT_LIVE', status: 'LIVE' });
-        updateLivePaceBadge(merged);
-        applyIncomingRealtimeQuote(activeClean, { price: msg.trade.price });
-        if (typeof CustomChartEngine !== 'undefined' && typeof CustomChartEngine.syncIntradayWicksFromTrades === 'function') {
-          CustomChartEngine.syncIntradayWicksFromTrades([msg.trade], activeClean, 'YOUNIT_LIVE');
-        }
+    es.addEventListener('trades_batch', (ev) => {
+      if (activeSymbolEventSource !== es || isPlatformLocked) return;
+      try {
+        const msg = JSON.parse(ev.data || '{}');
+        const msgSym = String(msg.symbol || '').toUpperCase();
+        const activeClean = (currentChartSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+        if (!Array.isArray(msg.trades) || !msg.trades.length || msgSym !== activeClean) return;
+        isSymbolSseConnected = true;
+        queueStreamTradesClient(msg.trades, msg.streamSource || 'YOUNIT_LIVE', msg.totalTrades, activeClean);
       } catch (_) {}
     });
 
@@ -163,6 +344,7 @@ function connectSymbolRealtimeStream(sym) {
         const msgSym = String(msg.symbol || '').toUpperCase();
         const activeClean = (currentChartSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
         if (!Array.isArray(msg.trades) || msgSym !== activeClean) return;
+        isSymbolSseConnected = true;
         const merged = mergeAndSortTradesClient(msg.trades, lastTradesList, 6000);
         lastTradesSymbol = activeClean;
         lastTradesList = merged;
@@ -170,6 +352,12 @@ function connectSymbolRealtimeStream(sym) {
         lastTradesTotalCount = Math.max(Number(msg.totalTrades || 0), merged.length);
         renderTradesTape(merged, msg.streamSource || 'YOUNIT_LIVE', null, lastTradesTotalCount, { isStale: false, source: 'YOUNIT_LIVE', status: 'LIVE' });
         updateLivePaceBadge(merged);
+        if (merged.length > 0 && typeof CustomChartEngine !== 'undefined' && typeof CustomChartEngine.syncIntradayWicksFromTrades === 'function') {
+          CustomChartEngine.syncIntradayWicksFromTrades(merged.slice(0, 80), activeClean, msg.streamSource || 'YOUNIT_LIVE');
+        }
+        if ((msg.hasMore || Number(msg.totalTrades || 0) > merged.length) && merged.length < 6000) {
+          scheduleTradesBackfillClient(activeClean, symbolSwitchSeq, 350);
+        }
       } catch (_) {}
     });
 
@@ -361,6 +549,12 @@ function resetCandleRequests() {
 }
 
 function resetSymbolRequests() {
+  clearPendingStreamFlushClient();
+  if (_tradesBackfillTimer) {
+    clearTimeout(_tradesBackfillTimer);
+    _tradesBackfillTimer = null;
+  }
+  _tradesBackfillInFlightSym = '';
   if (_tfPrefetchTimer) {
     clearTimeout(_tfPrefetchTimer);
     _tfPrefetchTimer = null;
@@ -1881,13 +2075,15 @@ function selectStockForChart(symbol) {
   _secondaryPanelTimer = null;
   if (capturedSeq === symbolSwitchSeq) {
     connectSymbolRealtimeStream(cleanSym);
-    refreshLivePriceAndTick();
     refreshDepthBook();
     refreshTradesTape();
     _secondaryPanelTimer = setTimeout(() => {
       _secondaryPanelTimer = null;
-      if (capturedSeq === symbolSwitchSeq) refreshQuantAnalysis();
-    }, 60);
+      if (capturedSeq === symbolSwitchSeq) {
+        if (!isSymbolSseConnected) refreshLivePriceAndTick();
+        refreshQuantAnalysis();
+      }
+    }, 140);
   }
 
   // الانتقال مباشرة إلى الشارت نفسه بدلاً من الجزء العلوي فوق الشارت
@@ -3692,19 +3888,12 @@ async function refreshTradesTape() {
         (Number(res.totalTrades || 0) > mergedTrades.length && mergedTrades.length < 6000 && (!hasExistingForSym || res.trades.length >= 150))
       );
       if (needsBackfill) {
-        fetchWithTimeout(`/api/halan/trades?symbol=${encodeURIComponent(sym)}&limit=6000`, { signal: getSymbolSignal() }, 20000)
-          .then(r => r.json())
-          .then((fullRes) => {
-            if (!fullRes || !fullRes.success || !Array.isArray(fullRes.trades) || !fullRes.trades.length) return;
-            const curClean = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
-            if (sym !== curClean || reqSeq !== symbolSwitchSeq) return;
-            const fullMerged = mergeAndSortTradesClient(lastTradesList, fullRes.trades, 6000);
-            lastTradesList = fullMerged;
-            getClientSymbolCache(sym).trades = fullMerged;
-            lastTradesTotalCount = Math.max(Number(fullRes.totalTrades || 0), fullMerged.length);
-            renderTradesTape(fullMerged, fullRes.streamSource || res.streamSource, fullRes.fallbackReason, lastTradesTotalCount, fullRes.dataFreshness);
-          })
-          .catch(() => {});
+        scheduleTradesBackfillClient(sym, reqSeq, 320);
+      } else if (res.snapshotComplete === false && !isSymbolSseConnected) {
+        setTimeout(() => {
+          const curClean = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
+          if (sym === curClean && reqSeq === symbolSwitchSeq && !isFetchingTrades) refreshTradesTape();
+        }, 500);
       }
     } else if (!lastTradesList.length) {
       const _tb = document.getElementById('tradesGridBody');
@@ -4009,14 +4198,14 @@ function renderDepthBook(data) {
     const isMaxBidWall = Boolean(b && rowCount > 1 && Number(b.qty) === maxBidQty && maxBidQty > 0);
     const isMaxAskWall = Boolean(a && rowCount > 1 && Number(a.qty) === maxAskQty && maxAskQty > 0);
 
-    const bidQty = b ? Number(b.qty).toLocaleString('en-US') : '';
+    const bidQty = b ? formatEnIntClient(b.qty) : '';
     const bidCnt = (b && Number(b.count || 0) > 1) ? ` <span class="depth-ord-cnt" dir="ltr">(${Number(b.count)})</span>` : '';
     const bidPrice = b ? formatPriceDecimalsClient(b.price) : '';
     const bidWidth = b ? Math.round((b.qty / maxQty) * 100) : 0;
     const bidWallBadge = isMaxBidWall ? `<span class="wall-badge wall-bid-badge" title="أكبر حائط طلب (دعم دفتر الأوامر)">🛡️</span>` : '';
 
     const askPrice = a ? formatPriceDecimalsClient(a.price) : '';
-    const askQty = a ? Number(a.qty).toLocaleString('en-US') : '';
+    const askQty = a ? formatEnIntClient(a.qty) : '';
     const askCnt = (a && Number(a.count || 0) > 1) ? ` <span class="depth-ord-cnt" dir="ltr">(${Number(a.count)})</span>` : '';
     const askWidth = a ? Math.round((a.qty / maxQty) * 100) : 0;
     const askWallBadge = isMaxAskWall ? `<span class="wall-badge wall-ask-badge" title="أكبر حائط عرض (مقاومة دفتر الأوامر)">🧱</span>` : '';
@@ -4123,10 +4312,15 @@ function renderTradesTape(trades, streamSource = null, fallbackReason = null, to
     return;
   }
 
-  lastTradesList = trades.length > 1 ? [...trades].sort(compareTradesDescClient) : trades;
+  if (trades._sortedDesc) {
+    lastTradesList = trades;
+  } else {
+    lastTradesList = trades.length > 1 ? [...trades].sort(compareTradesDescClient) : trades;
+    lastTradesList._sortedDesc = true;
+  }
   const displayTotal = Math.max(Number(totalCountOverride || 0), lastTradesList.length);
   if (countBadge) {
-    countBadge.innerText = Number(displayTotal).toLocaleString('en-US');
+    countBadge.innerText = formatEnIntClient(displayTotal);
   }
 
   const tbody = document.getElementById('tradesGridBody');
@@ -4182,8 +4376,8 @@ function renderTradesTape(trades, streamSource = null, fallbackReason = null, to
         const flashClass = isBuy ? 'trade-flash-buy' : 'trade-flash-sell';
         const isWhaleTrade = (Number(t.qty || 0) >= 25000 || Number(t.value || (t.price * t.qty)) >= 500000);
         const whaleBadge = isWhaleTrade ? `<span class="trade-whale-badge" title="صفقة مؤسسية كبرى (حجم > 25 ألف أو قيمة > 500 ألف ج.م)">🐋</span> ` : '';
-        const formattedQty = Number(t.qty || 0).toLocaleString('en-US');
-        const formattedVal = Number(t.value || (t.price * t.qty)).toLocaleString('en-US', { maximumFractionDigits: 0 });
+        const formattedQty = formatEnIntClient(t.qty || 0);
+        const formattedVal = formatEnValClient(t.value || (t.price * t.qty));
         const safeTimeStr = escapeHtml(timeStr || '--');
         const tr = document.createElement('tr');
         tr.className = `${execColorClass} ${flashClass}${isWhaleTrade ? ' row-whale-trade' : ''}`;
@@ -4229,8 +4423,8 @@ function renderTradesTape(trades, streamSource = null, fallbackReason = null, to
     const isWhaleTrade = (Number(t.qty || 0) >= 25000 || Number(t.value || (t.price * t.qty)) >= 500000);
     const whaleBadge = isWhaleTrade ? `<span class="trade-whale-badge" title="صفقة مؤسسية كبرى (حجم > 25 ألف أو قيمة > 500 ألف ج.م)">🐋</span> ` : '';
 
-    const formattedQty = Number(t.qty || 0).toLocaleString('en-US');
-    const formattedVal = Number(t.value || (t.price * t.qty)).toLocaleString('en-US', { maximumFractionDigits: 0 });
+    const formattedQty = formatEnIntClient(t.qty || 0);
+    const formattedVal = formatEnValClient(t.value || (t.price * t.qty));
 
     return `
       <tr class="${execColorClass}${isWhaleTrade ? ' row-whale-trade' : ''}" data-trade-id="${escapeHtml(tid)}">

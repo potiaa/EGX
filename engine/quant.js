@@ -292,8 +292,8 @@ function calcSMC(candles) {
 // 2. Tape & Order-Book Microstructure Engines
 // ----------------------------------------------------------------------------
 function analyzeTapeMicrostructure(trades = []) {
-  // trades are sorted newest-first in server.js; reverse for chronological CVD
-  const chrono = [...trades].reverse();
+  // trades are sorted newest-first in server.js; iterate backwards for chronological CVD without cloning
+  const len = Array.isArray(trades) ? trades.length : 0;
   let cvd = 0;
   let buyVol = 0;
   let sellVol = 0;
@@ -301,13 +301,37 @@ function analyzeTapeMicrostructure(trades = []) {
   let whaleBuyQty = 0;
   let whaleSellVal = 0;
   let whaleSellQty = 0;
-  const cvdSeries = [];
 
-  for (const t of chrono) {
+  const canCheckDiv = len >= 16;
+  const mid = len >> 1;
+  let minP1 = Infinity, minC1 = Infinity, maxP1 = -Infinity, maxC1 = -Infinity;
+  let minP2 = Infinity, minC2 = Infinity, maxP2 = -Infinity, maxC2 = -Infinity;
+
+  // Order Splitting (TWAP Algo Detection): consecutive same-side fills within 12s
+  const splitClusters = [];
+  let cluster = null;
+
+  const finalizeCluster = (c) => {
+    if (c && c.count >= 4 && (c.totalQty >= 20000 || c.totalVal >= 250000)) {
+      splitClusters.push({
+        side: c.isBuy ? 'BUY' : 'SELL',
+        count: c.count,
+        totalQty: c.totalQty,
+        totalVal: Math.round(c.totalVal),
+        levelsCleared: c.levels ? c.levels.size : 1,
+        durationMs: c.lastTime - c.startTime
+      });
+    }
+  };
+
+  for (let i = len - 1, chronoIdx = 0; i >= 0; i--, chronoIdx++) {
+    const t = trades[i];
+    if (!t) continue;
     const q = Number(t.qty || 0);
     const p = Number(t.price || 0);
     const val = Number(t.value || p * q);
-    const isBuy = String(t.type || t.side || '').toUpperCase() === 'BUY';
+    const sideUpper = String(t.type || t.side || '').toUpperCase();
+    const isBuy = sideUpper === 'BUY';
 
     if (isBuy) {
       cvd += q;
@@ -324,99 +348,86 @@ function analyzeTapeMicrostructure(trades = []) {
         whaleSellVal += val;
       }
     }
-    cvdSeries.push({ time: Number(t.time || 0), price: p, cvd, isBuy, qty: q });
-  }
 
-  // CVD Divergence without spread-operator stack overflow or extra array allocations
-  let cvdDivergence = 'none';
-  if (cvdSeries.length >= 16) {
-    const mid = Math.floor(cvdSeries.length / 2);
-    let minP1 = Infinity, minC1 = Infinity, maxP1 = -Infinity, maxC1 = -Infinity;
-    for (let i = 0; i < mid; i++) {
-      const x = cvdSeries[i];
-      if (x.price < minP1) minP1 = x.price;
-      if (x.price > maxP1) maxP1 = x.price;
-      if (x.cvd < minC1) minC1 = x.cvd;
-      if (x.cvd > maxC1) maxC1 = x.cvd;
-    }
-    let minP2 = Infinity, minC2 = Infinity, maxP2 = -Infinity, maxC2 = -Infinity;
-    for (let i = mid; i < cvdSeries.length; i++) {
-      const x = cvdSeries[i];
-      if (x.price < minP2) minP2 = x.price;
-      if (x.price > maxP2) maxP2 = x.price;
-      if (x.cvd < minC2) minC2 = x.cvd;
-      if (x.cvd > maxC2) maxC2 = x.cvd;
+    if (canCheckDiv) {
+      if (chronoIdx < mid) {
+        if (p < minP1) minP1 = p;
+        if (p > maxP1) maxP1 = p;
+        if (cvd < minC1) minC1 = cvd;
+        if (cvd > maxC1) maxC1 = cvd;
+      } else {
+        if (p < minP2) minP2 = p;
+        if (p > maxP2) maxP2 = p;
+        if (cvd < minC2) minC2 = cvd;
+        if (cvd > maxC2) maxC2 = cvd;
+      }
     }
 
-    if (minP2 <= minP1 && minC2 > minC1) cvdDivergence = 'bullish';
-    else if (maxP2 >= maxP1 && maxC2 < maxC1) cvdDivergence = 'bearish';
-  }
-
-  // Order Splitting (TWAP Algo Detection): consecutive same-side fills within 12s
-  const splitClusters = [];
-  let cluster = null;
-  for (const t of chrono) {
     const tMs = Number(t.time || 0);
-    const isBuy = String(t.type || t.side || '').toUpperCase() === 'BUY';
-    const q = Number(t.qty || 0);
-    const p = Number(t.price || 0);
     if (cluster && cluster.isBuy === isBuy && Math.abs(tMs - cluster.lastTime) <= 12000) {
       cluster.count++;
       cluster.totalQty += q;
       cluster.totalVal += p * q;
       cluster.lastTime = tMs;
-      cluster.levels.add(p);
-    } else {
-      if (cluster && cluster.count >= 4 && (cluster.totalQty >= 20000 || cluster.totalVal >= 250000)) {
-        splitClusters.push({
-          side: cluster.isBuy ? 'BUY' : 'SELL',
-          count: cluster.count,
-          totalQty: cluster.totalQty,
-          totalVal: Math.round(cluster.totalVal),
-          levelsCleared: cluster.levels.size,
-          durationMs: cluster.lastTime - cluster.startTime
-        });
+      if (p !== cluster.firstPrice) {
+        if (!cluster.levels) cluster.levels = new Set([cluster.firstPrice]);
+        cluster.levels.add(p);
       }
-      cluster = { isBuy, count: 1, totalQty: q, totalVal: p * q, startTime: tMs, lastTime: tMs, levels: new Set([p]) };
+    } else {
+      finalizeCluster(cluster);
+      cluster = { isBuy, count: 1, totalQty: q, totalVal: p * q, startTime: tMs, lastTime: tMs, firstPrice: p, levels: null };
     }
   }
-  if (cluster && cluster.count >= 4 && (cluster.totalQty >= 20000 || cluster.totalVal >= 250000)) {
-    splitClusters.push({
-      side: cluster.isBuy ? 'BUY' : 'SELL',
-      count: cluster.count,
-      totalQty: cluster.totalQty,
-      totalVal: Math.round(cluster.totalVal),
-      levelsCleared: cluster.levels.size,
-      durationMs: cluster.lastTime - cluster.startTime
-    });
+  finalizeCluster(cluster);
+
+  let cvdDivergence = 'none';
+  if (canCheckDiv) {
+    if (minP2 <= minP1 && minC2 > minC1) cvdDivergence = 'bullish';
+    else if (maxP2 >= maxP1 && maxC2 < maxC1) cvdDivergence = 'bearish';
   }
 
   // Multi-Level Ask/Bid Sweep (sliding 3.5s window clearing >= 2 distinct price levels)
   const sweeps = [];
-  for (let i = 0; i < chrono.length; i++) {
-    const startT = chrono[i];
+  for (let i = len - 1; i >= 0; i--) {
+    const startT = trades[i];
+    if (!startT) continue;
     const startMs = Number(startT.time || 0);
     if (sweeps.length && startMs - sweeps[sweeps.length - 1].endMs <= 3500) continue;
     const side = String(startT.type || startT.side || '').toUpperCase();
-    const lvls = new Set([Number(startT.price || 0)]);
+    const firstPrice = Number(startT.price || 0);
+    let lvls = null;
+    let secondPrice = NaN;
+    let distinctCount = 1;
     let qtySum = Number(startT.qty || 0);
-    let valSum = Number(startT.price || 0) * qtySum;
+    let valSum = firstPrice * qtySum;
     let endMs = startMs;
-    for (let j = i + 1; j < chrono.length; j++) {
-      const curT = chrono[j];
+    for (let j = i - 1; j >= 0; j--) {
+      const curT = trades[j];
+      if (!curT) continue;
       const curMs = Number(curT.time || 0);
       if (curMs - startMs > 3500) break;
       if (String(curT.type || curT.side || '').toUpperCase() !== side) break;
-      lvls.add(Number(curT.price || 0));
+      const cp = Number(curT.price || 0);
+      if (cp !== firstPrice) {
+        if (distinctCount === 1) {
+          secondPrice = cp;
+          distinctCount = 2;
+        } else if (cp !== secondPrice) {
+          if (!lvls) lvls = new Set([firstPrice, secondPrice]);
+          lvls.add(cp);
+          distinctCount = lvls.size;
+        }
+      }
       const q = Number(curT.qty || 0);
       qtySum += q;
-      valSum += Number(curT.price || 0) * q;
+      valSum += cp * q;
       endMs = curMs;
     }
-    if (lvls.size >= 2 && (qtySum >= 10000 || valSum >= 100000)) {
+    const levelsCleared = lvls ? lvls.size : distinctCount;
+    if (levelsCleared >= 2 && (qtySum >= 10000 || valSum >= 100000)) {
       sweeps.push({
         side,
-        levelsCleared: lvls.size,
+        levelsCleared,
         totalQty: qtySum,
         totalVal: Math.round(valSum),
         durationMs: endMs - startMs,
