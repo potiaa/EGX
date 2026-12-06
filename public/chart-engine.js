@@ -2494,8 +2494,8 @@ const CustomChartEngine = {
       if (this.quantOverlayData && this.quantOverlayData.rvol != null) {
         return `${Number(this.quantOverlayData.rvol).toFixed(2)}x`;
       }
-      const vols = this.candlesData.map(c => Number(c.volume || 0));
-      const avgV = vols.length ? vols.reduce((s, v) => s + v, 0) / vols.length : 1;
+      const win20 = this.candlesData.slice(-20).map(c => Number(c.volume || 0));
+      const avgV = win20.length ? win20.reduce((s, v) => s + v, 0) / win20.length : 1;
       const rv = avgV > 0 ? (Number(last.volume || 0) / avgV) : 1;
       return `${rv.toFixed(2)}x`;
     }
@@ -6262,6 +6262,7 @@ const CustomChartEngine = {
     const kijun = [];
     const spanA = [];
     const spanB = [];
+    if (!candles || !candles.length) return { tenkan, kijun, spanA, spanB };
 
     const getHighLow = (start, end) => {
       let maxH = -Infinity;
@@ -6273,20 +6274,36 @@ const CustomChartEngine = {
       return (maxH + minL) / 2;
     };
 
+    const diffs = [];
+    for (let k = Math.max(1, candles.length - 15); k < candles.length; k++) {
+      const d = Number(candles[k].time) - Number(candles[k - 1].time);
+      if (d > 0) diffs.push(d);
+    }
+    diffs.sort((a, b) => a - b);
+    const stepSec = diffs.length ? diffs[Math.floor(diffs.length / 2)] : 86400;
+    const displacement = Math.max(1, Number(kijunP) || 26);
+    const lastIdx = candles.length - 1;
+    const lastTime = Number(candles[lastIdx].time);
+    const getShiftedTime = (targetIdx) => {
+      if (targetIdx <= lastIdx) return Number(candles[targetIdx].time);
+      return lastTime + (targetIdx - lastIdx) * stepSec;
+    };
+
     for (let i = 0; i < candles.length; i++) {
       if (i >= tenkanP - 1) {
-        tenkan.push({ time: candles[i].time, value: getHighLow(i - (tenkanP - 1), i) });
+        tenkan.push({ time: Number(candles[i].time), value: getHighLow(i - (tenkanP - 1), i) });
       }
       if (i >= kijunP - 1) {
-        kijun.push({ time: candles[i].time, value: getHighLow(i - (kijunP - 1), i) });
+        kijun.push({ time: Number(candles[i].time), value: getHighLow(i - (kijunP - 1), i) });
       }
+      const futureTime = getShiftedTime(i + displacement);
       if (i >= kijunP - 1 && tenkan.length && kijun.length) {
         const lastT = tenkan[tenkan.length - 1].value;
         const lastK = kijun[kijun.length - 1].value;
-        spanA.push({ time: candles[i].time, value: (lastT + lastK) / 2 });
+        spanA.push({ time: futureTime, value: (lastT + lastK) / 2 });
       }
       if (i >= spanBP - 1) {
-        spanB.push({ time: candles[i].time, value: getHighLow(i - (spanBP - 1), i) });
+        spanB.push({ time: futureTime, value: getHighLow(i - (spanBP - 1), i) });
       }
     }
 

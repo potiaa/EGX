@@ -6184,6 +6184,9 @@ body {
   flex-direction: column !important;
   gap: 4px !important;
 }
+.spoof-meter-card.hidden {
+  display: none !important;
+}
 
 .spoof-meter-header {
   display: flex !important;
@@ -10609,10 +10612,6 @@ body {
   padding: var(--sp-2) 0 0;
   margin-top: var(--sp-2);
   box-shadow: none;
-}
-
-.spoof-meter-card {
-  display: none !important;
 }
 
 .pin-gate-card {

@@ -610,10 +610,16 @@ function runQuantAnalysis({
 
   // Distance to daily price ceiling (default +10%, or +20% / exchange maxPrice)
   let limitUpHeadroomPct = null;
+  let dailyLimitPct = Number(stockMeta.limitPct || (stockChgPct > 10.5 ? 20 : 10));
   if (stockMeta.maxPrice > 0 && curPrice > 0) {
     limitUpHeadroomPct = Number(Math.max(0, ((stockMeta.maxPrice - curPrice) / curPrice) * 100).toFixed(2));
+    if (!stockMeta.limitPct && stockChgPct > -99) {
+      const approxRef = curPrice / (1 + stockChgPct / 100);
+      if (approxRef > 0 && (((stockMeta.maxPrice - approxRef) / approxRef) * 100) >= 15) {
+        dailyLimitPct = 20;
+      }
+    }
   } else {
-    const dailyLimitPct = Number(stockMeta.limitPct || (stockChgPct > 10.5 ? 20 : 10));
     limitUpHeadroomPct = Number(Math.max(0, dailyLimitPct - stockChgPct).toFixed(2));
   }
 
@@ -623,8 +629,9 @@ function runQuantAnalysis({
     rvol = Number((stockMeta.volume / stockDna.avgSessionVolume).toFixed(2));
   }
 
-  // Circuit Breaker / Limit-Up Trap Check
-  const nearLimitUp = stockChgPct >= 9.2 || (stockChgPct >= 18.5);
+  // Circuit Breaker / Limit-Up Trap Check (calibrated for both 10% and 20% daily limits)
+  const nearLimitUp = (limitUpHeadroomPct != null && limitUpHeadroomPct <= 1.2)
+    || (dailyLimitPct <= 10.5 ? stockChgPct >= 9.2 : stockChgPct >= 18.5);
   const limitTrapRisk = nearLimitUp && orderFlowStats && orderFlowStats.spoofIndexPct >= 40;
 
   // Learned Weights (safe bounds [0.5, 1.5])

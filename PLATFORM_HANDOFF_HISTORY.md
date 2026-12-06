@@ -214,3 +214,28 @@
   - إضافة مسح احتياطي مجمع عبر `WebSocket` (`getKnownEgxTvTickers()` + `fetchEgxMarketSnapshotViaWs()` على `wss://data.tradingview.com/socket.io/websocket`) الذي يعمل على `Render` ويسحب لحظياً أسعار وأحجام وسيولة (`lp * volume`) كامل السوق في ~`2` ثانية مع توحيد الطلبات المتزامنة وكاش ذكي داخل كل من `MarketLiquidityTracker.pollLiquidity()` و`/api/stocks`.
   - منع المجاميع الجزئية (`activeValCount < 25`) من الكتابة فوق إجمالي سيولة السوق الكلية في `MarketLiquidityTracker`، وإضافة تصفير يومي تلقائي حسب تاريخ القاهرة (`dateStr`) في الخادم والواجهة (`stableMarketLiquidityDate`).
   - تشغيل نبضة تحديث فوري للسيولة (`MarketLiquidityTracker.pollLiquidity(true)`) بعد تحميل قاموس `YounitEngine` عند الإقلاع.
+
+
+---
+
+## 7. حزمة الترقيات المعتمدة عالية التأثير (Section 4 Security, Quant & UX Upgrades — 2026-12-06)
+
+تم تنفيذ حزمة الترقيات الأمنية والكمية والتشغيلية بالكامل مع الحفاظ التام على استقرار كل الميزات والاختبارات:
+
+- **الأمان والتوكن المشفر وسياسة المحتوى (`server.js`, `public/index.html`, `public/app.js`):**
+  - استبدال التوكن القابل للاستنتاج بتوكن موقّع بـ `HMAC-SHA256` (`egx2.<expMs>.<nonce>.<sig>`) بصلاحية `30` يوماً مرتبطاً بالرقم السري الحالي، مع مقارنة ثابتة الزمن.
+  - منع تزوير `X-Forwarded-For` عبر قراءة عنوان البروكسي الموثوق الفعلي (`cf-connecting-ip` / `true-client-ip` / أقصى يمين القائمة عند `RENDER=true`).
+  - تفعيل `Fail-Closed` لمسارات الأتمتة (`pre-session-init`, `session-pulse`, `post-session-archive`) باستخدام ترويسة `x-cron-secret` حصراً في الإنتاج وإلغاء `?secret=`.
+  - حماية المسارات الحساسة والثقيلة (`/api/export-candles`, `/api/ai/token-health`, `/api/ai/quant-analysis`, `/api/ai/alpha-scanner`) بمعدل طلبات محدود ومصادقة التوكن (مع إرسال `Authorization` وتنزيل CSV عبر `Blob` في الواجهة).
+  - تفعيل ترويسة `Content-Security-Policy (CSP)` وبصمة التحقق `SRI (SHA-384)` لمكتبة `lightweight-charts@4.1.3`.
+- **الدقة الكمية والمالية (`server.js`, `engine/quant.js`, `engine/gate1.js`, `engine/stockDna.js`, `public/chart-engine.js`, `public/quant-worker.js`):**
+  - فض تعادل حتمي في `calculateIEP` وتحصينه ضد دفاتر الأوامر غير المرتبة.
+  - إزاحة سحابة `Ichimoku` (`Span A / Span B`) بمقدار `+26` شمعة للأمام وفق القاعدة القياسية.
+  - ترقية `VIP RVOL` إلى متوسط متحرك لآخر `20` شمعة ومعايرة `VIP RS vs EGX30` زمنياً على يوم الجلسة النشط.
+  - معايرة حارس القرب من الحد الأعلى `nearLimitUp` لأسهم سقف `20%` وسقف `10%`.
+  - إضافة حسابات صافي المخاطرة والأسهم بعد العمولة (`0.55%`) في `calculatePositionSize` دون كسر التوافق العكسي، وتوحيد احتساب الصفقات المغلقة فقط (`TP2/SL/CLOSED`) في `StockDnaStore.updateAiScoreStats`.
+- **الأداء وتجربة الموبايل وتفعيل رادار التلاعب (`public/app.js`, `public/index.html`, `public/style.css`, `server.js`):**
+  - التحديث الموضعي لصفوف قائمة المفضلة الجانبية (`in-place`) دون إعادة بناء DOM بالكامل عند ثبات الرموز.
+  - استخدام `IntersectionObserver` لشريط السعر العائم بالموبايل `#mobileStickyTicker` وتمكين التكبير اليدوي (`pinch-zoom`).
+  - تقليص طلبات `TradingView Scanner` عندما تكون مؤشرات `TVLiveStream` طازجة عبر WebSocket، وإيقاف نبضة `/api/health` عند خفاء التبويب خارج أوقات الجلسة.
+  - تفعيل بطاقة رادار التلاعب وسحب الأوامر `#spoofMeterCard` تلقائياً عند توفر بيانات تدفق حية وإخفائها بذكاء عند غيابها (`.spoof-meter-card.hidden`).

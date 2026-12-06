@@ -100,8 +100,19 @@ self.onmessage = function (e) {
 
       let runningCvd = 0;
       const vols = candles.map(c => Number(c.volume || 0));
-      const avgVol = vols.length ? vols.reduce((s, v) => s + v, 0) / vols.length : 1;
-      const firstClose = candles.length ? Number(candles[0].close || 1) : 1;
+      const rvolPeriod = 20;
+      let rvolWinSum = 0;
+      const latestDayKey = candles.length ? getCairoDateKeyWorker(Number(candles[candles.length - 1].time)) : '';
+      let latestDayBaseClose = 0;
+      let latestDayFirstIdx = Math.max(0, candles.length - 1);
+      for (let k = 0; k < candles.length; k++) {
+        if (getCairoDateKeyWorker(Number(candles[k].time)) === latestDayKey) {
+          latestDayFirstIdx = k;
+          latestDayBaseClose = Number(candles[k].open || candles[k].close || 0);
+          break;
+        }
+      }
+      const latestDaySpan = Math.max(1, (candles.length - 1) - latestDayFirstIdx);
       const dayQueue = [];
       const dayStats = new Map();
       let trSumInit = 0;
@@ -122,7 +133,7 @@ self.onmessage = function (e) {
           runningAtr = (runningAtr * (sqzPeriod - 1) + barTr) / sqzPeriod;
         }
         const range = Math.max(0.0001, hiBar - loBar);
-        const bodyRatio = (Number(c.close) - Number(c.open)) / range;
+        const bodyRatio = (clBar - Number(c.open)) / range;
         const delta = Math.round(Number(c.volume || 0) * bodyRatio);
         runningCvd += delta;
 
@@ -132,22 +143,31 @@ self.onmessage = function (e) {
           color: delta >= 0 ? 'rgba(16, 185, 129, 0.7)' : 'rgba(239, 68, 68, 0.7)'
         });
 
-        const rv = avgVol > 0 ? Number((Number(c.volume || 0) / avgVol).toFixed(2)) : 1;
+        rvolWinSum += vols[i];
+        if (i >= rvolPeriod) rvolWinSum -= vols[i - rvolPeriod];
+        const winLen = Math.min(i + 1, rvolPeriod);
+        const rollingAvgVol = winLen > 0 ? (rvolWinSum / winLen) : 0;
+        const rv = rollingAvgVol > 0 ? Number((vols[i] / rollingAvgVol).toFixed(2)) : 1;
         rvol.push({
           time: tSec,
           value: rv,
           color: rv >= rvolSpike ? '#fbbf24' : (rv >= 1.2 ? '#38bdf8' : 'rgba(148, 163, 184, 0.45)')
         });
 
-        const curPct = firstClose > 0 ? ((Number(c.close) - firstClose) / firstClose) * 100 : 0;
-        const progress = candles.length > 1 ? (i / (candles.length - 1)) : 1;
+        const dKey = getCairoDateKeyWorker(tSec);
+        let rsVal = 0;
+        if (dKey === latestDayKey && latestDayBaseClose > 0) {
+          const curDayRet = ((clBar - latestDayBaseClose) / latestDayBaseClose) * 100;
+          const dayProgress = candles.length - 1 > latestDayFirstIdx ? ((i - latestDayFirstIdx) / latestDaySpan) : 1;
+          rsVal = curDayRet - (Number(egx30ReturnPct || 0) * dayProgress);
+        } else {
+          const openBar = Number(c.open || prevClBar || clBar);
+          rsVal = openBar > 0 ? (((clBar - openBar) / openBar) * 100) : 0;
+        }
         rs.push({
           time: tSec,
-          value: Number((curPct - (Number(egx30ReturnPct || 0) * progress)).toFixed(2))
+          value: Number(rsVal.toFixed(2))
         });
-
-        // 5-Session Rolling MVWAP in Africa/Cairo
-        const dKey = getCairoDateKeyWorker(tSec);
         if (!dayStats.has(dKey)) {
           dayStats.set(dKey, { pv: 0, v: 0 });
           dayQueue.push(dKey);

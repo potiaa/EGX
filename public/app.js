@@ -845,7 +845,8 @@ function renderSideWatchlist() {
   if (wlSig === lastSideWatchlistSig && container.children.length > 0) return;
   lastSideWatchlistSig = wlSig;
 
-  const itemsHtml = symbols.map(sym => {
+  const existingRows = container.querySelectorAll(':scope > .wl-row[data-stock-symbol]');
+  const rowModels = symbols.map(sym => {
     const rawSym = cleanSymbol(sym);
     const stock = getMergedWatchlistStock(rawSym);
     const name = stock ? (stock.nameAr || stock.name) : rawSym;
@@ -854,21 +855,51 @@ function renderSideWatchlist() {
     const sign = chg > 0 ? '+' : '';
     const colorClass = chg > 0 ? 'up' : (chg < 0 ? 'down' : 'neutral');
     const isSelected = rawSym.toUpperCase() === activeClean;
-    const safeRawSymAttr = escapeJsAttr(rawSym);
-    const safeName = escapeHtml(name);
+    return { rawSym, name, price, chg, sign, colorClass, isSelected };
+  });
 
+  const canPatchInPlace = existingRows.length === rowModels.length && rowModels.every((m, idx) => {
+    const row = existingRows[idx];
+    const nameEl = row.querySelector('.deck-sym-subname');
+    return row.getAttribute('data-stock-symbol') === m.rawSym && nameEl && nameEl.textContent === String(m.name);
+  });
+
+  if (canPatchInPlace) {
+    rowModels.forEach((m, idx) => {
+      const row = existingRows[idx];
+      row.className = `wl-row deck-row-item ${m.colorClass} ${m.isSelected ? 'is-active-stock' : ''}`;
+      if (m.isSelected) row.setAttribute('aria-current', 'true');
+      else row.removeAttribute('aria-current');
+      const priceEl = row.querySelector('.deck-val-price');
+      const priceText = `${m.price} ج.م`;
+      if (priceEl && priceEl.textContent !== priceText) priceEl.textContent = priceText;
+      const badgeEl = row.querySelector('.deck-pill-badge');
+      if (badgeEl) {
+        const badgeText = `${m.sign}${m.chg.toFixed(2)}%`;
+        const nextBadgeCls = `deck-pill-badge ${m.colorClass}`;
+        if (badgeEl.className !== nextBadgeCls) badgeEl.className = nextBadgeCls;
+        if (badgeEl.textContent !== badgeText) badgeEl.textContent = badgeText;
+      }
+    });
+    syncActiveStockHighlight(activeClean);
+    return;
+  }
+
+  const itemsHtml = rowModels.map(m => {
+    const safeRawSymAttr = escapeJsAttr(m.rawSym);
+    const safeName = escapeHtml(m.name);
     return `
-      <div class="wl-row deck-row-item ${colorClass} ${isSelected ? 'is-active-stock' : ''}" data-stock-symbol="${safeRawSymAttr}" ${isSelected ? 'aria-current="true"' : ''} onclick="selectStockForChart('${safeRawSymAttr}')">
+      <div class="wl-row deck-row-item ${m.colorClass} ${m.isSelected ? 'is-active-stock' : ''}" data-stock-symbol="${safeRawSymAttr}" ${m.isSelected ? 'aria-current="true"' : ''} onclick="selectStockForChart('${safeRawSymAttr}')">
         <div class="deck-row-col col-sym">
           <div class="deck-sym-wrap">
-            <span class="deck-sym-ticker" dir="ltr">${escapeHtml(rawSym)}</span>
+            <span class="deck-sym-ticker" dir="ltr">${escapeHtml(m.rawSym)}</span>
           </div>
           <span class="deck-sym-subname" title="${safeName}">${safeName}</span>
         </div>
         <div class="deck-row-col col-stats">
-          <span class="deck-val-price" dir="ltr">${price} ج.م</span>
-          <span class="deck-pill-badge ${colorClass}" dir="ltr">${sign}${chg.toFixed(2)}%</span>
-          <button class="deck-remove-btn" onclick="event.stopPropagation(); removeStockFromActiveWatchlist('${safeRawSymAttr}')" title="حذف من القائمة" aria-label="حذف ${escapeHtml(rawSym)} من القائمة">✕</button>
+          <span class="deck-val-price" dir="ltr">${m.price} ج.م</span>
+          <span class="deck-pill-badge ${m.colorClass}" dir="ltr">${m.sign}${m.chg.toFixed(2)}%</span>
+          <button class="deck-remove-btn" onclick="event.stopPropagation(); removeStockFromActiveWatchlist('${safeRawSymAttr}')" title="حذف من القائمة" aria-label="حذف ${escapeHtml(m.rawSym)} من القائمة">✕</button>
         </div>
       </div>
     `;
@@ -2202,15 +2233,27 @@ function confirmExcelDownload() {
   executeExcelDownload();
 }
 
-function executeExcelDownload() {
+async function executeExcelDownload() {
   const rawSymbol = currentChartSymbol.replace(/^EGX:/i, '');
   const tfSelect = document.getElementById('modalTfSelect');
   const durSelect = document.getElementById('modalDurSelect');
   const selectedTf = tfSelect ? tfSelect.value : currentChartInterval;
   const selectedDuration = durSelect ? durSelect.value : 'session';
   const url = `/api/export-candles?symbol=${encodeURIComponent(rawSymbol)}&interval=${encodeURIComponent(selectedTf)}&duration=${encodeURIComponent(selectedDuration)}`;
-  window.location.href = url;
   closeExcelModal();
+  try {
+    const res = await fetch(url, { headers: getAuthHeaders() });
+    if (!res.ok) return;
+    const blob = await res.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = `EGX_${rawSymbol}_${selectedTf}_${selectedDuration}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 2000);
+  } catch (e) {}
 }
 
 // ========================================================
@@ -3435,19 +3478,41 @@ function scrollToMobileSection(sectionId, btnEl) {
   }
 }
 
-// رصد التمرير لإظهار شريط السعر العائم للموبايل
-window.addEventListener('scroll', () => {
-  const chartEl = document.getElementById('chartStudioContainer');
-  const stickyBar = document.getElementById('mobileStickyTicker');
-  if (!chartEl || !stickyBar) return;
-
-  const rect = chartEl.getBoundingClientRect();
-  if (window.innerWidth <= 768 && rect.bottom < 50) {
-    stickyBar.classList.remove('hidden');
-  } else {
-    stickyBar.classList.add('hidden');
-  }
-}, { passive: true });
+// رصد تقاطع الشارت بكفاءة عبر IntersectionObserver لإظهار شريط السعر العائم للموبايل دون فحص تمرير مستمر
+(function initMobileStickyTickerObserver() {
+  const syncStickyTicker = (isBelowChart) => {
+    const stickyBar = document.getElementById('mobileStickyTicker');
+    if (!stickyBar) return;
+    if (window.innerWidth <= 768 && isBelowChart) {
+      stickyBar.classList.remove('hidden');
+    } else {
+      stickyBar.classList.add('hidden');
+    }
+  };
+  let lastBelowChart = false;
+  const attach = () => {
+    const chartEl = document.getElementById('chartStudioContainer');
+    if (!chartEl) return;
+    if (typeof IntersectionObserver !== 'undefined') {
+      const obs = new IntersectionObserver((entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        lastBelowChart = !entry.isIntersecting && entry.boundingClientRect.bottom < 50;
+        syncStickyTicker(lastBelowChart);
+      }, { threshold: 0, rootMargin: '-50px 0px 0px 0px' });
+      obs.observe(chartEl);
+      window.addEventListener('resize', () => syncStickyTicker(lastBelowChart), { passive: true });
+    } else {
+      window.addEventListener('scroll', () => {
+        const rect = chartEl.getBoundingClientRect();
+        lastBelowChart = rect.bottom < 50;
+        syncStickyTicker(lastBelowChart);
+      }, { passive: true });
+    }
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', attach);
+  else attach();
+})();
 
 function renderDepthBook(data) {
   if (!data) return;
@@ -3485,7 +3550,8 @@ function renderDepthBook(data) {
   if (totalBidsEl) totalBidsEl.innerText = totBid.toLocaleString();
   if (totalAsksEl) totalAsksEl.innerText = totAsk.toLocaleString();
 
-  // Feature 4: تحديث مقياس التلاعب ونسبة التنفيذ الحقيقي (Live Spoofing & Real Fill Meter)
+  // Feature 4: تحديث وتفعيل رادار التلاعب ونسبة التنفيذ الحقيقي تلقائياً عند توفر تدفق الأوامر
+  const spoofCardEl = document.getElementById('spoofMeterCard');
   const fillValEl = document.getElementById('spoofFillVal');
   const pullValEl = document.getElementById('spoofPullVal');
   const fillBarEl = document.getElementById('spoofFillBar');
@@ -3496,6 +3562,15 @@ function renderDepthBook(data) {
     const of = data.orderFlow;
     const hasFlow = Boolean(of && ((Number(of.matchedQty || 0) + Number(of.withdrawnQty || 0)) > 0 || Number(of.totalPlacedQty || 0) > 0));
     const hasBook = totBid > 0 || totAsk > 0;
+    if (spoofCardEl) {
+      if (hasFlow) {
+        spoofCardEl.classList.remove('hidden');
+        spoofCardEl.setAttribute('aria-hidden', 'false');
+      } else {
+        spoofCardEl.classList.add('hidden');
+        spoofCardEl.setAttribute('aria-hidden', 'true');
+      }
+    }
     if (!hasFlow && !hasBook) {
       fillValEl.innerText = '--';
       pullValEl.innerText = '--';
@@ -4158,7 +4233,11 @@ async function refreshQuantAnalysis() {
   isFetchingQuant = true;
   const reqSeq = symbolSwitchSeq;
   try {
-    const res = await fetchWithTimeout(`/api/ai/quant-analysis?symbol=${encodeURIComponent(sym)}`, { signal: getSymbolSignal() }, 7000).then(r => r.json()).catch(() => null);
+    const res = await fetchWithTimeout(
+      `/api/ai/quant-analysis?symbol=${encodeURIComponent(sym)}`,
+      { signal: getSymbolSignal(), headers: getAuthHeaders() },
+      7000
+    ).then(r => (r.ok ? r.json() : null)).catch(() => null);
     if (!res || !res.success || !res.analysis) return;
 
     const activeClean = (currentChartSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
@@ -4309,8 +4388,10 @@ async function refreshAlphaScanner() {
   if (!body) return;
   body.innerHTML = 'جاري مسح الأسهم النشطة...';
   try {
-    const res = await fetchWithTimeout('/api/ai/alpha-scanner', {}, 7000).then(r => r.json()).catch(() => fetchWithTimeout('/api/ai/alpha-scanner', {}, 7000).then(r => r.json()));
-    const ops = res.opportunities || [];
+    const res = await fetchWithTimeout('/api/ai/alpha-scanner', { headers: getAuthHeaders() }, 7000)
+      .then(r => (r.ok ? r.json() : null))
+      .catch(() => fetchWithTimeout('/api/ai/alpha-scanner', { headers: getAuthHeaders() }, 7000).then(r => (r.ok ? r.json() : null)));
+    const ops = (res && res.opportunities) || [];
     if (!ops.length) {
       body.innerHTML = '<div style="color:var(--text-muted); text-align:center; padding:20px;">لا توجد أسهم مرصودة في الجلسة حالياً — افتح أسهماً أو انتظر نبضة الجلسة.</div>';
       return;
@@ -4880,7 +4961,19 @@ window.updateLiveStreamUI = updateLiveStreamUI;
 // ============================================================================
 (function initRenderKeepAlivePulse() {
   const PULSE_INTERVAL_MS = 4 * 60 * 1000; // Every 4 minutes
+  const isCairoSessionWindow = () => {
+    try {
+      const now = new Date(new Date().toLocaleString('en-US', { timeZone: 'Africa/Cairo' }));
+      const day = now.getDay();
+      if (day === 5 || day === 6) return false;
+      const mins = now.getHours() * 60 + now.getMinutes();
+      return mins >= 540 && mins <= 885; // 09:00 - 14:45 بتوقيت القاهرة
+    } catch (e) {
+      return false;
+    }
+  };
   setInterval(() => {
+    if (document.hidden && !isCairoSessionWindow()) return;
     fetch('/api/health', {
       headers: { 'X-Requested-With': 'EGX-Client-Pulse' },
       cache: 'no-store'

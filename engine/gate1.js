@@ -202,8 +202,12 @@ function calculatePositionSize(entry, sl, accountCapital = 100000, riskPerTradeP
   }
 
   const riskPerShare = e - s;
+  const egxBreakevenPct = 0.55;
+  const commissionPct = Math.max(0, Number(sectorOptions && sectorOptions.commissionPct != null ? sectorOptions.commissionPct : 0));
+  const effectiveRiskPerShare = Number((riskPerShare + e * (egxBreakevenPct / 100)).toFixed(4));
+  const sizingRiskPerShare = commissionPct > 0 ? (riskPerShare + e * (commissionPct / 100)) : riskPerShare;
   const dollarRisk = accountCapital * (riskPerTradePct / 100);
-  const riskShares = Math.floor(dollarRisk / riskPerShare); // Always floor to integer EGX shares
+  const riskShares = Math.floor(dollarRisk / sizingRiskPerShare); // Always floor to integer EGX shares
 
   // Optional Half-Kelly cap if sufficient closed trade history (>= 15 trades)
   let kellyMaxShares = Infinity;
@@ -214,7 +218,7 @@ function calculatePositionSize(entry, sl, accountCapital = 100000, riskPerTradeP
     const kellyFrac = Math.max(0, W - (1 - W) / R);
     halfKellyPct = Number(((kellyFrac * 100) / 2).toFixed(2));
     if (halfKellyPct > 0) {
-      kellyMaxShares = Math.floor((accountCapital * (halfKellyPct / 100)) / riskPerShare);
+      kellyMaxShares = Math.floor((accountCapital * (halfKellyPct / 100)) / sizingRiskPerShare);
     }
   }
 
@@ -239,11 +243,22 @@ function calculatePositionSize(entry, sl, accountCapital = 100000, riskPerTradeP
   const allocationPct = Number((((finalShares * e) / accountCapital) * 100).toFixed(1));
   const riskAmountEgp = Number((finalShares * riskPerShare).toFixed(2));
   const actualRiskPct = Number(((riskAmountEgp / accountCapital) * 100).toFixed(2));
+  const estimatedCommissionEgp = Number((finalShares * e * (egxBreakevenPct / 100)).toFixed(2));
+  const netRiskAmountEgp = Number((finalShares * effectiveRiskPerShare).toFixed(2));
+  const effectiveRiskPct = Number(((netRiskAmountEgp / accountCapital) * 100).toFixed(2));
+  const netSharesAfterCommission = Math.max(
+    0,
+    Math.min(Math.floor(dollarRisk / effectiveRiskPerShare), maxByPos, maxBySector, kellyMaxShares)
+  );
 
   return {
     shares: finalShares,
+    netSharesAfterCommission,
     allocationPct,
     riskAmountEgp,
+    estimatedCommissionEgp,
+    effectiveRiskPerShare,
+    effectiveRiskPct,
     actualRiskPct,
     plannedRiskPct: riskPerTradePct,
     halfKellyPct,

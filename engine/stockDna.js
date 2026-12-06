@@ -266,16 +266,17 @@ const StockDnaStore = {
     for (const sig of (Array.isArray(signals) ? signals : [])) {
       if (!sig || !sig.symbol || /_TEST_|^TEST_|_TEST$/i.test(String(sig.symbol || sig.id || ''))) continue;
       const sym = cleanEgxSymbol(sig.symbol);
-      if (!bySym.has(sym)) bySym.set(sym, { totalSignals: 0, wins: 0, losses: 0, pnlSum: 0, closed: 0 });
+      if (!bySym.has(sym)) bySym.set(sym, { totalSignals: 0, tp1Hits: 0, wins: 0, losses: 0, pnlSum: 0, closed: 0 });
       const st = bySym.get(sym);
       st.totalSignals += 1;
       const lc = String(sig.lifecycleStatus || sig.status || '').toUpperCase();
-      const isEval = lc === 'TP1' || lc === 'TP2' || lc === 'SL' || lc === 'CLOSED' || lc === 'TP1_HIT' || lc === 'TP2_HIT' || lc === 'SL_HIT' || lc === 'BREAKEVEN_EXIT';
-      if (isEval) {
+      if (lc === 'TP1' || lc === 'TP1_HIT') st.tp1Hits += 1;
+      const isClosedEval = lc === 'TP2' || lc === 'SL' || lc === 'CLOSED' || lc === 'TP2_HIT' || lc === 'SL_HIT' || lc === 'BREAKEVEN_EXIT';
+      if (isClosedEval) {
         st.closed += 1;
         const pnl = Number(sig.pnlPct || 0);
         st.pnlSum += pnl;
-        if (pnl > 0 || lc === 'TP1' || lc === 'TP2' || lc === 'TP1_HIT' || lc === 'TP2_HIT') st.wins += 1;
+        if (pnl > 0 || lc === 'TP2' || lc === 'TP2_HIT') st.wins += 1;
         else if (pnl < 0) st.losses += 1;
       }
     }
@@ -296,6 +297,8 @@ const StockDnaStore = {
       };
       prof.aiScoreStats = {
         totalSignals: st.totalSignals,
+        closedSignals: st.closed,
+        tp1Hits: st.tp1Hits,
         wins: st.wins,
         losses: st.losses,
         winRatePct: st.closed > 0 ? Number(((st.wins / st.closed) * 100).toFixed(1)) : 0,

@@ -163,7 +163,14 @@ function getAppPin() {
 }
 
 function getClientIp(req) {
-  return String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'local').split(',')[0].trim();
+  const isTrustedProxy = process.env.RENDER === 'true' || process.env.TRUST_PROXY === '1' || Boolean(req.headers['render-proxy-ttl']);
+  if (isTrustedProxy) {
+    const cfIp = req.headers['cf-connecting-ip'] || req.headers['true-client-ip'];
+    if (cfIp) return String(cfIp).trim();
+    const xff = String(req.headers['x-forwarded-for'] || '').split(',').map(s => s.trim()).filter(Boolean);
+    if (xff.length > 0) return xff[xff.length - 1];
+  }
+  return String(req.socket?.remoteAddress || '127.0.0.1').trim();
 }
 
 function safeSecretEqual(a, b) {
@@ -173,12 +180,53 @@ function safeSecretEqual(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+const SESSION_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+function getSessionSigningKey(pin) {
+  const rootSecret = String(process.env.SESSION_SECRET || process.env.CRON_SECRET || 'egx-pro-hmac-session-v2');
+  return crypto.createHmac('sha256', rootSecret).update(String(pin || '')).digest();
+}
+
+function issueSessionToken(pin) {
+  const expMs = Date.now() + SESSION_TOKEN_TTL_MS;
+  const nonce = crypto.randomBytes(12).toString('hex');
+  const payload = `${expMs}.${nonce}`;
+  const sig = crypto.createHmac('sha256', getSessionSigningKey(pin)).update(payload).digest('base64url');
+  return `egx2.${payload}.${sig}`;
+}
+
+function verifySessionToken(token, pin) {
+  const raw = String(token || '').trim();
+  if (!raw.startsWith('egx2.')) return false;
+  const parts = raw.split('.');
+  if (parts.length !== 4) return false;
+  const expMs = Number(parts[1]);
+  const nonce = parts[2];
+  const sig = parts[3];
+  if (!Number.isFinite(expMs) || Date.now() >= expMs || !nonce || !sig) return false;
+  const expectedSig = crypto.createHmac('sha256', getSessionSigningKey(pin)).update(`${parts[1]}.${nonce}`).digest('base64url');
+  return safeSecretEqual(sig, expectedSig);
+}
+
 function requirePinAuth(req, res) {
   const authHeader = req.headers['authorization'] || '';
   const token = authHeader.replace(/^Bearer\s+/i, '').trim();
-  const expectedToken = 'auth_' + Buffer.from(getAppPin()).toString('base64');
-  if (!token || !safeSecretEqual(token, expectedToken)) {
+  if (!token || !verifySessionToken(token, getAppPin())) {
     sendJsonResponse(req, res, 401, { success: false, error: 'غير مصرح — يرجى تسجيل الدخول بالرقم السري' });
+    return false;
+  }
+  return true;
+}
+
+function requireCronAuth(req, res) {
+  const expectedSecret = (process.env.CRON_SECRET || '').trim();
+  const gotSecret = String(req.headers['x-cron-secret'] || '').trim();
+  const isProd = (process.env.RENDER === 'true' || process.env.NODE_ENV === 'production') && !isDryRunMode();
+  if (isProd && !expectedSecret) {
+    sendJsonResponse(req, res, 401, { success: false, error: 'CRON_SECRET required in production' });
+    return false;
+  }
+  if (expectedSecret && !safeSecretEqual(gotSecret, expectedSecret)) {
+    sendJsonResponse(req, res, 401, { success: false, error: 'Unauthorized cron call' });
     return false;
   }
   return true;
@@ -600,7 +648,14 @@ const TVLiveStream = {
     } catch (e) {}
     }
 
-    // 2. جلب جميع المؤشرات الرسمية (EGX30, EGX70EWI, EGX100EWI) من خادم البورصة عبر TradingView Scanner
+    // 2. جلب جميع المؤشرات الرسمية من TradingView Scanner فقط إذا لم تتوفر حديثاً من WebSocket الحي
+    const nowIdxTs = Date.now();
+    const ws30Fresh = Boolean(this.quotes['EGX:EGX30']?.price > 0 && (nowIdxTs - this.quotes['EGX:EGX30'].updatedAt < 60000));
+    const ws70Fresh = Boolean(this.quotes['EGX:EGX70EWI']?.price > 0 && (nowIdxTs - this.quotes['EGX:EGX70EWI'].updatedAt < 60000));
+    const ws100Fresh = Boolean(this.quotes['EGX:EGX100EWI']?.price > 0 && (nowIdxTs - this.quotes['EGX:EGX100EWI'].updatedAt < 60000));
+    if (this.ws && this.ws.readyState === 1 && ws30Fresh && ws70Fresh && ws100Fresh) {
+      return;
+    }
     try {
       const sRes = await fetch('https://scanner.tradingview.com/egypt/scan', {
         method: 'POST',
@@ -1709,10 +1764,18 @@ const HalanBrokerage = {
       const minImb = Math.abs(candidates[0].imbalance);
       const topCandidates = candidates.filter(c => Math.abs(c.imbalance) === minImb);
 
-      // الأقرب لسعر الإغلاق السابق
+      // الأقرب لسعر الإغلاق السابق مع فض تعادل حتمي حسب اتجاه فائض المزاد
       let best = topCandidates[0];
-      if (topCandidates.length > 1 && refPrice > 0) {
-        topCandidates.sort((a, b) => Math.abs(a.price - refPrice) - Math.abs(b.price - refPrice));
+      if (topCandidates.length > 1) {
+        topCandidates.sort((a, b) => {
+          if (refPrice > 0) {
+            const distDiff = Math.abs(a.price - refPrice) - Math.abs(b.price - refPrice);
+            if (Math.abs(distDiff) > 1e-9) return distDiff;
+          }
+          if (a.imbalance > 0 || b.imbalance > 0) return b.price - a.price;
+          if (a.imbalance < 0 && b.imbalance < 0) return a.price - b.price;
+          return b.price - a.price;
+        });
         best = topCandidates[0];
       }
 
@@ -1727,8 +1790,17 @@ const HalanBrokerage = {
     }
 
     // خارج المزاد أو لم تتقاطع الأوامر بعد
-    const bestBid = bids[0] ? Number(bids[0].price) : 0;
-    const bestAsk = asks[0] ? Number(asks[0].price) : 0;
+    let bestBid = 0;
+    for (const b of bids) {
+      const p = Number(b.price);
+      if (Number.isFinite(p) && p > bestBid) bestBid = p;
+    }
+    let bestAsk = Infinity;
+    for (const a of asks) {
+      const p = Number(a.price);
+      if (Number.isFinite(p) && p > 0 && p < bestAsk) bestAsk = p;
+    }
+    if (!Number.isFinite(bestAsk)) bestAsk = 0;
     const midPrice = (bestBid && bestAsk) ? Number(((bestBid + bestAsk) / 2).toFixed(2)) : (bestBid || bestAsk || refPrice);
     const totalBidVol = bids.reduce((s, b) => s + Number(b.qty), 0);
     const totalAskVol = asks.reduce((s, a) => s + Number(a.qty), 0);
@@ -3634,6 +3706,10 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://s3-symbol-logo.tradingview.com https:; connect-src 'self' https: wss:; worker-src 'self' blob:; frame-ancestors 'self'; object-src 'none'; base-uri 'self'"
+  );
 
   let reqUrl;
   try {
@@ -4288,6 +4364,14 @@ const server = http.createServer(async (req, res) => {
 
   // API 3: تحميل الشموع كملف إكسيل CSV مع تحديد المدة
   if (pathname === '/api/export-candles') {
+    if (!isDryRunMode()) {
+      const rl = checkApiRateLimit(getClientIp(req), 'export', 20, 60000);
+      if (rl.blocked) {
+        sendJsonResponse(req, res, 429, { success: false, error: `تجاوزت الحد المسموح — حاول بعد ${rl.remainingSec} ثانية` });
+        return;
+      }
+      if (!requirePinAuth(req, res)) return;
+    }
     const symbol = reqUrl.searchParams.get('symbol') || 'COMI';
     const interval = reqUrl.searchParams.get('interval') || 'D';
     const duration = reqUrl.searchParams.get('duration') || 'all'; // 'session', '1w', '1m', '3m', '6m', '1y', 'max', 'custom'
@@ -4435,8 +4519,7 @@ const server = http.createServer(async (req, res) => {
     const authHeader = req.headers['authorization'] || '';
     const token = authHeader.replace(/^Bearer\s+/i, '').trim();
     const correctPin = getAppPin();
-    const expectedToken = 'auth_' + Buffer.from(correctPin).toString('base64');
-    if (token && safeSecretEqual(token, expectedToken)) {
+    if (token && verifySessionToken(token, correctPin)) {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ success: true, valid: true }));
     } else {
@@ -4461,7 +4544,7 @@ const server = http.createServer(async (req, res) => {
       if (inputPin && safeSecretEqual(inputPin, correctPin)) {
         clearPinFailures(clientIp);
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ success: true, token: 'auth_' + Buffer.from(correctPin).toString('base64') }));
+        res.end(JSON.stringify({ success: true, token: issueSessionToken(correctPin) }));
         return;
       }
     } catch (e) {}
@@ -4500,7 +4583,7 @@ const server = http.createServer(async (req, res) => {
       }
       clearPinFailures(clientIp);
       fs.writeFileSync(getConfigFilePath(), JSON.stringify({ pin: inputNew }, null, 2), { encoding: 'utf8', mode: 0o600 });
-      const newToken = 'auth_' + Buffer.from(inputNew).toString('base64');
+      const newToken = issueSessionToken(inputNew);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ success: true, token: newToken, message: 'تم تغيير الرقم السري بنجاح' }));
       return;
@@ -5099,6 +5182,14 @@ const server = http.createServer(async (req, res) => {
 
   // API 8.1: فحص صلاحية توكن حالا
   if (pathname === '/api/ai/token-health') {
+    if (!isDryRunMode()) {
+      const rl = checkApiRateLimit(getClientIp(req), 'token-health', 20, 60000);
+      if (rl.blocked) {
+        sendJsonResponse(req, res, 429, { success: false, error: `تجاوزت الحد المسموح — حاول بعد ${rl.remainingSec} ثانية` });
+        return;
+      }
+      if (!requirePinAuth(req, res)) return;
+    }
     try {
       const status = await HalanBrokerage.callTool('is_market_open', {}, 5000);
       SessionRamStore.lastTokenCheck = { valid: true, checkedAt: Date.now(), error: null };
@@ -5295,12 +5386,7 @@ async function evaluateStockUnified(symbol, options = {}) {
 
   // API 8.3: تهيئة ما قبل الجلسة (09:15 ص)
   if (pathname === '/api/ai/pre-session-init') {
-    const expectedSecret = (process.env.CRON_SECRET || '').trim();
-    const gotSecret = (req.headers['x-cron-secret'] || reqUrl.searchParams.get('secret') || '').trim();
-    if (expectedSecret && !safeSecretEqual(gotSecret, expectedSecret)) {
-      sendJsonResponse(req, res, 401, { success: false, error: 'Unauthorized cron call' });
-      return;
-    }
+    if (!requireCronAuth(req, res)) return;
 
     SessionRamStore.ensureSessionDate();
 
@@ -5401,12 +5487,7 @@ async function evaluateStockUnified(symbol, options = {}) {
 
   // API 8.4: نبضة الجلسة التلقائية وحفظ نقطة استعادة كل 30 دقيقة
   if (pathname === '/api/ai/session-pulse') {
-    const expectedSecret = (process.env.CRON_SECRET || '').trim();
-    const gotSecret = (req.headers['x-cron-secret'] || reqUrl.searchParams.get('secret') || '').trim();
-    if (expectedSecret && !safeSecretEqual(gotSecret, expectedSecret)) {
-      sendJsonResponse(req, res, 401, { success: false, error: 'Unauthorized cron call' });
-      return;
-    }
+    if (!requireCronAuth(req, res)) return;
 
     SessionRamStore.ensureSessionDate();
 
@@ -5574,12 +5655,7 @@ async function evaluateStockUnified(symbol, options = {}) {
 
   // API 8.5: أرشفة نهاية الجلسة إلى GitHub
   if (pathname === '/api/ai/post-session-archive') {
-    const expectedSecret = (process.env.CRON_SECRET || '').trim();
-    const gotSecret = (req.headers['x-cron-secret'] || reqUrl.searchParams.get('secret') || '').trim();
-    if (expectedSecret && !safeSecretEqual(gotSecret, expectedSecret)) {
-      sendJsonResponse(req, res, 401, { success: false, error: 'Unauthorized cron call' });
-      return;
-    }
+    if (!requireCronAuth(req, res)) return;
 
     const forceArchive = reqUrl.searchParams.get('force') === '1';
     global._postArchiveGuard = global._postArchiveGuard || { inFlight: null, completedKey: null, lastPayload: null };
@@ -5755,6 +5831,14 @@ async function evaluateStockUnified(symbol, options = {}) {
 
   // API 8.6: التحليل الكمي اللحظي الكامل ومؤشرات VIP وتثبيت دورة حياة التوصيات (Stateful Signal Lifecycle)
   if (pathname === '/api/ai/quant-analysis') {
+    if (!isDryRunMode()) {
+      const rl = checkApiRateLimit(getClientIp(req), 'quant', 60, 60000);
+      if (rl.blocked) {
+        sendJsonResponse(req, res, 429, { success: false, error: `تجاوزت الحد المسموح — حاول بعد ${rl.remainingSec} ثانية` });
+        return;
+      }
+      if (!requirePinAuth(req, res)) return;
+    }
     const symbol = cleanEgxSymbol(reqUrl.searchParams.get('symbol') || 'COMI');
     try {
       const mktCtx = getLiveMarketContext();
@@ -5888,6 +5972,14 @@ async function evaluateStockUnified(symbol, options = {}) {
 
   // API 8.8: ماسح الفرص الحية الشامل (Live AI Alpha Scanner) — موحد المصدر مع البوابتين
   if (pathname === '/api/ai/alpha-scanner') {
+    if (!isDryRunMode()) {
+      const rl = checkApiRateLimit(getClientIp(req), 'alpha', 30, 60000);
+      if (rl.blocked) {
+        sendJsonResponse(req, res, 429, { success: false, error: `تجاوزت الحد المسموح — حاول بعد ${rl.remainingSec} ثانية` });
+        return;
+      }
+      if (!requirePinAuth(req, res)) return;
+    }
     const mktCtx = getLiveMarketContext();
     const symSet = new Set([
       ...SessionRamStore.stocks.keys(),
