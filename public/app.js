@@ -211,6 +211,7 @@ let isFetchingDepth = false;
 let isFetchingMarketSummary = false;
 let isFetchingQuant = false;
 let stableMarketLiquidity = 0;
+let stableMarketLiquidityDate = '';
 let activeTargetAlerts = JSON.parse(localStorage.getItem('egx_target_alerts') || '[]');
 let alertAudioCtx = null;
 let appInitialized = false;
@@ -273,8 +274,15 @@ function isIndexSymbol(sym) {
 function updatePinnedBarLiquidity(val) {
   const mLiquidity = document.getElementById('mMarketLiquidity');
   if (!mLiquidity) return;
+  try {
+    const cairoDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
+    if (stableMarketLiquidityDate && stableMarketLiquidityDate !== cairoDay) {
+      stableMarketLiquidity = 0;
+    }
+    stableMarketLiquidityDate = cairoDay;
+  } catch (e) {}
   const incoming = Number(val || (highlightCards && highlightCards.marketLiquidity) || 0);
-  // منع التذبذب الوهمي للسيولة خلال نفس الجلسة (تجاهل القيم الجزئية الأقل من إجمالي السوق المرصود)
+  // منع التذبذب الوهمي للسيولة خلال نفس الجلسة مع قبول التحديث الكامل إذا كان أعلى أو في بداية الجلسة
   if (incoming > 0 && (incoming >= stableMarketLiquidity * 0.85 || stableMarketLiquidity === 0)) {
     stableMarketLiquidity = Math.max(stableMarketLiquidity, incoming);
     if (highlightCards) highlightCards.marketLiquidity = stableMarketLiquidity;

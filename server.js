@@ -723,10 +723,79 @@ const TVLiveStream = {
 };
 TVLiveStream.init();
 
-// نظام التتبع اللحظي الشامل لسيولة البورصة المصرية (اعتماد بث Younit الرسمي كمصدر أولي 100%)
+function getKnownEgxTvTickers() {
+  const tickerSet = new Set();
+  const addClean = (sym, tvSym) => {
+    const clean = String(sym || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+    if (!clean || !/^[A-Z0-9]{2,12}$/.test(clean) || clean.startsWith('EGX30') || clean.startsWith('EGX70') || clean.startsWith('EGX100')) return;
+    const tv = (tvSym && String(tvSym).startsWith('EGX:')) ? String(tvSym).trim() : `EGX:${clean}`;
+    tickerSet.add(tv);
+  };
+  if (typeof YounitEngine !== 'undefined' && YounitEngine.symbolToMeta) {
+    for (const [sym, meta] of YounitEngine.symbolToMeta.entries()) {
+      addClean(sym, meta && meta.tvSymbol);
+    }
+  }
+  if (typeof SYMBOL_TO_TV_TICKER !== 'undefined') {
+    for (const [sym, tv] of SYMBOL_TO_TV_TICKER.entries()) {
+      addClean(sym, tv);
+    }
+  }
+  for (const sym of EGX30_SYMBOLS) addClean(sym);
+  for (const sym of EGX70_SYMBOLS) addClean(sym);
+  if (typeof HalanBrokerage !== 'undefined' && HalanBrokerage.symbolToIsin) {
+    for (const sym of Object.keys(HalanBrokerage.symbolToIsin)) {
+      addClean(sym);
+    }
+  }
+  return Array.from(tickerSet);
+}
+
+async function fetchEgxScannerExplicitBatches(columns, includeLangAr = false) {
+  const tickers = getKnownEgxTvTickers();
+  if (!tickers.length) return { data: [] };
+  const chunks = [];
+  const chunkSize = 200;
+  for (let i = 0; i < tickers.length && chunks.length < 4; i += chunkSize) {
+    chunks.push(tickers.slice(i, i + chunkSize));
+  }
+  const results = await Promise.all(chunks.map(async (chunk) => {
+    try {
+      const payload = {
+        symbols: { tickers: chunk },
+        ...(includeLangAr ? { options: { lang: 'ar' } } : {}),
+        columns
+      };
+      const res = await fetch('https://scanner.tradingview.com/egypt/scan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(7000)
+      });
+      if (!res.ok) return [];
+      const json = await res.json();
+      return Array.isArray(json && json.data) ? json.data : [];
+    } catch (e) {
+      return [];
+    }
+  }));
+  const bySymbol = new Map();
+  for (const rows of results) {
+    for (const row of rows) {
+      if (row && row.s && !bySymbol.has(row.s)) {
+        bySymbol.set(row.s, row);
+      }
+    }
+  }
+  return { data: Array.from(bySymbol.values()) };
+}
+
+// نظام التتبع اللحظي الشامل لسيولة البورصة المصرية (اعتماد بث Younit الرسمي ثم TradingView بمختلف مساراته)
 const MarketLiquidityTracker = {
   totalValueTraded: 0, // يبدأ من الصفر الحقيقي لمنع الأرقام القديمة أو الافتراضية
   totalVolume: 0,
+  activeValCount: 0,
+  sessionDate: '',
   lastUpdated: 0,
   isFetching: false,
   init() {
@@ -735,9 +804,17 @@ const MarketLiquidityTracker = {
     if (liqTimer.unref) liqTimer.unref();
   },
   _lastOffHoursPollAt: 0,
-  async pollLiquidity() {
+  async pollLiquidity(force = false) {
     if (this.isFetching) return;
-    if (!isEgxMarketActiveNow()) {
+    const todayStr = getCairoNow().dateStr;
+    if (this.sessionDate && this.sessionDate !== todayStr) {
+      this.totalValueTraded = 0;
+      this.totalVolume = 0;
+      this.activeValCount = 0;
+      this.lastUpdated = 0;
+    }
+    this.sessionDate = todayStr;
+    if (!force && !isEgxMarketActiveNow() && this.totalValueTraded > 0 && this.activeValCount >= 25) {
       const now = Date.now();
       if (this._lastOffHoursPollAt && (now - this._lastOffHoursPollAt < 180000)) return;
       this._lastOffHoursPollAt = now;
@@ -751,33 +828,59 @@ const MarketLiquidityTracker = {
         this.lastUpdated = Date.now();
         return;
       }
-      const res = await fetch('https://scanner.tradingview.com/egypt/scan', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          filter: [{ left: 'type', operation: 'equal', right: 'stock' }],
-          columns: ['name', 'Value.Traded', 'volume'],
-          range: [0, 500]
-        }),
-        signal: AbortSignal.timeout(6000)
-      });
-      if (res.ok) {
-        const data = await res.json();
+      if (isDryRunMode()) return;
+
+      const sumRows = (rows) => {
         let sumVal = 0;
         let sumVol = 0;
-        (data.data || []).forEach(item => {
-          const val = item.d[1];
-          const vol = item.d[2];
-          if (val && typeof val === 'number') sumVal += val;
-          if (vol && typeof vol === 'number') sumVol += vol;
-        });
-        if (sumVal > 0) {
-          if (sumVal >= this.totalValueTraded || (Date.now() - this.lastUpdated > 3600000)) {
-            this.totalValueTraded = sumVal;
+        let nonZeroCount = 0;
+        for (const item of (rows || [])) {
+          const val = item && item.d ? item.d[1] : 0;
+          const vol = item && item.d ? item.d[2] : 0;
+          if (typeof val === 'number' && val > 0) {
+            sumVal += val;
+            nonZeroCount++;
           }
-          this.totalVolume = sumVol;
-          this.lastUpdated = Date.now();
+          if (typeof vol === 'number' && vol > 0) sumVol += vol;
         }
+        return { sumVal, sumVol, nonZeroCount };
+      };
+
+      // 2. المحاولة الأولى عبر الفلتر العام، ثم الاحتياطي الصريح بالدفعات (مضمون النجاح على Render)
+      let stats = { sumVal: 0, sumVol: 0, nonZeroCount: 0 };
+      try {
+        const res = await fetch('https://scanner.tradingview.com/egypt/scan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            filter: [{ left: 'type', operation: 'equal', right: 'stock' }],
+            columns: ['name', 'Value.Traded', 'volume'],
+            range: [0, 500]
+          }),
+          signal: AbortSignal.timeout(6000)
+        });
+        if (res.ok) {
+          const data = await res.json();
+          stats = sumRows(data && data.data);
+        }
+      } catch (e) {}
+
+      if (stats.nonZeroCount < 25) {
+        const batchData = await fetchEgxScannerExplicitBatches(['name', 'Value.Traded', 'volume'], false);
+        const batchStats = sumRows(batchData && batchData.data);
+        if (batchStats.sumVal > stats.sumVal || batchStats.nonZeroCount > stats.nonZeroCount) {
+          stats = batchStats;
+        }
+      }
+
+      if (stats.sumVal > 0 && (stats.nonZeroCount >= 25 || this.totalValueTraded === 0)) {
+        const shouldReplacePartial = this.activeValCount < 25 && stats.nonZeroCount >= 25;
+        if (shouldReplacePartial || stats.sumVal >= this.totalValueTraded || (Date.now() - this.lastUpdated > 3600000)) {
+          this.totalValueTraded = stats.sumVal;
+        }
+        this.totalVolume = stats.sumVol;
+        this.activeValCount = stats.nonZeroCount;
+        this.lastUpdated = Date.now();
       }
     } catch (e) {
     } finally {
@@ -3570,19 +3673,20 @@ const server = http.createServer(async (req, res) => {
                 columns: ['name', 'description', 'close', 'change', 'change_abs']
               }).catch(() => ({ data: [] }));
 
+          const ALL_STOCKS_COLUMNS = [
+            'name', 'description', 'close', 'change', 'change_abs',
+            'open', 'high', 'low', 'volume', 'Value.Traded',
+            'sector', 'market_cap_basic', 'price_earnings_ttm',
+            'price_52_week_high', 'price_52_week_low', 'RSI', 'Recommend.All',
+            'logoid',
+            'earnings_per_share_basic_ttm', 'dividends_yield_current',
+            'dividend_yield_recent', 'price_book_fq', 'average_volume_10d_calc', 'isin'
+          ];
           const allStocksReq = fetchTradingViewScanner('https://scanner.tradingview.com/egypt/scan', {
             filter: [],
             options: { lang: 'ar' },
             symbols: { query: { types: [] }, tickers: [] },
-            columns: [
-              'name', 'description', 'close', 'change', 'change_abs',
-              'open', 'high', 'low', 'volume', 'Value.Traded',
-              'sector', 'market_cap_basic', 'price_earnings_ttm',
-              'price_52_week_high', 'price_52_week_low', 'RSI', 'Recommend.All',
-              'logoid',
-              'earnings_per_share_basic_ttm', 'dividends_yield_current',
-              'dividend_yield_recent', 'price_book_fq', 'average_volume_10d_calc', 'isin'
-            ],
+            columns: ALL_STOCKS_COLUMNS,
             sort: { sortBy: 'volume', sortOrder: 'desc' },
             range: [0, 350]
           }).catch((err) => {
@@ -3594,15 +3698,25 @@ const server = http.createServer(async (req, res) => {
             egxIndicesReq, usdReq, goldReq, allStocksReq
           ]);
 
+          // على Render قد يُحظر الفلتر العام؛ نعتمد فوراً على مسح الرموز الصريحة بدفعات قبل السقوط إلى Younit
+          let effectiveResRaw = allResRaw;
+          let hasLiveRows = Boolean(effectiveResRaw && Array.isArray(effectiveResRaw.data) && effectiveResRaw.data.length > 0);
+          if (!hasLiveRows && !isDryRunMode()) {
+            const explicitRes = await fetchEgxScannerExplicitBatches(ALL_STOCKS_COLUMNS, true).catch(() => null);
+            if (explicitRes && Array.isArray(explicitRes.data) && explicitRes.data.length > 0) {
+              effectiveResRaw = explicitRes;
+              hasLiveRows = true;
+            }
+          }
+
           // إذا فشل ماسح TradingView مع وجود كاش سابق سليم، نحدثه لحظياً ونرجعه فوراً بدون أي خطأ 500
-          const hasLiveRows = Boolean(allResRaw && Array.isArray(allResRaw.data) && allResRaw.data.length > 0);
           if (!hasLiveRows && global._stocksLastGoodPayload && Array.isArray(global._stocksLastGoodPayload.stocks) && global._stocksLastGoodPayload.stocks.length > 0) {
             const refreshed = refreshStocksPayloadRealtime(global._stocksLastGoodPayload);
             global._stocksApiCache = { at: Date.now() - 4000, payload: refreshed };
             return refreshed;
           }
 
-          const allRes = hasLiveRows ? allResRaw : { data: buildYounitFallbackRows() };
+          const allRes = hasLiveRows ? effectiveResRaw : { data: buildYounitFallbackRows() };
 
       // معالجة المؤشرات الرئيسية (الأولوية للبث الحي الفوري من WebSocket تريدنج فيو)
       const wsEgx30 = TVLiveStream.getQuote('EGX:EGX30');
@@ -3888,13 +4002,27 @@ const server = http.createServer(async (req, res) => {
         }
       };
 
-      // حساب إجمالي سيولة السوق بالجنيه المصري (Total Market Turnover / Liquidity) بتوحيد المصدر مع MarketLiquidityTracker لمنع أي تذبذب وهمي
-      const scannedSum = stocks.reduce((sum, s) => sum + (Number(s.valueTraded) || 0), 0);
-      if (scannedSum > 0 && scannedSum >= MarketLiquidityTracker.totalValueTraded) {
-        MarketLiquidityTracker.totalValueTraded = scannedSum;
-        MarketLiquidityTracker.lastUpdated = Date.now();
+      // حساب إجمالي سيولة السوق بالجنيه المصري مع منع المجاميع الجزئية للـ Watchlist من طمس سيولة السوق الكلية
+      let scannedSum = 0;
+      let activeValCount = 0;
+      for (const s of stocks) {
+        const vt = Number(s.valueTraded) || 0;
+        if (vt > 0) {
+          scannedSum += vt;
+          activeValCount++;
+        }
       }
-      const marketLiquidity = Math.max(MarketLiquidityTracker.getLiquidity(), scannedSum);
+      if (scannedSum > 0 && activeValCount >= 25) {
+        const shouldReplacePartial = MarketLiquidityTracker.activeValCount < 25;
+        if (shouldReplacePartial || scannedSum >= MarketLiquidityTracker.totalValueTraded) {
+          MarketLiquidityTracker.totalValueTraded = scannedSum;
+          MarketLiquidityTracker.activeValCount = activeValCount;
+          MarketLiquidityTracker.sessionDate = getCairoNow().dateStr;
+          MarketLiquidityTracker.lastUpdated = Date.now();
+        }
+      }
+      const trackerLiq = MarketLiquidityTracker.getLiquidity();
+      const marketLiquidity = activeValCount >= 25 ? Math.max(trackerLiq, scannedSum) : (trackerLiq || scannedSum);
       highlightCards.marketLiquidity = marketLiquidity;
 
       const marketStatus = await HalanBrokerage.getMarketStatus();
@@ -5965,6 +6093,9 @@ server.listen(PORT, '0.0.0.0', () => {
   WatchlistAutoTracker.start();
   YounitEngine.coreQuoteSymbols = Array.from(new Set([...EGX30_SYMBOLS, ...EGX70_SYMBOLS]));
   YounitEngine.start();
+  if (!isDryRunMode()) {
+    MarketLiquidityTracker.pollLiquidity(true).catch(() => {});
+  }
   TrackRecordStore.ensureLoaded();
   StockDnaStore.loadFromDisk();
   LearnerStore.loadFromDisk();

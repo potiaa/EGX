@@ -203,3 +203,14 @@
 - **تجربة المستخدم وتنظيف الأكواد الميتة (`public/index.html`, `public/style.css`, `public/chart-engine.js`):**
   - إضافة `dir="ltr"` / `unicode-bidi: isolate` لعناصر الأسعار والنسب السالبة، واستبدال `100vw` بـ `100%`، وإظهار شارة `(متأخر)` بوضوح عند تأخر البيانات على شاشات اللمس (`[data-stale="1"]::after`)، وحصر القائمة السياقية `#tvCtxMoreMenu` داخل حدود الشاشة حتى عند حافة الهاتف اليمنى.
   - حذف السكربتات المتتبعة المهجورة ذات المراجع الصفرية (`deploy.js`, `deploy_to_github.bat`, `fetch_younit_sectors.js`) وتنظيف قواعد CSS وبعض المتغيرات الميتة دون المساس بأي ميزات قيد العمل أو الاختبار.
+
+
+---
+
+## 6. إصلاح سيولة السوق في الشريط المثبت العلوي على Render (2026-12-06)
+
+- **السبب الجذري:** خادم `Render` يحصل أحياناً على استجابة ناقصة أو مرفوضة عند إرسال استعلام الماسح العام (`filter: []` / `tickers: []`) إلى `TradingView Scanner`، مما كان يُسقط `MarketLiquidityTracker` إلى `0` ويدفع `/api/stocks` إلى `buildYounitFallbackRows()` (`8` أسهم فقط من المفضلة بإجمالي `530.5 مليون` بدلاً من السيولة الحقيقية للسوق `~9.0 مليار ج.م`). الأسوأ أن دالة حساب المجموع في `server.js` كانت تسمح لهذه القيمة الجزئية بالكتابة فوق `MarketLiquidityTracker.totalValueTraded`.
+- **الحل المنفذ في `server.js` و`public/app.js`:**
+  - إضافة مسح احتياطي مباشر بقوائم الرموز الصريحة (`getKnownEgxTvTickers()` + `fetchEgxScannerExplicitBatches()` بدفعات `200` سهم) داخل كل من `MarketLiquidityTracker.pollLiquidity()` و`/api/stocks`، وهي نفس الصيغة المضمونة النجاح على `Render`.
+  - منع المجاميع الجزئية (`activeValCount < 25`) من الكتابة فوق إجمالي سيولة السوق الكلية في `MarketLiquidityTracker`، وإضافة تصفير يومي تلقائي حسب تاريخ القاهرة (`dateStr`) في الخادم والواجهة (`stableMarketLiquidityDate`).
+  - تشغيل نبضة تحديث فوري للسيولة (`MarketLiquidityTracker.pollLiquidity(true)`) بعد تحميل قاموس `YounitEngine` عند الإقلاع.
