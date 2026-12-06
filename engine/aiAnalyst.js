@@ -195,15 +195,27 @@ async function callCoarena(prompt, { model = COARENA_PRO_MODEL, systemInstructio
   if (!candidateModels.includes(COARENA_FALLBACK_MODEL)) candidateModels.push(COARENA_FALLBACK_MODEL);
 
   const errors = [];
+  const startedAt = Date.now();
+  const totalBudgetMs = Math.max(timeoutMs * 2, 45000);
   for (const m of candidateModels) {
+    if (Date.now() - startedAt >= totalBudgetMs) {
+      errors.push('Coarena total timeout budget exceeded');
+      break;
+    }
     try {
       return await runModel(m);
     } catch (err) {
-      errors.push(err.message);
+      const msg = String(err.message || err);
+      errors.push(msg);
+      if (/\b401\b/.test(msg)) break; // Invalid key: fail fast across all models
+      if (/\b402\b/.test(msg)) continue; // Paid tier model: skip redundant Anthropic retry for same model
+      if (Date.now() - startedAt >= totalBudgetMs) break;
       try {
         return await runAnthropicCompatible(m);
       } catch (anthErr) {
-        errors.push(anthErr.message);
+        const aMsg = String(anthErr.message || anthErr);
+        errors.push(aMsg);
+        if (/\b401\b/.test(aMsg)) break;
       }
     }
   }
@@ -215,7 +227,7 @@ async function sendCoarenaFeedback(requestId, rating = 'up', note = null) {
   if (!requestId) return { ok: false, error: 'request_id is required' };
   const apiKey = resolveCoarenaApiKey();
   if (!apiKey) return { ok: false, error: 'COARENA_API_KEY غير متاح' };
-  const cleanReqId = String(requestId).trim().replace(/^chatcmpl-/, 'req_');
+  const cleanReqId = String(requestId).trim().replace(/^(?:chatcmpl-|msg_)/, 'req_');
   const rawRating = String(rating || 'up').trim().toLowerCase();
   const cleanRating = (rawRating === 'down' || rawRating === 'bad' || rawRating === '-1' || rawRating === 'false') ? 'bad' : 'good';
 
@@ -250,7 +262,7 @@ async function callGemini(prompt, { model = GEMINI_FLASH_MODEL, systemInstructio
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(targetModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const body = {
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      generationConfig: { temperature: 0.3, maxOutputTokens: 1000 }
+      generationConfig: { temperature: 0.3, maxOutputTokens: 2048 }
     };
     if (systemInstruction) {
       body.systemInstruction = { parts: [{ text: systemInstruction }] };
@@ -273,7 +285,12 @@ async function callGemini(prompt, { model = GEMINI_FLASH_MODEL, systemInstructio
       throw new Error(`Gemini (${targetModel}) -> ${cleanReason}`);
     }
     const json = await res.json();
-    const text = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const parts = json?.candidates?.[0]?.content?.parts || [];
+    const text = parts
+      .filter(p => p && !p.thought && typeof p.text === 'string')
+      .map(p => p.text)
+      .join('\n')
+      .trim() || String(parts[0]?.text || '').trim();
     if (!text.trim()) {
       throw new Error(`Gemini (${targetModel}) returned an empty response`);
     }
@@ -1001,16 +1018,31 @@ const TrackRecordStore = {
   importAll(payload) {
     this.ensureLoaded();
     if (payload && Array.isArray(payload.signals)) {
+      const STATUS_RANK = { Active: 1, TP1: 2, TP2: 3, SL: 3, Closed: 3 };
       const byId = new Map();
-      const allIncoming = [...payload.signals, ...this.signals].filter(s => s && s.symbol && !isTestSignal(s));
-      for (const s of allIncoming) {
-        if (s && s.id && !byId.has(s.id)) {
-          byId.set(s.id, {
-            ...s,
-            lifecycleStatus: normalizeStatus(s.lifecycleStatus || s.status)
-          });
+      const mergeSignal = (s, isLocal) => {
+        if (!s || !s.id || !s.symbol || isTestSignal(s)) return;
+        const normStatus = normalizeStatus(s.lifecycleStatus || s.status);
+        const normalized = { ...s, lifecycleStatus: normStatus };
+        const existing = byId.get(s.id);
+        if (!existing) {
+          byId.set(s.id, normalized);
+          return;
         }
-      }
+        const newRank = STATUS_RANK[normStatus] || 0;
+        const oldRank = STATUS_RANK[existing.lifecycleStatus] || 0;
+        if (newRank > oldRank) {
+          byId.set(s.id, normalized);
+        } else if (newRank === oldRank) {
+          const newTs = Number(s.closedAt || s.tp1At || s.updatedAt || s.createdAt || 0);
+          const oldTs = Number(existing.closedAt || existing.tp1At || existing.updatedAt || existing.createdAt || 0);
+          if (newTs > oldTs || (newTs === oldTs && isLocal)) {
+            byId.set(s.id, normalized);
+          }
+        }
+      };
+      for (const s of this.signals) mergeSignal(s, true);
+      for (const s of payload.signals) mergeSignal(s, false);
       this.signals = Array.from(byId.values()).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 300);
       this.saveToDisk();
       return this.signals.length;

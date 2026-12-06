@@ -5,7 +5,7 @@
 
 ---
 
-## الدفعة 1: الأخطاء الحرجة السبعة (`Batch 1 — Critical #1 to #7`)
+## الدفعة 1: الأخطاء الحرجة السبعة (`Batch 1 — Critical #1 to #7` — الالتزام `02ca82f`)
 - [x] **Critical #1:** استيراد `getCairoOffsetSec` في `server.js` لمنع انهيار `enrichCandlesWithHalanRealtime` وحقن المزاد.
 - [x] **Critical #2:** تطبيع طوابع صفقات حالا لمرة واحدة مع وسم `_timeNormalized` ومنع الطرح المزدوج لفرق توقيت القاهرة في `engine/younit.js` و`server.js` و`public/chart-engine.js` (دون المساس بـ `HalanBrokerage.getTrades`).
 - [x] **Critical #3:** إضافة `frame-src 'self' https://s.tradingview.com https://*.tradingview.com;` إلى ترويسة `Content-Security-Policy` في `server.js` لعمل شارت `TradingView` المدمج.
@@ -17,15 +17,15 @@
 ---
 
 ## الدفعة 2: الأخطاء العالية في الخادم والمحركات (`Batch 2 — High #8 to #17`)
-- [ ] **High #8:** إزالة الثقة بترويسة `Render-Proxy-TTL` القابلة للتزوير في `getClientIp` وتنظيف `PIN_ATTEMPTS_MAP` (`server.js`).
-- [ ] **High #9:** مزامنة `process.env.APP_PIN` في الذاكرة وعلى `Render` بعد `/api/change-pin` لمنع قفل `401` الفوري (`server.js`).
-- [ ] **High #10:** إضافة بديل `fetchEgxMarketSnapshotViaWs` لقائمة أعلى 20 سهماً في `/api/ai/session-pulse` على `Render` (`server.js`).
-- [ ] **High #11 & #12:** فصل مستمع `LightstreamerClient` القديم وحارس `this.lsClient !== client` وتأمين اشتراكات `ensureSubscribed` ومنع تكرار إعادة الاشتراك في `engine/younit.js`.
-- [ ] **High #13:** منع التذبذب اللانهائي في `Auto-Rollback` لأوزان `LearnerStore` (`engine/learner.js`).
-- [ ] **High #14:** منع لقطة `GitHub` القديمة من طمس حالة الصفقات المغلقة محلياً في `TrackRecordStore.importAll` (`engine/aiAnalyst.js`).
-- [ ] **High #15:** منع تجاوز `Half-Kelly` عند التوقع الصفري/السلبي، وحماية سقف القطاع من `NaN`، واحترام `commissionPct` في `calculatePositionSize` (`engine/gate1.js`).
-- [ ] **High #16:** تسريع فشل `callCoarena` على أخطاء `401/402` وتقييد المهلة الإجمالية، ودعم بادئة `msg_` في التقييم، وإصلاح قراءة أجزاء `Gemini 2.5` وحد التوكن في `engine/aiAnalyst.js`.
-- [ ] **High #17:** تغيير مفتاح كاش التوقيت الصيفي `DAY_OFFSET_CACHE` إلى الساعة بدلاً من اليوم وحماية `fastCairoParts` من القيم غير الصالحة (`engine/infra.js`).
+- [x] **High #8:** إزالة الثقة بترويسة `Render-Proxy-TTL` القابلة للتزوير في `getClientIp` وتنظيف `PIN_ATTEMPTS_MAP` (`server.js`).
+- [x] **High #9:** مزامنة `process.env.APP_PIN` في الذاكرة وعلى `Render` بعد `/api/change-pin` لمنع قفل `401` الفوري (`server.js`).
+- [x] **High #10:** إضافة بديل `fetchEgxMarketSnapshotViaWs` لقائمة أعلى 20 سهماً في `/api/ai/session-pulse` على `Render` (`server.js`).
+- [x] **High #11 & #12:** فصل مستمع `LightstreamerClient` القديم وحارس `this.lsClient !== client` وتأمين اشتراكات `ensureSubscribed` ومنع تكرار إعادة الاشتراك في `engine/younit.js`.
+- [x] **High #13:** منع التذبذب اللانهائي في `Auto-Rollback` لأوزان `LearnerStore` (`engine/learner.js`).
+- [x] **High #14:** منع لقطة `GitHub` القديمة من طمس حالة الصفقات المغلقة محلياً في `TrackRecordStore.importAll` (`engine/aiAnalyst.js`).
+- [x] **High #15:** منع تجاوز `Half-Kelly` عند التوقع الصفري/السلبي، وحماية سقف القطاع من `NaN`، واحترام `commissionPct` في `calculatePositionSize` (`engine/gate1.js`).
+- [x] **High #16:** تسريع فشل `callCoarena` على أخطاء `401/402` وتقييد المهلة الإجمالية، ودعم بادئة `msg_` في التقييم، وإصلاح قراءة أجزاء `Gemini 2.5` وحد التوكن في `engine/aiAnalyst.js`.
+- [x] **High #17:** تغيير مفتاح كاش التوقيت الصيفي `DAY_OFFSET_CACHE` إلى الساعة بدلاً من اليوم وحماية `fastCairoParts` من القيم غير الصالحة (`engine/infra.js`).
 
 ---
 

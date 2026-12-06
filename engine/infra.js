@@ -56,9 +56,11 @@ const DAY_OFFSET_CACHE = new Map();
 
 function getCairoOffsetSec(refSec) {
   const rawRef = Number(refSec);
-  const normSec = rawRef ? (rawRef > 1e11 ? Math.floor(rawRef / 1000) : Math.floor(rawRef)) : Math.floor(Date.now() / 1000);
-  const dayKey = Math.floor(normSec / 86400);
-  const cached = DAY_OFFSET_CACHE.get(dayKey);
+  const normSec = (Number.isFinite(rawRef) && rawRef > 0)
+    ? (rawRef > 1e11 ? Math.floor(rawRef / 1000) : Math.floor(rawRef))
+    : Math.floor(Date.now() / 1000);
+  const hourKey = Math.floor(normSec / 3600);
+  const cached = DAY_OFFSET_CACHE.get(hourKey);
   if (cached !== undefined) return cached;
 
   let off = 7200;
@@ -73,13 +75,15 @@ function getCairoOffsetSec(refSec) {
   } catch (e) {
     off = 7200;
   }
-  DAY_OFFSET_CACHE.set(dayKey, off);
+  DAY_OFFSET_CACHE.set(hourKey, off);
   if (DAY_OFFSET_CACHE.size > 2000) DAY_OFFSET_CACHE.clear();
   return off;
 }
 function fastCairoParts(unixSec) {
   const raw = Number(unixSec);
-  const sec = raw > 1e11 ? Math.floor(raw / 1000) : raw;
+  const sec = (Number.isFinite(raw) && raw > 0)
+    ? (raw > 1e11 ? Math.floor(raw / 1000) : Math.floor(raw))
+    : Math.floor(Date.now() / 1000);
   const off = getCairoOffsetSec(sec);
   const localMs = (sec + off) * 1000;
   const d = new Date(localMs);

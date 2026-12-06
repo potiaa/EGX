@@ -110,6 +110,17 @@ function recordPinFailure(ip) {
   const st = checkPinRateLimit(ip);
   st.rec.count += 1;
   PIN_ATTEMPTS_MAP.set(ip, st.rec);
+  if (PIN_ATTEMPTS_MAP.size > 500) {
+    const now = Date.now();
+    for (const [k, v] of PIN_ATTEMPTS_MAP.entries()) {
+      if (now > v.resetAt) PIN_ATTEMPTS_MAP.delete(k);
+    }
+    while (PIN_ATTEMPTS_MAP.size > 2000) {
+      const oldestKey = PIN_ATTEMPTS_MAP.keys().next().value;
+      if (!oldestKey) break;
+      PIN_ATTEMPTS_MAP.delete(oldestKey);
+    }
+  }
 }
 function clearPinFailures(ip) {
   PIN_ATTEMPTS_MAP.delete(ip);
@@ -164,7 +175,7 @@ function getAppPin() {
 }
 
 function getClientIp(req) {
-  const isTrustedProxy = process.env.RENDER === 'true' || process.env.TRUST_PROXY === '1' || Boolean(req.headers['render-proxy-ttl']);
+  const isTrustedProxy = process.env.RENDER === 'true' || process.env.TRUST_PROXY === '1';
   if (isTrustedProxy) {
     const cfIp = req.headers['cf-connecting-ip'] || req.headers['true-client-ip'];
     if (cfIp) return String(cfIp).trim();
@@ -4584,6 +4595,10 @@ const server = http.createServer(async (req, res) => {
       }
       clearPinFailures(clientIp);
       fs.writeFileSync(getConfigFilePath(), JSON.stringify({ pin: inputNew }, null, 2), { encoding: 'utf8', mode: 0o600 });
+      if (process.env.APP_PIN) process.env.APP_PIN = inputNew;
+      if (process.env.RENDER_API_KEY && process.env.RENDER_SERVICE_ID) {
+        syncRenderEnvVars({ APP_PIN: inputNew }).catch(() => {});
+      }
       const newToken = issueSessionToken(inputNew);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ success: true, token: newToken, message: 'تم تغيير الرقم السري بنجاح' }));
@@ -5518,10 +5533,29 @@ async function evaluateStockUnified(symbol, options = {}) {
         sort: { sortBy: 'Value.Traded', sortOrder: 'desc' },
         range: [0, 20]
       }).catch(() => null);
-      if (topLiqRes && Array.isArray(topLiqRes.data)) {
+      if (topLiqRes && Array.isArray(topLiqRes.data) && topLiqRes.data.length > 0) {
         topLiqRes.data.forEach(item => {
           if (item.d && item.d[0]) prioritySet.add(HalanBrokerage.cleanSymbol(item.d[0]));
         });
+      } else {
+        const wsSnap = await fetchEgxMarketSnapshotViaWs().catch(() => null);
+        if (wsSnap && Array.isArray(wsSnap.data) && wsSnap.data.length > 0) {
+          wsSnap.data
+            .slice()
+            .sort((a, b) => Number(b.d?.[9] || 0) - Number(a.d?.[9] || 0))
+            .slice(0, 20)
+            .forEach(item => {
+              if (item.d && item.d[0]) prioritySet.add(HalanBrokerage.cleanSymbol(item.d[0]));
+            });
+        } else if (global._stocksLastGoodPayload && Array.isArray(global._stocksLastGoodPayload.stocks)) {
+          global._stocksLastGoodPayload.stocks
+            .slice()
+            .sort((a, b) => Number(b.valueTraded || (b.price * b.volume) || 0) - Number(a.valueTraded || (a.price * a.volume) || 0))
+            .slice(0, 20)
+            .forEach(st => {
+              if (st && st.symbol) prioritySet.add(HalanBrokerage.cleanSymbol(st.symbol));
+            });
+        }
       }
     } catch (e) {}
 

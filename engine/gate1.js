@@ -202,10 +202,12 @@ function calculatePositionSize(entry, sl, accountCapital = 100000, riskPerTradeP
   }
 
   const riskPerShare = e - s;
-  const egxBreakevenPct = 0.55;
-  const commissionPct = Math.max(0, Number(sectorOptions && sectorOptions.commissionPct != null ? sectorOptions.commissionPct : 0));
+  const customComm = (sectorOptions && sectorOptions.commissionPct != null && Number.isFinite(Number(sectorOptions.commissionPct)) && Number(sectorOptions.commissionPct) > 0)
+    ? Number(sectorOptions.commissionPct)
+    : 0;
+  const egxBreakevenPct = customComm > 0 ? customComm : 0.55;
   const effectiveRiskPerShare = Number((riskPerShare + e * (egxBreakevenPct / 100)).toFixed(4));
-  const sizingRiskPerShare = commissionPct > 0 ? (riskPerShare + e * (commissionPct / 100)) : riskPerShare;
+  const sizingRiskPerShare = customComm > 0 ? (riskPerShare + e * (customComm / 100)) : riskPerShare;
   const dollarRisk = accountCapital * (riskPerTradePct / 100);
   const riskShares = Math.floor(dollarRisk / sizingRiskPerShare); // Always floor to integer EGX shares
 
@@ -217,9 +219,9 @@ function calculatePositionSize(entry, sl, accountCapital = 100000, riskPerTradeP
     const R = Number(kellyStats.avgWin) / Number(kellyStats.avgLoss);
     const kellyFrac = Math.max(0, W - (1 - W) / R);
     halfKellyPct = Number(((kellyFrac * 100) / 2).toFixed(2));
-    if (halfKellyPct > 0) {
-      kellyMaxShares = Math.floor((accountCapital * (halfKellyPct / 100)) / sizingRiskPerShare);
-    }
+    kellyMaxShares = halfKellyPct > 0
+      ? Math.floor((accountCapital * (halfKellyPct / 100)) / sizingRiskPerShare)
+      : 0;
   }
 
   // Max single position constraint
@@ -228,8 +230,12 @@ function calculatePositionSize(entry, sl, accountCapital = 100000, riskPerTradeP
   // Max sector constraint (default 35% sector cap if sector exposure provided)
   let maxBySector = Infinity;
   if (sectorOptions && sectorOptions.maxSectorPct != null && sectorOptions.currentSectorExposurePct != null) {
-    const remPct = Math.max(0, Number(sectorOptions.maxSectorPct) - Number(sectorOptions.currentSectorExposurePct));
-    maxBySector = Math.floor(((remPct / 100) * accountCapital) / e);
+    const maxSec = Number(sectorOptions.maxSectorPct);
+    const curSec = Number(sectorOptions.currentSectorExposurePct);
+    if (Number.isFinite(maxSec) && Number.isFinite(curSec)) {
+      const remPct = Math.max(0, maxSec - curSec);
+      maxBySector = Math.floor(((remPct / 100) * accountCapital) / e);
+    }
   }
 
   const finalShares = Math.max(0, Math.min(riskShares, maxByPos, maxBySector, kellyMaxShares));

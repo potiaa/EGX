@@ -528,8 +528,14 @@ const YounitEngine = {
       }
 
       if (this.lsClient) {
+        try {
+          if (this.lsListener && typeof this.lsClient.removeListener === 'function') {
+            this.lsClient.removeListener(this.lsListener);
+          }
+        } catch (e) {}
         try { this.lsClient.disconnect(); } catch (e) {}
       }
+      this._feedsSubscribedForClient = null;
       const { LightstreamerClient } = LightstreamerPkg;
       const client = new LightstreamerClient(YOUNIT_LS_URL, YOUNIT_LS_ADAPTER);
       if (this.credentials.tradingId) {
@@ -550,18 +556,22 @@ const YounitEngine = {
         } catch (e) {}
       }
 
-      client.addListener({
+      const listener = {
         onStatusChange: (newStatus) => {
+          if (this.lsClient !== client) return;
           this.lsStatus = String(newStatus || 'UNKNOWN');
           this.lsConnected = this.lsStatus.startsWith('CONNECTED:');
           if (this.lsConnected) {
             this.lsLastError = null;
             this.reconnectAttempts = 0; // تصفير عداد المحاولات عند استقرار الاتصال
             this.lastDataReceivedAt = Date.now();
-            this.subscribeMarketWideFeeds();
-            this.resubscribeActiveSymbols();
-            if (Array.isArray(this.coreQuoteSymbols) && this.coreQuoteSymbols.length > 0) {
-              this.subscribeMarketQuotes(this.coreQuoteSymbols);
+            if (this._feedsSubscribedForClient !== client) {
+              this._feedsSubscribedForClient = client;
+              this.subscribeMarketWideFeeds();
+              this.resubscribeActiveSymbols();
+              if (Array.isArray(this.coreQuoteSymbols) && this.coreQuoteSymbols.length > 0) {
+                this.subscribeMarketQuotes(this.coreQuoteSymbols);
+              }
             }
           } else if (this.lsStatus === 'STALLED') {
             // احترام دورة التعافي الذاتي للعميل ومنع التدمير العشوائي؛ نتدخل فقط إذا استمر التعليق لأكثر من 15 ثانية
@@ -569,10 +579,12 @@ const YounitEngine = {
           } else if (this.lsStatus === 'DISCONNECTED:WILL-RETRY') {
             // العميل يتعافى ذاتياً ويحافظ على الجلسة؛ لا يتم هدم الكائن إطلاقاً
           } else if (this.lsStatus === 'DISCONNECTED' || this.lsStatus === 'DISCONNECTED:DONE') {
+            this._feedsSubscribedForClient = null;
             this.scheduleLsAutoReconnect();
           }
         },
         onServerError: (errorCode, errorMessage) => {
+          if (this.lsClient !== client) return;
           this.lsConnected = false;
           this.lsLastError = `Lightstreamer Error ${errorCode}: ${errorMessage}`;
           const isAuthError = (errorCode === 1 || errorCode === 2 || String(errorMessage).toLowerCase().includes('auth'));
@@ -581,12 +593,13 @@ const YounitEngine = {
             // تجديد التوكن تلقائياً وفورياً وإعادة الربط دون أي توقف يدوي
             if (this.credentials.tradingId && this.credentials.apiKey) {
               setTimeout(async () => {
+                if (this.lsClient !== client) return;
                 try {
                   const tok = await this.authenticate(true);
-                  if (tok && this.lsClient) {
+                  if (tok && this.lsClient === client) {
                     this.lsClient.connectionDetails.setPassword(tok);
                     this.lsClient.connect();
-                  } else {
+                  } else if (this.lsClient === client) {
                     this.reconnectLightstreamer(true);
                   }
                 } catch (e) {}
@@ -597,10 +610,11 @@ const YounitEngine = {
             this.scheduleLsAutoReconnect();
           }
         }
-      });
-
-      client.connect();
+      };
+      this.lsListener = listener;
       this.lsClient = client;
+      client.addListener(listener);
+      client.connect();
       return true;
     } catch (e) {
       this.lsConnected = false;
@@ -692,7 +706,7 @@ const YounitEngine = {
           const mapped = itemToSym.get(item);
           const rawSecId = String(item || '').replace(/^sy/, '');
           const sym = mapped ? mapped.clean : (this.secIdToSymbol.get(Number(rawSecId)) || this.secIdToSymbol.get(rawSecId));
-          if (sym) this.handleSummaryUpdate(sym, update);
+          if (sym && !this.subscriptions.has(sym)) this.handleSummaryUpdate(sym, update);
         }
       });
       this.lsClient.subscribe(batchSub);
@@ -786,84 +800,103 @@ const YounitEngine = {
       return true;
     }
 
-    // الاعتماد الفوري على كاش الـ 545 سهم في الذاكرة لتفادي إغراق جدار الحماية (WAF) بطلبات REST متزامنة
-    let meta = resolvedMeta || this.symbolToMeta.get(clean);
-    if (!meta || !meta.securityId) {
-      meta = await this.getTradingInfo(clean);
-    }
-    if (!meta || !meta.securityId) return false;
-
-    if (existing && forceResub) {
-      try {
-        if (existing.tsSub) this.lsClient.unsubscribe(existing.tsSub);
-        if (existing.sySub) this.lsClient.unsubscribe(existing.sySub);
-      } catch (e) {}
+    if (!this._pendingSubPromises) this._pendingSubPromises = new Map();
+    const lockKey = `${clean}:${forceResub ? 1 : 0}`;
+    if (this._pendingSubPromises.has(lockKey)) {
+      return await this._pendingSubPromises.get(lockKey);
     }
 
-    // Enforce bounded active subscriptions for Render 512MB RAM
-    if (!existing && this.subscriptions.size >= this.MAX_ACTIVE_SUBS) {
-      let oldestSym = null;
-      let oldestAt = Infinity;
-      for (const [k, v] of this.subscriptions.entries()) {
-        if (v.lastUsedAt < oldestAt) {
-          oldestAt = v.lastUsedAt;
-          oldestSym = k;
-        }
+    const subTask = (async () => {
+      // الاعتماد الفوري على كاش الـ 545 سهم في الذاكرة لتفادي إغراق جدار الحماية (WAF) بطلبات REST متزامنة
+      let meta = resolvedMeta || this.symbolToMeta.get(clean);
+      if (!meta || !meta.securityId) {
+        meta = await this.getTradingInfo(clean);
       }
-      if (oldestSym) {
-        const oldSub = this.subscriptions.get(oldestSym);
+      if (!meta || !meta.securityId) return false;
+
+      const curExisting = this.subscriptions.get(clean);
+      if (curExisting && forceResub) {
         try {
-          if (oldSub.tsSub) this.lsClient.unsubscribe(oldSub.tsSub);
-          if (oldSub.sySub) this.lsClient.unsubscribe(oldSub.sySub);
+          if (curExisting.tsSub) this.lsClient.unsubscribe(curExisting.tsSub);
+          if (curExisting.sySub) this.lsClient.unsubscribe(curExisting.sySub);
         } catch (e) {}
-        this.subscriptions.delete(oldestSym);
+      } else if (curExisting && !forceResub) {
+        curExisting.lastUsedAt = Date.now();
+        return true;
       }
-    }
-    if (this.quoteOnlySubs.has(clean)) {
-      this.quoteOnlySubs.delete(clean);
-    }
 
+      // Enforce bounded active subscriptions for Render 512MB RAM
+      if (!curExisting && this.subscriptions.size >= this.MAX_ACTIVE_SUBS) {
+        let oldestSym = null;
+        let oldestAt = Infinity;
+        for (const [k, v] of this.subscriptions.entries()) {
+          if (v.lastUsedAt < oldestAt) {
+            oldestAt = v.lastUsedAt;
+            oldestSym = k;
+          }
+        }
+        if (oldestSym) {
+          const oldSub = this.subscriptions.get(oldestSym);
+          try {
+            if (oldSub.tsSub) this.lsClient.unsubscribe(oldSub.tsSub);
+            if (oldSub.sySub) this.lsClient.unsubscribe(oldSub.sySub);
+          } catch (e) {}
+          this.subscriptions.delete(oldestSym);
+        }
+      }
+      if (this.quoteOnlySubs.has(clean)) {
+        this.quoteOnlySubs.delete(clean);
+      }
+
+      try {
+        const { Subscription } = LightstreamerPkg;
+        const secId = meta.securityId;
+
+        // 1. اشتراك صفقات السهم الحية — وضع COMMAND الرسمي
+        const tsSub = new Subscription('COMMAND', [`ts${secId}`], [
+          'key', 'command', 'm_TicketNumber', 'm_TradePrice', 'm_TradeVolume',
+          'm_LastUpdated', 'TransactionType', 'm_PriceChgFromClose', 'm_PercentChgFromClose'
+        ]);
+        tsSub.setDataAdapter(YOUNIT_LS_ADAPTER);
+        tsSub.setRequestedSnapshot('yes');
+        tsSub.addListener({
+          onItemUpdate: (update) => {
+            this.handleTradeUpdate(clean, update);
+          }
+        });
+
+        // 2. اشتراك إحصائيات السهم الحية ومستويات العرض والطلب (BBO) و IEP
+        const sySub = new Subscription('MERGE', [`sy${secId}`], [
+          'm_SymbolID', 'm_Reuters', 'm_LastTradePrice', 'm_LastTradeVolume',
+          'm_OpenPrice', 'm_ClosePrice', 'm_DailyHighPrice', 'm_DailyLowPrice',
+          'm_ReferencePrice', 'm_adjustedYestClose', 'm_MinPrice', 'm_MaxPrice',
+          'm_BidPrice', 'm_BidVol', 'm_AskPrice', 'm_AskVol',
+          'm_TotalBids', 'm_TotalAsks', 'm_TradedVolume', 'm_TradedValue',
+          'm_TradesCount', 'm_Change', 'm_PercentChange', 'm_TOP', 'm_TOV'
+        ]);
+        sySub.setDataAdapter(YOUNIT_LS_ADAPTER);
+        sySub.setRequestedSnapshot('yes');
+        sySub.addListener({
+          onItemUpdate: (update) => {
+            this.handleSummaryUpdate(clean, update);
+          }
+        });
+
+        this.lsClient.subscribe(tsSub);
+        this.lsClient.subscribe(sySub);
+        this.subscriptions.set(clean, { secId, tsSub, sySub, lastUsedAt: Date.now() });
+        return true;
+      } catch (e) {
+        this.lsLastError = e.message;
+        return false;
+      }
+    })();
+
+    this._pendingSubPromises.set(lockKey, subTask);
     try {
-      const { Subscription } = LightstreamerPkg;
-      const secId = meta.securityId;
-
-      // 1. اشتراك صفقات السهم الحية — وضع COMMAND الرسمي
-      const tsSub = new Subscription('COMMAND', [`ts${secId}`], [
-        'key', 'command', 'm_TicketNumber', 'm_TradePrice', 'm_TradeVolume',
-        'm_LastUpdated', 'TransactionType', 'm_PriceChgFromClose', 'm_PercentChgFromClose'
-      ]);
-      tsSub.setDataAdapter(YOUNIT_LS_ADAPTER);
-      tsSub.setRequestedSnapshot('yes');
-      tsSub.addListener({
-        onItemUpdate: (update) => {
-          this.handleTradeUpdate(clean, update);
-        }
-      });
-
-      // 2. اشتراك إحصائيات السهم الحية ومستويات العرض والطلب (BBO) و IEP
-      const sySub = new Subscription('MERGE', [`sy${secId}`], [
-        'm_SymbolID', 'm_Reuters', 'm_LastTradePrice', 'm_LastTradeVolume',
-        'm_OpenPrice', 'm_ClosePrice', 'm_DailyHighPrice', 'm_DailyLowPrice',
-        'm_ReferencePrice', 'm_adjustedYestClose', 'm_MinPrice', 'm_MaxPrice',
-        'm_BidPrice', 'm_BidVol', 'm_AskPrice', 'm_AskVol',
-        'm_TotalBids', 'm_TotalAsks', 'm_TradedVolume', 'm_TradedValue',
-        'm_TradesCount', 'm_Change', 'm_PercentChange', 'm_TOP', 'm_TOV'
-      ]);
-      sySub.setDataAdapter(YOUNIT_LS_ADAPTER);
-      sySub.setRequestedSnapshot('yes');
-      sySub.addListener({
-        onItemUpdate: (update) => {
-          this.handleSummaryUpdate(clean, update);
-        }
-      });
-
-      this.lsClient.subscribe(tsSub);
-      this.lsClient.subscribe(sySub);
-      this.subscriptions.set(clean, { secId, tsSub, sySub, lastUsedAt: Date.now() });
-      return true;
-    } catch (e) {
-      this.lsLastError = e.message;
-      return false;
+      return await subTask;
+    } finally {
+      this._pendingSubPromises.delete(lockKey);
     }
   },
 

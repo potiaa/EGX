@@ -233,9 +233,25 @@ const LearnerStore = {
     ) {
       this.state.weights = { ...DEFAULT_WEIGHTS };
       this.state.rolledBackAt = new Date().toISOString();
+      this.state.rollbackClosedCount = closedCount;
       this.state.rollbackReason = `تراجع دقة آخر 15 صفقة (${recentWinRate}%) بأكثر من 15% عن الأساس (${this.state.baselineWinRatePct}%) — العودة التلقائية للأوزان الافتراضية`;
       this.saveToDisk();
       return { closedCount, mutatedWeights: false, rolledBack: true, state: this.exportAll() };
+    }
+
+    const inRollbackCooldown = Boolean(this.state.rolledBackAt) && (
+      closedCount < (Number(this.state.rollbackClosedCount || 0) + 5) ||
+      (this.state.baselineWinRatePct != null && (this.state.baselineWinRatePct - recentWinRate) > 15)
+    );
+    if (inRollbackCooldown) {
+      this.state.weights = { ...DEFAULT_WEIGHTS };
+      this.saveToDisk();
+      return { closedCount, mutatedWeights: false, rolledBack: false, state: this.exportAll() };
+    }
+    if (this.state.rolledBackAt) {
+      this.state.rolledBackAt = null;
+      this.state.rollbackReason = null;
+      this.state.rollbackClosedCount = null;
     }
 
     let mutatedWeights = false;
