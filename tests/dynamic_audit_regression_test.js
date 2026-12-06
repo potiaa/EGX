@@ -396,6 +396,86 @@ async function run() {
     console.log('PASS [3]: Chart Engine & Quant Worker dynamic regression checks');
   }
 
+  // 4. Frontend app.js Top-Level Scope & Stock Selection Runtime Test
+  {
+    const appSrc = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+    const storageMap = new Map();
+    const sessMap = new Map();
+    const domNodes = new Map();
+    const mkDomNode = (id) => ({
+      id,
+      innerText: '',
+      innerHTML: '',
+      value: '',
+      className: '',
+      style: {},
+      classList: {
+        _s: new Set(),
+        add(c) { this._s.add(c); },
+        remove(c) { this._s.delete(c); },
+        toggle(c, f) { if (f) this._s.add(c); else this._s.delete(c); },
+        contains(c) { return this._s.has(c); }
+      },
+      setAttribute() {},
+      scrollIntoView() {},
+      addEventListener() {},
+      querySelectorAll() { return []; },
+      querySelector() { return null; }
+    });
+    ['spoofMeterCard', 'spoofFillVal', 'spoofPullVal', 'spoofFillBar', 'spoofPullBar', 'spoofTrapAlert', 'aiSignalText', 'aiGradeBadge', 'tradesGridBody', 'tradesBadgeCount', 'depthGridBody', 'totalBidsCount', 'totalAsksCount', 'depthSpreadLabel', 'powerBidBar', 'powerAskBar', 'proPaceBadge'].forEach(id => domNodes.set(id, mkDomNode(id)));
+
+    const fetchUrls = [];
+    const appSandbox = {
+      console, Math, Date, Number, String, Boolean, Array, Object, Map, Set, JSON, Intl, URL, AbortController,
+      setTimeout: () => 0,
+      clearTimeout: () => {},
+      setInterval: () => 0,
+      clearInterval: () => {},
+      localStorage: {
+        getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+        setItem: (k, v) => storageMap.set(k, String(v)),
+        removeItem: (k) => storageMap.delete(k)
+      },
+      sessionStorage: {
+        getItem: (k) => (sessMap.has(k) ? sessMap.get(k) : null),
+        setItem: (k, v) => sessMap.set(k, String(v)),
+        removeItem: (k) => sessMap.delete(k)
+      },
+      fetch: async (url) => {
+        fetchUrls.push(String(url));
+        return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ success: true, candles: [], trades: [] }) };
+      },
+      document: {
+        hidden: false,
+        getElementById: (id) => domNodes.get(id) || null,
+        querySelectorAll: () => [],
+        querySelector: () => null,
+        addEventListener() {},
+        createElement: (t) => mkDomNode(t)
+      },
+      window: { innerWidth: 1280, addEventListener() {}, IntersectionObserver: null },
+      CustomChartEngine: {
+        currentSymbol: 'COMI',
+        isReadyForTicks: false,
+        clearForLoading() {},
+        updateWatermark() {},
+        renderOhlc() {},
+        setData() {}
+      }
+    };
+    appSandbox.globalThis = appSandbox;
+    vm.createContext(appSandbox);
+    vm.runInContext(appSrc + '\nthis.__testExports = { hideSpoofMeterCard, clearIndexDepthAndTrades, selectStockForChart, setAllStocks: (arr) => { allStocks = arr; } };', appSandbox);
+    assert.strictEqual(typeof appSandbox.__testExports.hideSpoofMeterCard, 'function', 'hideSpoofMeterCard must be a top-level function');
+    appSandbox.__testExports.setAllStocks([{ symbol: 'ETEL', cleanSymbol: 'ETEL', price: 38.5, change: 1.5, open: 38, high: 39, low: 37.9, volume: 100000 }]);
+    appSandbox.__testExports.hideSpoofMeterCard();
+    appSandbox.__testExports.clearIndexDepthAndTrades();
+    appSandbox.__testExports.selectStockForChart('egx:etel');
+    assert.strictEqual(storageMap.get('egx_last_symbol'), 'ETEL', 'selectStockForChart must normalize and store selected stock symbol');
+    assert.ok(fetchUrls.some(u => u.includes('/api/candles') && u.includes('ETEL')), 'selectStockForChart must trigger candles fetch for selected stock');
+    console.log('PASS [4]: Frontend app.js top-level hideSpoofMeterCard & selectStockForChart verified');
+  }
+
   console.log('\n🎉 ALL DYNAMIC AUDIT REGRESSION TESTS PASSED!');
 }
 

@@ -1471,8 +1471,11 @@ function selectStockForChart(symbol) {
   if (sigEl) sigEl.innerText = 'جاري تحليل ' + symbol.replace(/^EGX:/i, '') + ' كمياً ولحظياً...';
   const grEl = document.getElementById('aiGradeBadge');
   if (grEl) grEl.innerText = '...';
-  const fullSymbol = symbol.includes(':') ? symbol : `EGX:${symbol}`;
-  const cleanSym = fullSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '');
+  const rawSymInput = String(symbol || '').trim();
+  const cleanSym = rawSymInput.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+  const fullSymbol = (rawSymInput.includes(':') && !/^EGX:/i.test(rawSymInput))
+    ? rawSymInput.toUpperCase()
+    : `EGX:${cleanSym}`;
   localStorage.setItem('egx_last_symbol', cleanSym);
   updateChartBarInputValue(fullSymbol);
 
@@ -1607,7 +1610,7 @@ function selectStockForChart(symbol) {
         }, Number(idxQuote.volume || 0));
       }
     } else {
-      const stObj = allStocks.find(s => s.symbol === cleanSym);
+      const stObj = allStocks.find(s => cleanSymbol(s.cleanSymbol || s.symbol) === cleanSym);
       if (stObj && stObj.price > 0) {
         CustomChartEngine.renderOhlc({
           open: Number(stObj.open || stObj.price),
@@ -3274,6 +3277,27 @@ async function refreshLivePriceAndTick() {
   }
 }
 
+function hideSpoofMeterCard() {
+  const spoofCardEl = document.getElementById('spoofMeterCard');
+  const fillValEl = document.getElementById('spoofFillVal');
+  const pullValEl = document.getElementById('spoofPullVal');
+  const fillBarEl = document.getElementById('spoofFillBar');
+  const pullBarEl = document.getElementById('spoofPullBar');
+  const trapAlertEl = document.getElementById('spoofTrapAlert');
+  if (spoofCardEl) {
+    spoofCardEl.classList.add('hidden');
+    spoofCardEl.setAttribute('aria-hidden', 'true');
+  }
+  if (fillValEl) fillValEl.innerText = '--';
+  if (pullValEl) pullValEl.innerText = '--';
+  if (fillBarEl) { fillBarEl.style.width = '50%'; fillBarEl.innerText = ''; }
+  if (pullBarEl) { pullBarEl.style.width = '50%'; pullBarEl.innerText = ''; }
+  if (trapAlertEl) {
+    trapAlertEl.innerText = '';
+    trapAlertEl.classList.add('hidden');
+  }
+}
+
 function clearIndexDepthAndTrades() {
   lastDepthData = null;
   lastTradesList = [];
@@ -3306,27 +3330,6 @@ function clearIndexDepthAndTrades() {
   const totalAsksEl = document.getElementById('totalAsksCount');
   if (totalBidsEl) totalBidsEl.innerText = '--';
   if (totalAsksEl) totalAsksEl.innerText = '--';
-
-function hideSpoofMeterCard() {
-  const spoofCardEl = document.getElementById('spoofMeterCard');
-  const fillValEl = document.getElementById('spoofFillVal');
-  const pullValEl = document.getElementById('spoofPullVal');
-  const fillBarEl = document.getElementById('spoofFillBar');
-  const pullBarEl = document.getElementById('spoofPullBar');
-  const trapAlertEl = document.getElementById('spoofTrapAlert');
-  if (spoofCardEl) {
-    spoofCardEl.classList.add('hidden');
-    spoofCardEl.setAttribute('aria-hidden', 'true');
-  }
-  if (fillValEl) fillValEl.innerText = '--';
-  if (pullValEl) pullValEl.innerText = '--';
-  if (fillBarEl) { fillBarEl.style.width = '50%'; fillBarEl.innerText = ''; }
-  if (pullBarEl) { pullBarEl.style.width = '50%'; pullBarEl.innerText = ''; }
-  if (trapAlertEl) {
-    trapAlertEl.innerText = '';
-    trapAlertEl.classList.add('hidden');
-  }
-}
 
   hideSpoofMeterCard();
 
