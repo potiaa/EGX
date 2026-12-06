@@ -49,13 +49,13 @@
    - إدارة ديناميكية للصفقات بتحريك الوقف تلقائياً لنقطة التعادل (`TRAILING_BE`) وتحذير الخروج المبكر، وتنبيهات تليجرام الفورية لصفقات `Grade A+`.
 
 6. **واجهة المستخدم والشارت الاحترافي (UI & Web Worker):**
-   - نقل الحسابات الرياضية الثقيلة للـ `quant-worker.js` لتشغيل الشارت بسلاسة تامة بمعدل 60 إطاراً في الثانية.
-   - 9 مؤشرات VIP مؤسسية في نافذة المؤشرات، مع زر تبديل سريع لرسم مستويات الصفقة (`🎯 الصفقة`).
+   - نقل الحسابات الرياضية الثقيلة للـ `quant-worker.js` لتشغيل الشارت بسلاسة تامة بمعدل 60 إطاراً في الثانية، مع فريم `SESSION` اللحظي ومقاس اختبار الموبايل المعتمد دائماً (**Honor Magic 8 Pro**: `427×933` بكثافة `3x` وتفعيل اللمس الكامل `hasTouch` و`isMobile`).
+   - `10` مؤشرات VIP مؤسسية في نافذة المؤشرات، مع زر تبديل سريع لرسم مستويات الصفقة (`🎯 الصفقة`) ونافذة تأكيد حفظ/إلغاء الإعدادات.
    - نوافذ تفاعلية حديثة: المحلل الذكي، ماسح Alpha، بصمة السهم، سجل الأداء، وتحديث توكن حالا برقم سري (`PIN: 2210`).
-   - تصميم داكن أنيق وموحد (`#020408`) مع زجاج الـ `Glassmorphism` بعد إزالة الثيمات الزائدة ومنع تذبذب التحليل.
+   - تصميم داكن أنيق وموحد (`#020408`) مع زجاج الـ `Glassmorphism` وتحديث كسر الكاش إلى `?v=26.3`.
 
 7. **حالة الاختبارات والاعتمادية:**
-   - اجتياز حزم الاختبارات الأربعة (`phase1_test.js` إلى `phase4_test.js`) بنجاح تام 100%.
+   - اجتياز كامل الحزم الآلية: `tests/dynamic_audit_regression_test.js` (`9/9`)، `tests/pro_chart_upgrades_test.js` (`6/6`)، `tests/ui_ergonomics_audit.js` (`9/9`)، `tests/e2e/runner.js` (`275/275`)، وحزم `phase1..4` و`trades_matching_test.js` و`younit_hybrid_test.js` و`stock_dna_upgrades_test.js` و`mobile_ohlc_touch_test.js` و`render_stability_and_high_volume_test.js`.
 
 8. **تكامل محرك الذكاء الاصطناعي وبوابة Coarena Model API (أحدث تحديث معتمد):**
    - **النماذج النشطة والربط:** تفعيل بوابة `Coarena Model API` عبر مسارَي `OpenAI-compatible` (`https://coarena.ai/api/v1`) و`Anthropic-compatible` (`https://coarena.ai/api`) باستخدام متغير البيئة `COARENA_API_KEY` فقط (مُزال من الشفرة المصدرية).
@@ -77,3 +77,10 @@
    - **ثبات الذاكرة على Render (512MB RAM):** تقليص سقف سجل الصفقات إلى `MAX_TRADES_BUFFER = 6000` عبر `CircularBuffer`، تشغيل `Node.js` بحد `--max-old-space-size=384` في `render.yaml`، وتفعيل تخزين مؤقت مضغوط (`Gzip`) للأصول الثابتة.
    - **السجل الهندسي الكامل وقواعد منع الانحدار (Master Handoff):** راجع دائماً الملف [`PLATFORM_HANDOFF_HISTORY.md`](file:///C:/Users/cavo%20center/Desktop/REA/PLATFORM_HANDOFF_HISTORY.md) قبل أي تعديل في محادثة جديدة لمعرفة تاريخ كل ميزة ولماذا كُتبت بالشكل الحالي وتجنب تكرار الأخطاء السابقة.
    - **عزل الاختبارات الشامل:** عزل جميع حزم الاختبارات عبر `EGX_DATA_DIR` المؤقت و`EGX_DRY_RUN=1` لضمان عدم المساس ببيانات التداول الحقيقية (`data/*.json` و`halan_token.json`) أو إرسال رسائل تليجرام أثناء الاختبار.
+
+10. **الاستمرارية متعددة الجلسات ومحطات البث الفوري والسيولة العالية (2026-12-06 / 2026-12-07 — التزام `f7f6409`):**
+    - **قراءة السجل المرجعي عند بدء أي شات جديد:** يجب قراءة [`PLATFORM_HANDOFF_HISTORY.md`](file:///C:/Users/cavo%20center/Desktop/REA/PLATFORM_HANDOFF_HISTORY.md) و[`PROJECT_SYNC_STATUS.md`](file:///C:/Users/cavo%20center/Desktop/REA/PROJECT_SYNC_STATUS.md) و[`AGENTS.md`](file:///C:/Users/cavo%20center/Desktop/REA/AGENTS.md) و[`AUDIT_FIX_CHECKLIST.md`](file:///C:/Users/cavo%20center/Desktop/REA/AUDIT_FIX_CHECKLIST.md) أولاً للاستمرار الفوري دون فقدان أي سياق أو كسر قواعد منع التراجع `#1–#17`.
+    - **تحديث التغذية التاريخية وبصمة السهم (`a6645a1`, `9dab44c`):** ربط `engine/historicalStore.js` (`LRU <= 25`) وبناء `data/stock_dna.json` لـ `309` أسهماً (`242` سهماً بفريمات `D + 15m + 5m` حتى `2026-12-03`) واستهلاكها بالكامل في `engine/quant.js` و`engine/aiAnalyst.js` و`/api/ai/alpha-scanner`.
+    - **إصلاح `Alpha Scanner` وتلميح القطاعات والتوقيت (`6cf3a5d`):** تسريع `/api/ai/alpha-scanner` بكاش `Single-Flight` وتوقيت القاهرة لصفقات `Younit UTC` وإلغاء التلميح اللاصق على اللمس وتنسيق الموبايل `Honor Magic 8 Pro (427×933)`.
+    - **البث الفوري `0ms SSE` والترتيب الحتمي (`51ebfcd`):** إطلاق `/api/realtime/stream` ومقارنة التذاكر `compareTradesDesc` ومطابقة قمة الدفتر `reconcileDepthPayload` ودقة `3` خانات للأسهم `< 2 ج.م` بدون لمس الدوال المحمية (`calculateIEP`/`aggregateOrders`/`getTrades`).
+    - **منع تجمّد الأسهم عالية السيولة ودرع `Render` (`f7f6409`):** عزل لقطة `update.isSnapshot()` بدون عاصفة `onTrade` مع حد صارم `<= 6000` وإطلاق `onSnapshot`، وتجميع `SSE trades_batch (40ms)` + `requestAnimationFrame` بالواجهة، وخفة `subscribeMarketQuotes` للـ Watchlist، وترحيل `orderFlowOnly` (`2500ms`)، وحساب `IEP` من `aggBids/aggAsks`؛ مع آخر نسخة احتياطية كاملة في `C:\Users\cavo center\Desktop\REA_Backups\REA_Backup_2026-12-07_f7f6409.zip`.

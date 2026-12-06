@@ -149,7 +149,7 @@
 
 8. **قواعد عمق السوق، الصفقات التراكمية، وفقاعات تنبيه السعر في الموبايل (`public/app.js`, `public/chart-engine.js`, `public/style.css`):**
    - تم إلغاء أزرار الفلترة `(5-10-الكل)` و`(50-100-الكل)` لصالح عرض **الكل** افتراضياً مع استبدال شريط `عمق السوق` بشارة `#depthLevelsBadge` وإبقاء `.tape-header-slim` مرناً في سطر واحد على الموبايل.
-   - في `refreshTradesTape()`: أول تحميل للسهم يجلب `limit=6000`، والتحديثات الدورية لنفس السهم تجلب `limit=150` وتدمج الجديد في أعلى `lastTradesList` مع عرض أول `150` صفاً و`Lazy Scroll` في `#tradesTableWrapper` حتى لا يتجمد DOM الموبايل أو يستهلك سيرفر `Render`.
+   - في `refreshTradesTape()` و`/api/realtime/stream`: تحميل ذو مرحلتين (`limit=250` في `0ms` لفتح فوري دون تجمّد، ثم استكمال `limit=6000` مؤجل بعد `320ms` في الخلفية عبر `scheduleTradesBackfillClient`) بالتكامل مع أحداث `SSE` (`trades_snapshot` / `trades_batch`) وتجميع إطار الرسم `requestAnimationFrame` (`queueStreamTradesClient`) و`Lazy Scroll` في `#tradesTableWrapper` حتى لا يتجمد DOM الموبايل أو يستهلك سيرفر `Render`.
    - في `_positionAlertBubble`: على الشاشات `<= 768px` يجب نقل `#tvAlertQuickBubble` و`#tvAlertDeleteBubble` مؤقتاً إلى `document.body` (`is-mobile-sheet`) لأن حاوية `#lwMainChart` ذات `overflow: hidden` / `backdrop-filter` تحبس `position: fixed` وتُخرج الفقاعة عن شاشة الهاتف.
 9. **توحيد قراءة السلسلة النشطة (`getActiveMainSeries`) عند استخدام فريم `SESSION`:**
    - في وضع `SESSION` تكون `candleSeries` مخفية (`visible: false`) و`sessionLineSeries` ظاهرة؛ لذلك يجب أن تستخدم دوال الإحداثيات (`priceToCoordinate`/`coordinateToPrice`) ورسم المؤشرات `this.getActiveMainSeries()` وليس `this.candleSeries` مباشرةً.
@@ -168,6 +168,8 @@
     - **السبب:** بث `PROXY_MarketBeat` يرسل `m_LastUpdated` (بصيغة `HHMMSS` أو `HH:MM:SS`) بتوقيت **`UTC`** (مثلاً `122958` يعني `12:29:58 UTC` = `14:29:58` بتوقيت القاهرة شتاءً). إضافة `+86400000` (يوم إضافي) مساءً تجعل صفقات الصباح تقفز ليوم الغد فوق صفقات الإغلاق وتخرّب الترتيب! يجب الاعتماد على يوم القاهرة المرجعي في `parseYounitTradeTimestampMs()` وطرح يوم فقط إذا تجاوز الزمن المستقبلي (`> nowMs + 5m`)، مع استخدام `compareTradesDesc` (الزمن أولاً ثم رقم التذكرة `orderNumber` رقمياً) وانتظار `onEndOfSnapshot`.
 16. **عدم لمس الخوارزميات الثلاث المحمية حرفياً داخل `HalanBrokerage` (`server.js:1736-2848`):**
     - **السبب:** دوال `calculateIEP` و`aggregateOrders` و`getTrades` محمية حرفياً في الاختبارات؛ أي تطوير أو مطابقة لقمة الدفتر مع `Younit BBO` أو قناة البث اللحظي `/api/realtime/stream` يتم عبر دوال مستقلة خارج الكتلة المحمية (`reconcileDepthPayload` و`fetchAndBuildAccurateDepth` و`RealtimeSymbolHub`).
+17. **منع التجمّد في الأسهم عالية السيولة وحماية خادم `Render` (`engine/younit.js`, `server.js`, `public/app.js`, `engine/quant.js`):**
+    - **السبب:** يُمنع إطلاق `tradeListeners`/`SSE` لكل صفقة أثناء `update.isSnapshot()` أو اشتراك `ts{secId}` الكامل في `WatchlistAutoTracker` و`/api/halan/watchlist-quotes` (استخدم `subscribeMarketQuotes` فقط)، كما يُمنع تشغيل `orderFlowOnly` متزامناً مع أول تحميل للشارت والعمق (مؤجل `2500ms` بأحادية التزامن) أو تمرير `rawBids/rawAsks` لدالة `calculateIEP` بدلاً من `aggBids/aggAsks`؛ مع وجوب بقاء `buf.trades.length <= 6000` صارماً في كل خطوة زمنية (حتى أثناء اللقطة الأولية عبر `_snapPending`).
 
 ---
 
@@ -175,7 +177,7 @@
 
 قبل اعتبار أي تعديل ناجحاً، يجب تشغيل الأوامر التالية معزولةً (`EGX_DRY_RUN=1` و`EGX_DATA_DIR` مؤقت) من المسار `C:\Users\cavo center\Desktop\REA` والتأكد من نجاحها بنسبة `100%`:
 
-1. **الاختبار الديناميكي الشامل القابل لإعادة الاستخدام (`8/8`):**
+1. **الاختبار الديناميكي الشامل القابل لإعادة الاستخدام (`9/9`):**
    - `node tests/dynamic_audit_regression_test.js`
 2. **فحص الصياغة وترقيات الشارت والموبايل والسيولة (`6/6`):**
    - `node -c server.js && node -c public/app.js && node -c public/chart-engine.js`
@@ -308,4 +310,4 @@
     - **تسريع المحرك الكمي و`Render` (`engine/quant.js`, `server.js`):** تحليل شريط الصفقات في `analyzeTapeMicrostructure` بدون استنساخ المصفوفات أو إنشاء `12,000` `Set`، وتحويل قوائم المراقبة إلى `subscribeMarketQuotes` الخفيف، وتجميع رشقات التداولات السريعة في `RealtimeSymbolHub` عبر `trades_batch` (`40ms` بعد `0ms` أول صفقة)، ودفع `quote` و`trades_snapshot` (`250` صفقة) مع ترحيل `orderFlowOnly` بعد `2500ms` بأحادية التزامن وبث تحديثه عبر `SSE`، وحساب `IEP` من `aggBids/aggAsks`، وقراءة `HistoricalStore` أولاً في `/api/candles` مع مهلة `900ms` للتحديث بالخلفية وتفعيل `preferLocalDaily` في `/api/ai/quant-analysis` (دون أي مساس بالدوال الثلاث المحمية في `HalanBrokerage`).
     - **سلاسة `60fps` في الواجهة (`public/app.js`, `public/index.html`):** تجميع أحداث `trade` و`trades_batch` بإطار الرسم `requestAnimationFrame` (`queueStreamTradesClient`)، وإضافة مسار الدمج السريع `O(k)` ووسم `_sortedDesc` لمنع الفرز المزدوج، واستخدام منسقات `Intl.NumberFormat` المخبأة وتنسيق `extractTicketNumClient` بدون Regex، وتفادي اختناق الـ `6` اتصالات في `selectStockForChart` (`4` طلبات فورية + تأجيل `140ms` للتحليل الكمي و`320ms` لاستكمال الـ `6000` صفقة)، وتحديث كسر الكاش إلى `?v=26.3`.
   - **قاعدة منع التراجع `#17` (High-Liquidity Anti-Freeze & Render Shield):** يُمنع إطلاق `tradeListeners`/`SSE` لكل صفقة أثناء `update.isSnapshot()` أو سحب `ts{secId}` للـ Watchlist أو تشغيل `orderFlowOnly` متزامناً مع أول تحميل للشارت والعمق؛ مع وجوب إبقاء `buf.trades.length <= 6000` صارماً في كل خطوة زمنية (حتى أثناء اللقطة) لتوافقه مع عقود `younit_hybrid` و`E2E`.
-  - **التحقق الشامل:** إضافة `Group [9]` (محاكاة `10,000` صفقة مفردة في اللقطة + تحليل كمي لـ `6,000` صفقة + التحقق من `calculateIEP` المجمع) واجتياز `dynamic_audit_regression_test.js` (`9/9`)، و`pro_chart_upgrades_test.js` (`6/6`)، و`trades_matching_test.js`، و`younit_hybrid_test.js`، و`ui_ergonomics_audit.js` (`9/9`)، و`tests/e2e/runner.js` (`275/275`)، ومطابقة `100%` للدوال الثلاث المحمية (`calculateIEP`/`aggregateOrders`/`getTrades`).
+  - **التحقق الشامل:** إضافة `Group [9]` (محاكاة `10,000` صفقة مفردة في اللقطة + تحليل كمي لـ `6,000` صفقة + التحقق من `calculateIEP` المجمع) واجتياز `dynamic_audit_regression_test.js` (`9/9`)، و`pro_chart_upgrades_test.js` (`6/6`)، و`trades_matching_test.js`، و`younit_hybrid_test.js`، و`ui_ergonomics_audit.js` (`9/9`)، و`tests/e2e/runner.js` (`275/275`)، ومطابقة `100%` للدوال الثلاث المحمية (`calculateIEP`/`aggregateOrders`/`getTrades`) (الالتزام `f7f6409` والنسخة الاحتياطية الكاملة `C:\Users\cavo center\Desktop\REA_Backups\REA_Backup_2026-12-07_f7f6409.zip`).
