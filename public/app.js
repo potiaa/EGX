@@ -375,6 +375,26 @@ function setAuthToken(token, remember = false) {
   } catch (e) {}
 }
 
+let isPlatformLocked = false;
+let _last429ToastAt = 0;
+
+function handleProtectedFetchStatus(res) {
+  if (!res) return false;
+  if (res.status === 401) {
+    if (!isPlatformLocked) lockPlatformNow();
+    return false;
+  }
+  if (res.status === 429) {
+    const now = Date.now();
+    if (now - _last429ToastAt > 15000 && typeof showToast === 'function') {
+      _last429ToastAt = now;
+      showToast('⏳ تم بلوغ الحد المؤقت للطلبات — جاري التهدئة التلقائية');
+    }
+    return false;
+  }
+  return res.ok;
+}
+
 function getAuthHeaders(extra = {}) {
   const token = getAuthToken();
   return token ? { ...extra, 'Authorization': `Bearer ${token}` } : { ...extra };
@@ -392,6 +412,7 @@ async function initSecurityGate() {
       const data = await res.json();
       if (data && data.valid) {
         sessionAuthToken = token;
+        isPlatformLocked = false;
         if (gateEl) gateEl.style.display = 'none';
         startApplication();
         return;
@@ -439,6 +460,7 @@ async function submitGatePin() {
     const data = await res.json();
 
     if (data && data.success) {
+      isPlatformLocked = false;
       if (data.token) {
         setAuthToken(data.token, remember);
       }
@@ -462,6 +484,7 @@ async function submitGatePin() {
 }
 
 function lockPlatformNow() {
+  isPlatformLocked = true;
   setAuthToken('', false);
   const gateEl = document.getElementById('mandatoryPinGate');
   if (gateEl) {
@@ -508,7 +531,9 @@ function startApplication() {
     }
   };
   const shouldRunSmartPoll = (key, closedIntervalMs = 60000) => {
-    if (document.hidden) return false;
+    if (document.hidden || isPlatformLocked) return false;
+    const gateEl = document.getElementById('mandatoryPinGate');
+    if (gateEl && gateEl.style.display === 'flex') return false;
     if (isEgxLivePollingWindow()) return true;
     const now = Date.now();
     const last = _smartPollLastRun.get(key) || 0;
@@ -559,7 +584,7 @@ function startApplication() {
   });
 
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) {
+    if (!document.hidden && !isPlatformLocked) {
       updateMarketStatusDisplay();
       if (typeof CustomChartEngine !== 'undefined' && CustomChartEngine.isErrorState) {
         CustomChartEngine.clearChartError();
@@ -574,7 +599,7 @@ function startApplication() {
   // تحديث عداد وحالة جلسة السوق الرسمية ثانية بثانية (فقط عند ظهور التبويب لتوفير المعالج والبطارية)
   updateMarketStatusDisplay();
   setInterval(() => {
-    if (!document.hidden) updateMarketStatusDisplay();
+    if (!document.hidden && !isPlatformLocked) updateMarketStatusDisplay();
   }, 1000);
 }
 
@@ -633,7 +658,7 @@ function saveWatchlistsState() {
       headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(active.symbols)
     })
-    .then(r => r.ok ? r.json() : null)
+    .then(r => handleProtectedFetchStatus(r) ? r.json() : null)
     .then(res => {
       if (res && res.version) {
         clientWatchlistVersion = Number(res.version);
@@ -1484,6 +1509,7 @@ function selectStockForChart(symbol) {
   prevOrdersMap.clear();
   prevOrdersSymbol = cleanSym;
   if (!isIdx && (!_preCache || !_preCache.depth)) {
+    hideSpoofMeterCard();
     const _dbLoading = document.getElementById('depthGridBody');
     if (_dbLoading) _dbLoading.innerHTML = `<tr><td colspan="4" class="empty-depth" style="color:#38bdf8;">⏳ جاري تحميل دفتر الأوامر لسهم ${safeLoadingSym}...</td></tr>`;
     const _tbBids = document.getElementById('totalBidsCount');
@@ -2243,7 +2269,7 @@ async function executeExcelDownload() {
   closeExcelModal();
   try {
     const res = await fetch(url, { headers: getAuthHeaders() });
-    if (!res.ok) return;
+    if (!handleProtectedFetchStatus(res)) return;
     const blob = await res.blob();
     const blobUrl = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -3281,16 +3307,28 @@ function clearIndexDepthAndTrades() {
   if (totalBidsEl) totalBidsEl.innerText = '--';
   if (totalAsksEl) totalAsksEl.innerText = '--';
 
+function hideSpoofMeterCard() {
+  const spoofCardEl = document.getElementById('spoofMeterCard');
   const fillValEl = document.getElementById('spoofFillVal');
   const pullValEl = document.getElementById('spoofPullVal');
   const fillBarEl = document.getElementById('spoofFillBar');
   const pullBarEl = document.getElementById('spoofPullBar');
   const trapAlertEl = document.getElementById('spoofTrapAlert');
+  if (spoofCardEl) {
+    spoofCardEl.classList.add('hidden');
+    spoofCardEl.setAttribute('aria-hidden', 'true');
+  }
   if (fillValEl) fillValEl.innerText = '--';
   if (pullValEl) pullValEl.innerText = '--';
   if (fillBarEl) { fillBarEl.style.width = '50%'; fillBarEl.innerText = ''; }
   if (pullBarEl) { pullBarEl.style.width = '50%'; pullBarEl.innerText = ''; }
-  if (trapAlertEl) trapAlertEl.classList.add('hidden');
+  if (trapAlertEl) {
+    trapAlertEl.innerText = '';
+    trapAlertEl.classList.add('hidden');
+  }
+}
+
+  hideSpoofMeterCard();
 
   const priceEls = [document.getElementById('iepMainPrice'), document.getElementById('dock_iepMainPrice')].filter(Boolean);
   priceEls.forEach(el => { el.innerText = '--'; });
@@ -3357,26 +3395,43 @@ async function refreshTradesTape() {
     if (res && res.symbol && res.symbol.toUpperCase() !== activeClean.toUpperCase()) return;
     if (res && res.success && Array.isArray(res.trades)) {
       let mergedTrades = res.trades;
+      let needsGapBackfill = false;
       if (hasExistingForSym && res.trades.length > 0 && lastTradesList.length > 0) {
         const mkKey = (t) => t ? `${t.orderNumber || ''}_${t.time}_${t.price}_${t.qty}_${t.type}` : '';
-        const seenHead = new Set();
+        const existingKeyCounts = new Map();
         const headCheckLimit = Math.min(lastTradesList.length, 300);
         for (let i = 0; i < headCheckLimit; i++) {
-          seenHead.add(mkKey(lastTradesList[i]));
+          const hk = mkKey(lastTradesList[i]);
+          if (hk) existingKeyCounts.set(hk, (existingKeyCounts.get(hk) || 0) + 1);
         }
         const incomingNew = [];
+        let foundOverlap = false;
         for (let i = 0; i < res.trades.length; i++) {
           const item = res.trades[i];
           const k = mkKey(item);
-          if (seenHead.has(k)) break;
-          seenHead.add(k);
+          const remCount = k ? (existingKeyCounts.get(k) || 0) : 0;
+          if (remCount > 0) {
+            foundOverlap = true;
+            break;
+          }
           incomingNew.push(item);
+        }
+        if (res.trades.length >= 150 && !foundOverlap) {
+          needsGapBackfill = true;
         }
         mergedTrades = incomingNew.length > 0
           ? incomingNew.concat(lastTradesList).slice(0, 6000)
           : lastTradesList;
       } else if (hasExistingForSym && res.trades.length === 0) {
         mergedTrades = lastTradesList;
+      }
+      if (needsGapBackfill) {
+        const fullRes = await fetchWithTimeout(`/api/halan/trades?symbol=${encodeURIComponent(sym)}&limit=6000`, { signal: getSymbolSignal() }, 20000)
+          .then(r => r.json())
+          .catch(() => null);
+        if (fullRes && fullRes.success && Array.isArray(fullRes.trades) && fullRes.trades.length > 0 && sym === currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim() && reqSeq === symbolSwitchSeq) {
+          mergedTrades = fullRes.trades;
+        }
       }
       lastTradesSymbol = sym;
       getClientSymbolCache(sym).trades = mergedTrades;
@@ -3560,7 +3615,7 @@ function renderDepthBook(data) {
 
   if (fillValEl && pullValEl && fillBarEl && pullBarEl) {
     const of = data.orderFlow;
-    const hasFlow = Boolean(of && ((Number(of.matchedQty || 0) + Number(of.withdrawnQty || 0)) > 0 || Number(of.totalPlacedQty || 0) > 0));
+    const hasFlow = Boolean(of && ((Number(of.matchedQty || 0) + Number(of.withdrawnQty || 0)) > 0 || Number(of.totalPlacedQty || 0) > 0 || Number(of.totalEvents || 0) > 0));
     const hasBook = totBid > 0 || totAsk > 0;
     if (spoofCardEl) {
       if (hasFlow) {
@@ -3578,7 +3633,7 @@ function renderDepthBook(data) {
       fillBarEl.innerText = 'بانتظار الدفتر';
       pullBarEl.style.width = '0%';
       pullBarEl.innerText = '';
-      if (trapAlertEl) trapAlertEl.classList.add('hidden');
+      if (trapAlertEl) { trapAlertEl.innerText = ''; trapAlertEl.classList.add('hidden'); }
     } else {
       let fillPct = 100;
       let spoofPct = 0;
@@ -3590,19 +3645,26 @@ function renderDepthBook(data) {
         fillPct = Math.round((of.matchedQty / totOf) * 100);
         spoofPct = 100 - fillPct;
       }
+      const sumW = fillPct + spoofPct;
+      const fillW = sumW > 100 ? Math.round((fillPct / sumW) * 100) : fillPct;
+      const pullW = sumW > 100 ? (100 - fillW) : spoofPct;
       fillValEl.innerText = `${fillPct}%`;
       pullValEl.innerText = `${spoofPct}%`;
-      fillBarEl.style.width = `${fillPct}%`;
+      fillBarEl.style.width = `${fillW}%`;
       fillBarEl.innerText = fillPct >= 20 ? `تنفيذ ${fillPct}%` : '';
-      pullBarEl.style.width = `${spoofPct}%`;
+      pullBarEl.style.width = `${pullW}%`;
       pullBarEl.innerText = spoofPct >= 20 ? `سحب ${spoofPct}%` : '';
 
       if (trapAlertEl) {
         const curChg = typeof currentStockChangePct === 'number' ? currentStockChangePct : 0;
         const isNearLimit = curChg >= 8.8 || curChg <= -8.8;
         if (spoofPct >= 40 || (isNearLimit && spoofPct >= 30)) {
+          trapAlertEl.innerText = isNearLimit
+            ? `⚠️ تحذير فخ سقف سعري: سحب أوامر وهمية بنسبة ${spoofPct}% قرب الحد السعري`
+            : `⚠️ تحذير تلاعب مرتفع: سحب أوامر وهمية بنسبة ${spoofPct}% في الدفتر`;
           trapAlertEl.classList.remove('hidden');
         } else {
+          trapAlertEl.innerText = '';
           trapAlertEl.classList.add('hidden');
         }
       }
@@ -4237,7 +4299,7 @@ async function refreshQuantAnalysis() {
       `/api/ai/quant-analysis?symbol=${encodeURIComponent(sym)}`,
       { signal: getSymbolSignal(), headers: getAuthHeaders() },
       7000
-    ).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    ).then(r => (handleProtectedFetchStatus(r) ? r.json() : null)).catch(() => null);
     if (!res || !res.success || !res.analysis) return;
 
     const activeClean = (currentChartSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
@@ -4389,8 +4451,8 @@ async function refreshAlphaScanner() {
   body.innerHTML = 'جاري مسح الأسهم النشطة...';
   try {
     const res = await fetchWithTimeout('/api/ai/alpha-scanner', { headers: getAuthHeaders() }, 7000)
-      .then(r => (r.ok ? r.json() : null))
-      .catch(() => fetchWithTimeout('/api/ai/alpha-scanner', { headers: getAuthHeaders() }, 7000).then(r => (r.ok ? r.json() : null)));
+      .then(r => (handleProtectedFetchStatus(r) ? r.json() : null))
+      .catch(() => fetchWithTimeout('/api/ai/alpha-scanner', { headers: getAuthHeaders() }, 7000).then(r => (handleProtectedFetchStatus(r) ? r.json() : null)));
     const ops = (res && res.opportunities) || [];
     if (!ops.length) {
       body.innerHTML = '<div style="color:var(--text-muted); text-align:center; padding:20px;">لا توجد أسهم مرصودة في الجلسة حالياً — افتح أسهماً أو انتظر نبضة الجلسة.</div>';
@@ -4524,11 +4586,16 @@ async function rateCopilotReply(requestId, rating, btn) {
   const parent = btn.closest('.copilot-feedback-row');
   try {
     btn.disabled = true;
-    const res = await fetch('/api/ai/feedback', {
+    const rawRes = await fetch('/api/ai/feedback', {
       method: 'POST',
       headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ requestId, rating })
-    }).then(r => r.json());
+    });
+    if (!handleProtectedFetchStatus(rawRes)) {
+      btn.disabled = false;
+      return;
+    }
+    const res = await rawRes.json();
     if (res && (res.ok || res.success || res.status === 200)) {
       if (parent) {
         parent.innerHTML = `<span class="copilot-fb-success">✓ تم إرسال تقييمك بنجاح إلى Coarena (${rating === 'up' ? '👍 دقيق' : '👎 غير دقيق'})</span>`;

@@ -16,7 +16,7 @@
 
 ---
 
-## الدفعة 2: الأخطاء العالية في الخادم والمحركات (`Batch 2 — High #8 to #17`)
+## الدفعة 2: الأخطاء العالية في الخادم والمحركات (`Batch 2 — High #8 to #17` — الالتزام `689546f`)
 - [x] **High #8:** إزالة الثقة بترويسة `Render-Proxy-TTL` القابلة للتزوير في `getClientIp` وتنظيف `PIN_ATTEMPTS_MAP` (`server.js`).
 - [x] **High #9:** مزامنة `process.env.APP_PIN` في الذاكرة وعلى `Render` بعد `/api/change-pin` لمنع قفل `401` الفوري (`server.js`).
 - [x] **High #10:** إضافة بديل `fetchEgxMarketSnapshotViaWs` لقائمة أعلى 20 سهماً في `/api/ai/session-pulse` على `Render` (`server.js`).
@@ -30,18 +30,18 @@
 ---
 
 ## الدفعة 3: الأخطاء العالية في الواجهة والشارت مع مسار Hallmark الكامل (`Batch 3 — High #18 to #30`)
-- [ ] **High #18:** إصلاح دمج الصفقات التراكمي `refreshTradesTape()` وحالات الفجوات (`public/app.js`).
-- [ ] **High #19:** إصلاح بطاقة `#spoofMeterCard` ومربع `#spoofTrapAlert` وحقل `totalPlacedQty` (`public/index.html`, `public/app.js`, `engine/infra.js`).
-- [ ] **High #20:** توحيد وتصحيح سلم `z-index` وتراكب الشرائط والنوافذ على الديسكتوب وموبايل `Honor Magic 8 Pro 427×933` (`public/style.css`).
-- [ ] **High #21:** معالجة استجابات `401/429` في الواجهة وإيقاف المؤقتات الخلفية عند `lockPlatformNow()` (`public/app.js`).
-- [ ] **High #22:** إبطال طلبات `quant-worker` القديمة عند إصابة الكاش أو المسح وإضافة `onerror` (`public/chart-engine.js`, `public/quant-worker.js`).
-- [ ] **High #23:** توحيد سلوك `Heikin Ashi` مع `SESSION` والشمعة اليومية ومقياس العرض (`public/chart-engine.js`).
-- [ ] **High #24 & #25:** تحديث مسار `VIP` الاحتياطي بالخيط الرئيسي واحترام ألوان المستخدم وتصحيح معادلة `VIP RS vs EGX30` (`public/chart-engine.js`, `public/quant-worker.js`).
-- [ ] **High #26:** معالجة إزاحة `Ichimoku +26` على شاشة الموبايل وتحديث `OHLC` والنبضات اللحظية (`public/chart-engine.js`).
-- [ ] **High #27:** استبدال `-7200` بحساب التوقيت الصيفي وتحديث دلو `SESSION` الكامل في `syncIntradayWicksFromTrades` (`public/chart-engine.js`).
-- [ ] **High #28:** تثبيت حاوية فقاعات تنبيه السعر `_positionAlertBubble` وإعادة التموضع عند تغيير عرض الشاشة (`public/chart-engine.js`).
-- [ ] **High #29:** إصلاح سباق `RAF` وتسرب `scaleMargins` وحفظ `scrollToRealTimeNow` وحدث `window.mouseup` (`public/chart-engine.js`).
-- [ ] **High #30:** إصلاح مقابض أدوات الرسم وعكس `ray` ومفاتيح `visibility` الزمنية (`public/chart-engine.js`).
+- [x] **High #18:** إصلاح دمج الصفقات التراكمي `refreshTradesTape()` وحالات الفجوات (`public/app.js`).
+- [x] **High #19:** إصلاح بطاقة `#spoofMeterCard` ومربع `#spoofTrapAlert` وحقل `totalPlacedQty` (`public/app.js`, `engine/infra.js`).
+- [x] **High #20:** توحيد وتصحيح سلم `z-index` وتراكب الشرائط والنوافذ على الديسكتوب وموبايل `Honor Magic 8 Pro 427×933` (`public/style.css`).
+- [x] **High #21:** معالجة استجابات `401/429` في الواجهة وإيقاف المؤقتات الخلفية عند `lockPlatformNow()` (`public/app.js`).
+- [x] **High #22:** إبطال طلبات `quant-worker` القديمة عند إصابة الكاش أو المسح وإضافة `onerror` (`public/chart-engine.js`).
+- [x] **High #23:** توحيد سلوك `Heikin Ashi` مع `SESSION` والشمعة اليومية ومقياس العرض (`public/chart-engine.js`).
+- [x] **High #24 & #25:** تحديث مسار `VIP` الاحتياطي بالخيط الرئيسي واحترام ألوان المستخدم وتصحيح معادلة `VIP RS vs EGX30` (`public/chart-engine.js`, `public/quant-worker.js`).
+- [x] **High #26:** معالجة إزاحة `Ichimoku +26` على شاشة الموبايل وتحديث `OHLC` والنبضات اللحظية (`public/chart-engine.js`).
+- [x] **High #27:** استبدال `-7200` بحساب التوقيت الصيفي وتحديث دلو `SESSION` الكامل في `syncIntradayWicksFromTrades` (`public/chart-engine.js`).
+- [x] **High #28:** تثبيت حاوية فقاعات تنبيه السعر `_positionAlertBubble` وإعادة التموضع عند تغيير عرض الشاشة (`public/chart-engine.js`).
+- [x] **High #29:** إصلاح سباق `RAF` وتسرب `scaleMargins` وحفظ `scrollToRealTimeNow` وحدث `window.mouseup` (`public/chart-engine.js`).
+- [x] **High #30:** إصلاح مقابض أدوات الرسم وعكس `ray` ومفاتيح `visibility` الزمنية (`public/chart-engine.js`).
 
 ---
 

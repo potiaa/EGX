@@ -91,7 +91,12 @@ self.onmessage = function (e) {
         result: { minP, maxP, step, bins, maxBinVol, pocIdx, pocPrice, vahIdx: highIdx, valIdx: lowIdx, vahPrice, valPrice }
       });
     } else if (type === 'CALC_VIP_SERIES') {
-      const { candles = [], egx30ReturnPct = 0, sqzPeriod = 20, rvolSpike = 2.0 } = payload || {};
+      const { candles = [], egx30ReturnPct = 0, sqzPeriod = 20, rvolSpike = 2.0, colors = {} } = payload || {};
+      const cvdUpColor = colors.cvdUp || 'rgba(16, 185, 129, 0.7)';
+      const cvdDownColor = colors.cvdDown || 'rgba(239, 68, 68, 0.7)';
+      const rvolSpikeColor = colors.rvolSpikeColor || '#fbbf24';
+      const sqzUpColor = colors.sqzUpColor || '#10b981';
+      const sqzDownColor = colors.sqzDownColor || '#ef4444';
       const cvd = [];
       const rvol = [];
       const squeeze = [];
@@ -101,14 +106,16 @@ self.onmessage = function (e) {
       let runningCvd = 0;
       const vols = candles.map(c => Number(c.volume || 0));
       const rvolPeriod = 20;
-      let rvolWinSum = 0;
+      let rvolPrevSum = 0;
       const latestDayKey = candles.length ? getCairoDateKeyWorker(Number(candles[candles.length - 1].time)) : '';
       let latestDayBaseClose = 0;
       let latestDayFirstIdx = Math.max(0, candles.length - 1);
       for (let k = 0; k < candles.length; k++) {
         if (getCairoDateKeyWorker(Number(candles[k].time)) === latestDayKey) {
           latestDayFirstIdx = k;
-          latestDayBaseClose = Number(candles[k].open || candles[k].close || 0);
+          latestDayBaseClose = k > 0
+            ? Number(candles[k - 1].close || candles[k].open || candles[k].close || 0)
+            : Number(candles[k].open || candles[k].close || 0);
           break;
         }
       }
@@ -140,18 +147,18 @@ self.onmessage = function (e) {
         cvd.push({
           time: tSec,
           value: runningCvd,
-          color: delta >= 0 ? 'rgba(16, 185, 129, 0.7)' : 'rgba(239, 68, 68, 0.7)'
+          color: delta >= 0 ? cvdUpColor : cvdDownColor
         });
 
-        rvolWinSum += vols[i];
-        if (i >= rvolPeriod) rvolWinSum -= vols[i - rvolPeriod];
-        const winLen = Math.min(i + 1, rvolPeriod);
-        const rollingAvgVol = winLen > 0 ? (rvolWinSum / winLen) : 0;
+        const prevWinLen = Math.min(i, rvolPeriod);
+        const rollingAvgVol = prevWinLen > 0 ? (rvolPrevSum / prevWinLen) : vols[i];
         const rv = rollingAvgVol > 0 ? Number((vols[i] / rollingAvgVol).toFixed(2)) : 1;
+        rvolPrevSum += vols[i];
+        if (i >= rvolPeriod) rvolPrevSum -= vols[i - rvolPeriod];
         rvol.push({
           time: tSec,
           value: rv,
-          color: rv >= rvolSpike ? '#fbbf24' : (rv >= 1.2 ? '#38bdf8' : 'rgba(148, 163, 184, 0.45)')
+          color: rv >= rvolSpike ? rvolSpikeColor : (rv >= 1.2 ? '#38bdf8' : 'rgba(148, 163, 184, 0.45)')
         });
 
         const dKey = getCairoDateKeyWorker(tSec);
@@ -161,8 +168,8 @@ self.onmessage = function (e) {
           const dayProgress = candles.length - 1 > latestDayFirstIdx ? ((i - latestDayFirstIdx) / latestDaySpan) : 1;
           rsVal = curDayRet - (Number(egx30ReturnPct || 0) * dayProgress);
         } else {
-          const openBar = Number(c.open || prevClBar || clBar);
-          rsVal = openBar > 0 ? (((clBar - openBar) / openBar) * 100) : 0;
+          const baseBar = i > 0 ? Number(candles[i - 1].close || c.open || clBar) : Number(c.open || clBar);
+          rsVal = baseBar > 0 ? (((clBar - baseBar) / baseBar) * 100) : 0;
         }
         rs.push({
           time: tSec,
@@ -222,7 +229,7 @@ self.onmessage = function (e) {
             time: tSec,
             value: mom,
             isSqueezed,
-            color: mom >= 0 ? (isSqueezed ? '#34d399' : '#10b981') : '#ef4444'
+            color: mom >= 0 ? sqzUpColor : sqzDownColor
           });
         }
       }

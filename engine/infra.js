@@ -349,6 +349,7 @@ const OrderFlowAnalyzer = {
       largeOrdersPlaced: 0,
       largeOrdersExecuted: 0,
       largeOrdersPulled: 0,
+      totalPlacedQty: 0,
       fillRatePct: 0,
       buyFillRatePct: 0,
       sellFillRatePct: 0,
@@ -415,6 +416,7 @@ const OrderFlowAnalyzer = {
 
     const totalExecuted = stats.matchedQty + stats.partialFillQty;
     const totalCancelled = stats.withdrawnQty + stats.expiredQty;
+    stats.totalPlacedQty = totalExecuted + totalCancelled + stats.openQty;
     const denom = totalExecuted + totalCancelled;
     stats.fillRatePct = denom > 0 ? Number(((totalExecuted / denom) * 100).toFixed(2)) : 0;
 
