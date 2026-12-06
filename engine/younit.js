@@ -1126,12 +1126,15 @@ const YounitEngine = {
         const rawHt = halanTrades[i];
         if (!rawHt) continue;
         let normTime = Number(rawHt.time || 0) || nowMs;
-        if (rawHt.source !== 'YOUNIT_LIVE' && normTime > nowMs + 1800000 && normTime < nowMs + 5 * 3600000) {
+        let wasNormalized = Boolean(rawHt._timeNormalized);
+        if (rawHt.source !== 'YOUNIT_LIVE' && !wasNormalized) {
           normTime -= getCairoOffsetSec(normTime) * 1000;
+          wasNormalized = true;
         }
         const ht = {
           ...rawHt,
           time: normTime,
+          _timeNormalized: wasNormalized,
           orderNumber: rawHt.orderNumber || rawHt.ticket
         };
         const tKey = String(ht.orderNumber || ht.ticket || `${ht.timeStr || ''}_${ht.price}_${ht.qty}_${ht.type}`);

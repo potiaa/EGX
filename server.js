@@ -18,6 +18,7 @@ const {
   isDryRunMode,
   cleanEgxSymbol,
   getCairoNow,
+  getCairoOffsetSec,
   fastCairoParts,
   getEgxMarketPhase,
   isEgxContinuousTradingNow,
@@ -3298,7 +3299,7 @@ async function enrichCandlesWithHalanRealtime(symbol, interval, candles) {
         const rawT = Number(tr.time || 0);
         if (tp <= 0 || rawT <= 0) continue;
         let tSec = rawT > 1e11 ? Math.floor(rawT / 1000) : Math.floor(rawT);
-        if (tr.source !== 'YOUNIT_LIVE') {
+        if (tr.source !== 'YOUNIT_LIVE' && !tr._timeNormalized) {
           tSec -= getCairoOffsetSec(tSec);
         }
         const trFmt = TV_CAIRO_FORMATTER.format(new Date(tSec * 1000));
@@ -3708,7 +3709,7 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://s3-symbol-logo.tradingview.com https:; connect-src 'self' https: wss:; worker-src 'self' blob:; frame-ancestors 'self'; object-src 'none'; base-uri 'self'"
+    "default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://s3-symbol-logo.tradingview.com https:; connect-src 'self' https: wss:; worker-src 'self' blob:; frame-src 'self' https://s.tradingview.com https://*.tradingview.com; frame-ancestors 'self'; object-src 'none'; base-uri 'self'"
   );
 
   let reqUrl;

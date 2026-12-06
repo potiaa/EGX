@@ -85,6 +85,19 @@ const CustomChartEngine = {
     };
   },
 
+  getCairoOffsetSecFrontend(unixSec) {
+    const raw = Number(unixSec);
+    const sec = (Number.isFinite(raw) && raw > 0) ? (raw > 1e11 ? Math.floor(raw / 1000) : Math.floor(raw)) : Math.floor(Date.now() / 1000);
+    try {
+      const p = this.getCairoPartsFrontend(sec);
+      const [yy, mm, dd] = p.dateStr.split('-').map(Number);
+      const cairoUtcMs = Date.UTC(yy, mm - 1, dd, p.hh, p.mi, sec % 60);
+      return Math.round((cairoUtcMs - sec * 1000) / 1000);
+    } catch (e) {
+      return 7200;
+    }
+  },
+
   initQuantWorkerListener() {
     if (!this.quantWorker || this._workerListenerBound) return;
     this._workerListenerBound = true;
@@ -257,6 +270,20 @@ const CustomChartEngine = {
       return this.sessionLineSeries;
     }
     return this.candleSeries;
+  },
+
+  _removePriceLineSafe(lineEntry) {
+    if (!lineEntry) return;
+    const lineObj = lineEntry.line || lineEntry;
+    const owner = lineEntry.series || null;
+    const targets = owner ? [owner, this.candleSeries, this.sessionLineSeries] : [this.candleSeries, this.sessionLineSeries];
+    const seen = new Set();
+    for (const s of targets) {
+      if (s && !seen.has(s) && typeof s.removePriceLine === 'function') {
+        seen.add(s);
+        try { s.removePriceLine(lineObj); } catch (e) {}
+      }
+    }
   },
 
   syncViewScalePrefs(capturePrice = false) {
@@ -1174,8 +1201,8 @@ const CustomChartEngine = {
   // تغذية الشموع التاريخية واللحظية
 
   clearTradePriceLines() {
-    if (this.candleSeries && Array.isArray(this.tradePriceLines)) {
-      this.tradePriceLines.forEach(l => { try { this.candleSeries.removePriceLine(l); } catch (e) {} });
+    if (Array.isArray(this.tradePriceLines)) {
+      this.tradePriceLines.forEach(l => this._removePriceLineSafe(l));
     }
     this.tradePriceLines = [];
   },
@@ -1403,6 +1430,8 @@ const CustomChartEngine = {
       finalCandles = this.calcHeikinAshi(formattedCandles);
     }
     const isSessionTrend = String(this.activeInterval || '').toUpperCase() === 'SESSION';
+    const wasSessionTrend = Boolean(this._isSessionTrendMode);
+    this._isSessionTrendMode = isSessionTrend;
     const activeSeries = this.getActiveMainSeries();
     const viewPrefs = this.loadChartViewPrefs();
     this._liquidityZonesCache = null;
@@ -1549,9 +1578,24 @@ const CustomChartEngine = {
           });
         } catch (e) {}
         try {
-          if (this.candleSeries) this.candleSeries.priceScale().applyOptions({ autoScale: true });
+          if (activeSeries) activeSeries.priceScale().applyOptions({ autoScale: true });
+          else if (this.candleSeries) this.candleSeries.priceScale().applyOptions({ autoScale: true });
         } catch (e) {}
       }
+    }
+
+    if (wasSessionTrend !== isSessionTrend) {
+      try {
+        if (this.currentSymbol && typeof this._lastAlertsList !== 'undefined') {
+          this.syncSymbolAlerts(this._lastAlertsList);
+        }
+        if (this._lastTradeSetup) {
+          const prevSig = this._lastTradeOverlaySig;
+          this._lastTradeOverlaySig = null;
+          this.setTradeSetupOverlay(this._lastTradeSetup);
+          if (!this._lastTradeOverlaySig) this._lastTradeOverlaySig = prevSig;
+        }
+      } catch (e) {}
     }
 
     try { this.updateIndicatorsLegend(); } catch (e) {}
@@ -1879,7 +1923,8 @@ const CustomChartEngine = {
 
     const lastBar = this.candlesData[this.candlesData.length - 1];
     if (!lastBar) return false;
-    const minWindowSec = Number(lastBar.time) - stepSec;
+    const prevLastTime = Number(lastBar.time);
+    const minWindowSec = prevLastTime - stepSec;
     const nowSec = Math.floor(Date.now() / 1000);
     const curDay = this.getCairoPartsFrontend(lastBar.time).dateStr;
 
@@ -1891,11 +1936,11 @@ const CustomChartEngine = {
       const rawT = Number(tr.time || 0);
       if (tp <= 0 || rawT <= 0) continue;
       let tSec = rawT > 1e11 ? Math.floor(rawT / 1000) : Math.floor(rawT);
-      if (tr.source !== 'YOUNIT_LIVE' && streamSource !== 'YOUNIT_LIVE' && tSec > nowSec + 1800) {
-        tSec -= 7200;
+      if (tr.source !== 'YOUNIT_LIVE' && streamSource !== 'YOUNIT_LIVE' && !tr._timeNormalized && tSec > nowSec + 1800) {
+        tSec -= this.getCairoOffsetSecFrontend(tSec);
       }
       if (tSec < minWindowSec) continue;
-      if (this.getCairoPartsFrontend(tSec).dateStr !== curDay && tSec < Number(lastBar.time)) continue;
+      if (this.getCairoPartsFrontend(tSec).dateStr !== curDay && tSec < prevLastTime) continue;
       bucketTrades.push({ tSec, price: tp, qty: Number(tr.qty || 0) });
     }
     if (!bucketTrades.length) return false;
@@ -1938,34 +1983,66 @@ const CustomChartEngine = {
     }
 
     if (didMutate) {
-      try {
-        const sortedTimes = Array.from(touchedBuckets).sort((a, b) => a - b);
+      const sortedTimes = Array.from(touchedBuckets).sort((a, b) => a - b);
+      const touchedEarlierBar = sortedTimes.some(bt => bt < prevLastTime);
+      if (touchedEarlierBar) {
+        const candlesForSeries = (this.activeCandleType === 'heikin_ashi') ? this.calcHeikinAshi(this.candlesData) : this.candlesData;
+        try {
+          this.candleSeries.setData(candlesForSeries.map(c => ({
+            time: Number(c.time),
+            open: Number(c.open),
+            high: Number(c.high),
+            low: Number(c.low),
+            close: Number(c.close)
+          })));
+        } catch (e) {}
+        if (tf === 'SESSION' && this.sessionLineSeries) {
+          try {
+            this.sessionLineSeries.setData(this.candlesData.map(c => ({ time: Number(c.time), value: Number(c.close) })));
+          } catch (e) {}
+        }
+        if (this.volumeSeries && this.activeIndicators.volume) {
+          try {
+            this.volumeSeries.setData(this.candlesData.map(c => ({
+              time: Number(c.time),
+              value: Number(c.volume || 0),
+              color: Number(c.close) >= Number(c.open) ? 'rgba(16, 185, 129, 0.45)' : 'rgba(239, 68, 68, 0.45)'
+            })));
+          } catch (e) {}
+        }
+      } else {
         for (const bt of sortedTimes) {
           const b = this.candleByTimeMap ? this.candleByTimeMap.get(bt) : null;
           if (!b) continue;
-          this._pushCandleToSeries({
-            time: Number(b.time),
-            open: Number(b.open),
-            high: Number(b.high),
-            low: Number(b.low),
-            close: Number(b.close)
-          });
+          try {
+            this._pushCandleToSeries({
+              time: Number(b.time),
+              open: Number(b.open),
+              high: Number(b.high),
+              low: Number(b.low),
+              close: Number(b.close)
+            });
+          } catch (e) {}
           if (tf === 'SESSION' && this.sessionLineSeries && bt === Number(this.candlesData[this.candlesData.length - 1].time)) {
-            this.sessionLineSeries.update({ time: Number(b.time), value: Number(b.close) });
+            try { this.sessionLineSeries.update({ time: Number(b.time), value: Number(b.close) }); } catch (e) {}
           }
           if (this.volumeSeries && this.activeIndicators.volume && Number(b.volume) > 0) {
-            this.volumeSeries.update({
-              time: Number(b.time),
-              value: Number(b.volume),
-              color: Number(b.close) >= Number(b.open) ? 'rgba(16, 185, 129, 0.45)' : 'rgba(239, 68, 68, 0.45)'
-            });
+            try {
+              this.volumeSeries.update({
+                time: Number(b.time),
+                value: Number(b.volume),
+                color: Number(b.close) >= Number(b.open) ? 'rgba(16, 185, 129, 0.45)' : 'rgba(239, 68, 68, 0.45)'
+              });
+            } catch (e) {}
           }
         }
-        const latest = this.candlesData[this.candlesData.length - 1];
-        if (latest) this.updateIndicatorsForLiveTick(latest.time, latest.close);
-        if (!this.isHoveringCandle) this.renderLatestOhlc();
-        this.redrawCanvas();
-      } catch (e) {}
+      }
+      const latest = this.candlesData[this.candlesData.length - 1];
+      if (latest) {
+        try { this.updateIndicatorsForLiveTick(latest.time, latest.close); } catch (e) {}
+      }
+      try { if (!this.isHoveringCandle) this.renderLatestOhlc(); } catch (e) {}
+      try { this.redrawCanvas(); } catch (e) {}
     }
     return didMutate;
   },
@@ -3451,12 +3528,13 @@ const CustomChartEngine = {
 
   // البحث عن أقرب نقطة شمعة مع المغناطيس Snap to OHLC
   getSnappedPoint(x, y) {
-    if (!this.candleSeries || !this.mainChart || !this.candlesData || !this.candlesData.length) {
+    const activeSeries = this.getActiveMainSeries();
+    if (!activeSeries || !this.mainChart || !this.candlesData || !this.candlesData.length) {
       return { x, y, price: 0, time: null, logical: 0 };
     }
 
     const timeScale = this.mainChart.timeScale();
-    const candlePrice = this.candleSeries.coordinateToPrice(y) || 0;
+    const candlePrice = activeSeries.coordinateToPrice(y) || 0;
     const candleTime = timeScale.coordinateToTime(x);
     const logical = timeScale.coordinateToLogical(x);
 
@@ -3493,7 +3571,7 @@ const CustomChartEngine = {
     let minPriceDist = Infinity;
 
     ohlc.forEach(p => {
-      const cy = this.candleSeries.priceToCoordinate(p);
+      const cy = activeSeries.priceToCoordinate(p);
       if (cy != null) {
         const dist = Math.abs(cy - y);
         if (dist < minPriceDist) {
@@ -3518,19 +3596,20 @@ const CustomChartEngine = {
   getDrawingCoordinates(d) {
     if (!d || !d.p1 || !d.p2) return null;
     let x1 = null, y1 = null, x2 = null, y2 = null;
+    const activeSeries = this.getActiveMainSeries();
 
-    if (this.mainChart && this.candleSeries) {
+    if (this.mainChart && activeSeries) {
       const timeScale = this.mainChart.timeScale();
       // محاولة التحويل من التوقيت أولاً ثم من المعرف المنطقي للشمعة logical
       if (d.p1.time != null) x1 = timeScale.timeToCoordinate(d.p1.time);
       if (x1 == null && d.p1.logical != null) x1 = timeScale.logicalToCoordinate(d.p1.logical);
 
-      if (d.p1.price != null) y1 = this.candleSeries.priceToCoordinate(d.p1.price);
+      if (d.p1.price != null) y1 = activeSeries.priceToCoordinate(d.p1.price);
 
       if (d.p2.time != null) x2 = timeScale.timeToCoordinate(d.p2.time);
       if (x2 == null && d.p2.logical != null) x2 = timeScale.logicalToCoordinate(d.p2.logical);
 
-      if (d.p2.price != null) y2 = this.candleSeries.priceToCoordinate(d.p2.price);
+      if (d.p2.price != null) y2 = activeSeries.priceToCoordinate(d.p2.price);
     }
 
     if (x1 == null) x1 = d.p1.x;
@@ -4190,10 +4269,11 @@ const CustomChartEngine = {
 
   // فحص النقر على خطوط التنبيهات
   hitTestAlert(y) {
-    if (!this.alertLines || !this.alertLines.length || !this.candleSeries) return null;
+    const activeSeries = this.getActiveMainSeries();
+    if (!this.alertLines || !this.alertLines.length || !activeSeries) return null;
     for (const a of this.alertLines) {
       const p = a.price != null ? a.price : a;
-      const cy = this.candleSeries.priceToCoordinate(p);
+      const cy = activeSeries.priceToCoordinate(p);
       if (cy != null && Math.abs(y - cy) <= 10) {
         return a;
       }
@@ -4295,7 +4375,7 @@ const CustomChartEngine = {
   // إعادة رسم الكانفاس بالكامل
   redrawCanvas() {
     const canvas = document.getElementById('chartDrawingCanvas');
-    if (!canvas || !this.mainChart || !this.candleSeries) return;
+    if (!canvas || !this.mainChart || !this.getActiveMainSeries()) return;
 
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
@@ -4422,7 +4502,8 @@ const CustomChartEngine = {
       ctx.lineTo(canvasW, y1);
       ctx.stroke();
 
-      const priceVal = d.p1.price || (this.candleSeries ? this.candleSeries.coordinateToPrice(y1) : 0) || 0;
+      const activeSeries = this.getActiveMainSeries();
+      const priceVal = d.p1.price || (activeSeries ? activeSeries.coordinateToPrice(y1) : 0) || 0;
       if (d.showPrice !== false) {
         ctx.save();
         ctx.setLineDash([]);
@@ -4546,8 +4627,9 @@ const CustomChartEngine = {
       const levels = (d.fibLevels && d.fibLevels.length) ? d.fibLevels : (isExt ? defaultExtension : defaultRetracement);
       if (!d.fibLevels) d.fibLevels = JSON.parse(JSON.stringify(levels));
 
-      let p1Price = d.p1 && d.p1.price != null ? Number(d.p1.price) : (this.candleSeries ? this.candleSeries.coordinateToPrice(y1) : 0);
-      let p2Price = d.p2 && d.p2.price != null ? Number(d.p2.price) : (this.candleSeries ? this.candleSeries.coordinateToPrice(y2) : 0);
+      const activeSeries = this.getActiveMainSeries();
+      let p1Price = d.p1 && d.p1.price != null ? Number(d.p1.price) : (activeSeries ? activeSeries.coordinateToPrice(y1) : 0);
+      let p2Price = d.p2 && d.p2.price != null ? Number(d.p2.price) : (activeSeries ? activeSeries.coordinateToPrice(y2) : 0);
       const hasValidPrices = (p1Price > 0 && p2Price > 0 && p1Price !== p2Price);
 
       const leftX = Math.min(x1, x2);
@@ -4556,19 +4638,19 @@ const CustomChartEngine = {
       const computedLevels = levels.map(item => {
         let lvlPrice = 0;
         let curY = 0;
-        if (hasValidPrices && this.candleSeries) {
+        if (hasValidPrices && activeSeries) {
           if (isExt) {
             lvlPrice = p1Price + (p2Price - p1Price) * item.lvl;
           } else {
             lvlPrice = p2Price - (p2Price - p1Price) * item.lvl;
           }
-          curY = this.candleSeries.priceToCoordinate(lvlPrice);
+          curY = activeSeries.priceToCoordinate(lvlPrice);
           if (curY == null) {
             curY = isExt ? (y1 + (y2 - y1) * item.lvl) : (y2 - (y2 - y1) * item.lvl);
           }
         } else {
           curY = isExt ? (y1 + (y2 - y1) * item.lvl) : (y2 - (y2 - y1) * item.lvl);
-          lvlPrice = this.candleSeries ? (this.candleSeries.coordinateToPrice(curY) || 0) : 0;
+          lvlPrice = activeSeries ? (activeSeries.coordinateToPrice(curY) || 0) : 0;
         }
         return { ...item, curY, lvlPrice };
       });
@@ -4618,8 +4700,9 @@ const CustomChartEngine = {
       const bh = Math.abs(y2 - y1);
 
       // الحسابات الكمية الدقيقة (السعر، النسبة، عدد الشموع، الوقت، والحجم الإجمالي)
-      const p1Val = d.p1.price || (this.candleSeries ? this.candleSeries.coordinateToPrice(y1) : 0) || 0;
-      const p2Val = d.p2.price || (this.candleSeries ? this.candleSeries.coordinateToPrice(y2) : 0) || 0;
+      const activeSeries = this.getActiveMainSeries();
+      const p1Val = d.p1.price || (activeSeries ? activeSeries.coordinateToPrice(y1) : 0) || 0;
+      const p2Val = d.p2.price || (activeSeries ? activeSeries.coordinateToPrice(y2) : 0) || 0;
       const diff = p2Val - p1Val;
       const diffPct = p1Val > 0 ? (diff / p1Val) * 100 : 0;
       const isUp = diff >= 0;
@@ -5539,7 +5622,8 @@ const CustomChartEngine = {
   // ========================================================
   updatePriceScalePlus(y) {
     const plusBtn = document.getElementById('chartScalePlusBadge');
-    if (!plusBtn || !this.candleSeries) return;
+    const activeSeries = this.getActiveMainSeries();
+    if (!plusBtn || !activeSeries) return;
 
     if (this._plusHideTimeout) {
       clearTimeout(this._plusHideTimeout);
@@ -5563,7 +5647,8 @@ const CustomChartEngine = {
 
     plusBtn.onclick = (e) => {
       e.stopPropagation();
-      const price = this.candleSeries.coordinateToPrice(y);
+      const s = this.getActiveMainSeries();
+      const price = s ? s.coordinateToPrice(y) : 0;
       if (price && price > 0) {
         this.openQuickAlertBubble(price, y);
       }
@@ -5760,17 +5845,20 @@ const CustomChartEngine = {
     if (typeof addTargetAlertDirectly === 'function') {
       addTargetAlertDirectly(sym, price, isRecurring);
     } else {
-      const line = this.candleSeries.createPriceLine({
-        price: price,
-        color: 'rgba(255, 255, 255, 0.75)',
-        lineWidth: 1,
-        lineStyle: LightweightCharts.LineStyle.Dotted,
-        axisLabelVisible: true,
-        title: '⚠️',
-        axisLabelColor: '#ea580c',
-        axisLabelTextColor: '#ffffff'
-      });
-      this.alertLines.push({ price, line, recurring: isRecurring });
+      const activeSeries = this.getActiveMainSeries();
+      if (activeSeries) {
+        const line = activeSeries.createPriceLine({
+          price: price,
+          color: 'rgba(255, 255, 255, 0.75)',
+          lineWidth: 1,
+          lineStyle: LightweightCharts.LineStyle.Dotted,
+          axisLabelVisible: true,
+          title: '⚠️',
+          axisLabelColor: '#ea580c',
+          axisLabelTextColor: '#ffffff'
+        });
+        this.alertLines.push({ price, line, series: activeSeries, recurring: isRecurring });
+      }
     }
 
     this.closeAlertBubble();
@@ -5804,9 +5892,7 @@ const CustomChartEngine = {
     const alertObj = this.pendingDeleteAlert;
     const p = alertObj.price != null ? alertObj.price : alertObj;
 
-    try {
-      if (alertObj.line) this.candleSeries.removePriceLine(alertObj.line);
-    } catch(e) {}
+    this._removePriceLineSafe(alertObj);
 
     this.alertLines = this.alertLines.filter(a => a !== alertObj);
 
@@ -5989,17 +6075,8 @@ const CustomChartEngine = {
   clearAllDrawings() {
     this.drawings = [];
     this.saveDrawings();
-    if (this.candleSeries) {
-      this.drawnLines.forEach(l => {
-        try { this.candleSeries.removePriceLine(l); } catch(e) {}
-      });
-      this.alertLines.forEach(l => {
-        try {
-          if (l.line) this.candleSeries.removePriceLine(l.line);
-          else this.candleSeries.removePriceLine(l);
-        } catch(e) {}
-      });
-    }
+    this.drawnLines.forEach(l => this._removePriceLineSafe(l));
+    this.alertLines.forEach(l => this._removePriceLineSafe(l));
     this.drawnLines = [];
     this.alertLines = [];
     this.redrawCanvas();
@@ -6089,25 +6166,20 @@ const CustomChartEngine = {
   },
 
   removePriceAlert(targetPrice) {
-    if (!this.candleSeries) return;
+    if (!this.getActiveMainSeries()) return;
     const idx = this.alertLines.findIndex(a => Math.abs((a.price || a) - targetPrice) < 0.02);
     if (idx !== -1) {
       const removed = this.alertLines[idx];
-      try {
-        if (removed.line) this.candleSeries.removePriceLine(removed.line);
-      } catch (e) {}
+      this._removePriceLineSafe(removed);
       this.alertLines.splice(idx, 1);
     }
   },
 
   syncSymbolAlerts(alerts) {
-    if (!this.candleSeries) return;
-    this.alertLines.forEach(a => {
-      try {
-        if (a.line) this.candleSeries.removePriceLine(a.line);
-        else this.candleSeries.removePriceLine(a);
-      } catch (e) {}
-    });
+    this._lastAlertsList = Array.isArray(alerts) ? alerts : [];
+    const activeSeries = this.getActiveMainSeries();
+    if (!activeSeries) return;
+    this.alertLines.forEach(a => this._removePriceLineSafe(a));
     this.alertLines = [];
 
     if (!Array.isArray(alerts)) return;
@@ -6115,7 +6187,7 @@ const CustomChartEngine = {
       if (a.triggered) return;
       const numPrice = Number(a.target);
       if (isNaN(numPrice) || numPrice <= 0) return;
-      const line = this.candleSeries.createPriceLine({
+      const line = activeSeries.createPriceLine({
         price: numPrice,
         color: 'rgba(255, 255, 255, 0.75)',
         lineWidth: 1,
@@ -6125,7 +6197,7 @@ const CustomChartEngine = {
         axisLabelColor: '#ea580c',
         axisLabelTextColor: '#ffffff'
       });
-      this.alertLines.push({ id: a.id, price: numPrice, line });
+      this.alertLines.push({ id: a.id, price: numPrice, line, series: activeSeries });
     });
   },
 
@@ -6408,6 +6480,7 @@ const CustomChartEngine = {
   },
 
   setTradeSetupOverlay(setup) {
+    this._lastTradeSetup = setup || null;
     const newSig = (setup && this.showTradeSetupOverlay)
       ? `${this.currentSymbol}_${setup.entry}_${setup.tp1}_${setup.tp2}_${setup.sl}_${setup.netTp1Pct}_${setup.rrRatio}_${setup.riskPct}`
       : 'NONE';
@@ -6418,12 +6491,13 @@ const CustomChartEngine = {
     }
     this._lastTradeOverlaySig = newSig;
 
-    if (this.candleSeries && Array.isArray(this.tradePriceLines)) {
-      this.tradePriceLines.forEach(l => { try { this.candleSeries.removePriceLine(l); } catch(e) {} });
+    if (Array.isArray(this.tradePriceLines)) {
+      this.tradePriceLines.forEach(l => this._removePriceLineSafe(l));
     }
     this.tradePriceLines = [];
 
-    if (this.candleSeries && setup && this.showTradeSetupOverlay) {
+    const activeSeries = this.getActiveMainSeries();
+    if (activeSeries && setup && this.showTradeSetupOverlay) {
       // إظهار بطاقات الأسعار على المحور الأيمن فقط بدون مد خطوط لليسار (الرسم يتم على الكانفاس مرتبطاً بشمعة التوصية)
       const specs = [
         { price: setup.entry, color: '#38bdf8', title: `ENTRY`, style: 0 },
@@ -6433,7 +6507,7 @@ const CustomChartEngine = {
       ];
       specs.forEach(sp => {
         if (sp.price > 0) {
-          const line = this.candleSeries.createPriceLine({
+          const line = activeSeries.createPriceLine({
             price: Number(sp.price),
             color: sp.color,
             lineWidth: 1,
@@ -6442,7 +6516,7 @@ const CustomChartEngine = {
             axisLabelVisible: true,
             title: sp.title
           });
-          this.tradePriceLines.push(line);
+          this.tradePriceLines.push({ line, series: activeSeries });
         }
       });
     }

@@ -545,6 +545,14 @@ function analyzeOrderBookMicrostructure(depthData, depthSnapshots = [], recentTr
 // ----------------------------------------------------------------------------
 // 3. Master Confluence Engine + Trade Setup (Entry / TP1 / TP2 / SL)
 // ----------------------------------------------------------------------------
+function cloneQuantResult(obj) {
+  if (!obj || typeof obj !== 'object') return obj;
+  if (typeof structuredClone === 'function') {
+    try { return structuredClone(obj); } catch (_) {}
+  }
+  return JSON.parse(JSON.stringify(obj));
+}
+
 function runQuantAnalysis({
   symbol,
   stockMeta = {},
@@ -574,11 +582,14 @@ function runQuantAnalysis({
   const lastT = trades.length ? trades[0] : null;
   const settlementKey = stockMeta.settlement || 'T0';
   const nowMinBucket = Math.floor(nowMs / 60000);
-  const memoSig = `${symbol}_${curPrice}_${stockMeta.volume || 0}_${stockMeta.change || 0}_${settlementKey}_${candlesIntraday.length}_${lastI ? lastI.time + ":" + lastI.close : 0}_${candlesDaily.length}_${lastD ? lastD.close : 0}_${trades.length}_${lastT ? lastT.orderNumber + ":" + lastT.qty : 0}_${depthData ? (depthData.bestBid + ":" + depthData.bestAsk + ":" + depthData.totalBidQty + ":" + depthData.totalAskQty) : "nd"}_${orderFlowStats ? orderFlowStats.fillRatePct : "nf"}_${egx30ChangePct}_${nowMinBucket}`;
+  const dnaSig = stockDna ? `${stockDna.avgSessionVolume || 0}:${stockDna.morningShakeoutProb || 0}:${stockDna.preCloseSurgeProb || 0}` : 'ndna';
+  const ofSig = orderFlowStats ? `${orderFlowStats.fillRatePct}:${orderFlowStats.spoofIndexPct}` : 'nf';
+  const depthSnapCount = Array.isArray(depthSnapshots) ? depthSnapshots.length : 0;
+  const memoSig = `${symbol}_${curPrice}_${stockMeta.volume || 0}_${stockMeta.change || 0}_${stockMeta.maxPrice || 0}_${stockMeta.limitPct || 0}_${breakevenPct}_${settlementKey}_${candlesIntraday.length}_${lastI ? lastI.time + ":" + lastI.close : 0}_${candlesDaily.length}_${lastD ? lastD.close : 0}_${trades.length}_${lastT ? lastT.orderNumber + ":" + lastT.qty : 0}_${depthData ? (depthData.bestBid + ":" + depthData.bestAsk + ":" + depthData.totalBidQty + ":" + depthData.totalAskQty) : "nd"}_${depthSnapCount}_${ofSig}_${dnaSig}_${egx30ChangePct}_${nowMinBucket}`;
   if (!skipMemo && !isHistoricalSim && !factorWeights) {
     const cachedQuant = QUANT_MEMO_CACHE.get(symbol);
     if (cachedQuant && cachedQuant.sig === memoSig && (Date.now() - cachedQuant.at < 15000)) {
-      return { ...cachedQuant.result, computedAt: Date.now(), fromIncrementalCache: true };
+      return { ...cloneQuantResult(cachedQuant.result), computedAt: Date.now(), fromIncrementalCache: true };
     }
   }
 
@@ -880,7 +891,7 @@ function runQuantAnalysis({
       if (!firstKey) break;
       QUANT_MEMO_CACHE.delete(firstKey);
     }
-    QUANT_MEMO_CACHE.set(symbol, { sig: memoSig, at: Date.now(), result: finalResult });
+    QUANT_MEMO_CACHE.set(symbol, { sig: memoSig, at: Date.now(), result: cloneQuantResult(finalResult) });
   }
   return finalResult;
 }
