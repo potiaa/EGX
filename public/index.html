@@ -30,9 +30,9 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   
-  <link rel="stylesheet" href="/tokens.css?v=26.0">
-  <link rel="stylesheet" href="/base.css?v=26.0">
-  <link rel="stylesheet" href="/style.css?v=26.0">
+  <link rel="stylesheet" href="/tokens.css?v=26.1">
+  <link rel="stylesheet" href="/base.css?v=26.1">
+  <link rel="stylesheet" href="/style.css?v=26.1">
 </head>
 <body>
 
@@ -1749,8 +1749,8 @@
 
 
   <!-- سكريبتات الواجهة ومحرك الشارت -->
-  <script src="/chart-engine.js?v=25.1"></script>
-  <script src="/app.js?v=25.1"></script>
+  <script src="/chart-engine.js?v=26.1"></script>
+  <script src="/app.js?v=26.1"></script>
 
   <!-- نافذة بطاقة بصمة السهم التاريخية (Stock DNA Card) -->
   <div class="modal-backdrop hidden" id="stockDnaModal">
@@ -1767,13 +1767,13 @@
   <div class="modal-backdrop hidden" id="alphaScannerModal">
     <div class="modal-box modal-lg-egx">
       <div class="modal-header">
-        <div class="modal-title">ماسح الفرص الحية الشامل (Alpha Scanner)</div>
+        <div class="modal-title">ماسح الفرص الحية الشامل <span dir="ltr">(Alpha Scanner)</span></div>
         <button class="btn-close-sm" onclick="closeAlphaScannerModal()">✕</button>
       </div>
       <div class="modal-body" style="padding:16px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-          <span style="font-size:12px; color:var(--text-muted);">فرز تلقائي لأعلى الفرص اللحظية حسب درجة التوافق المؤسسي (Confluence Score)</span>
-          <button class="ai-dock-btn ai-dock-btn-gold" onclick="refreshAlphaScanner()">تحديث الآن</button>
+        <div class="alpha-scanner-toolbar">
+          <span class="alpha-scanner-desc">فرز تلقائي لأعلى الفرص اللحظية حسب درجة التوافق المؤسسي <span dir="ltr">(Confluence Score)</span></span>
+          <button type="button" id="alphaScannerRefreshBtn" class="ai-dock-btn ai-dock-btn-gold alpha-refresh-btn" onclick="refreshAlphaScanner(true)">تحديث الآن</button>
         </div>
         <div id="alphaScannerBody">جاري المسح...</div>
       </div>

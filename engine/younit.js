@@ -68,6 +68,54 @@ function parseJwtExpMs(token) {
   return 0;
 }
 
+/**
+ * Parses Younit Lightstreamer `m_LastUpdated` (`HHMMSS`, `HH:MM:SS`, or ISO date/time)
+ * as UTC and returns a real UTC epoch in milliseconds without double-subtracting Cairo offset.
+ */
+function parseYounitTradeTimestampMs(rawTime, nowMs = Date.now()) {
+  const safeNow = Number.isFinite(Number(nowMs)) && Number(nowMs) > 0 ? Number(nowMs) : Date.now();
+  const cleanRaw = String(rawTime || '').trim();
+  if (!cleanRaw) return safeNow;
+
+  const hhmmssMatch = cleanRaw.match(/^(\d{2}):?(\d{2}):?(\d{2})(?:\.(\d{1,3}))?$/);
+  if (hhmmssMatch) {
+    const hh = Number(hhmmssMatch[1]);
+    const mm = Number(hhmmssMatch[2]);
+    const ss = Number(hhmmssMatch[3]);
+    const msPart = hhmmssMatch[4] ? Number(hhmmssMatch[4].padEnd(3, '0')) : 0;
+    if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59 && ss >= 0 && ss <= 59) {
+      const refUtc = new Date(safeNow);
+      let candidateMs = Date.UTC(
+        refUtc.getUTCFullYear(),
+        refUtc.getUTCMonth(),
+        refUtc.getUTCDate(),
+        hh,
+        mm,
+        ss,
+        msPart
+      );
+      if (Number.isFinite(candidateMs)) {
+        // معالجة عبور منتصف الليل بالتوقيت العالمي
+        if (candidateMs > safeNow + 12 * 3600 * 1000) candidateMs -= 86400000;
+        else if (candidateMs < safeNow - 12 * 3600 * 1000) candidateMs += 86400000;
+        return candidateMs;
+      }
+    }
+    return safeNow;
+  }
+
+  // نص تاريخ ووقت بدون لاحقة منطقة زمنية -> يُعامل كـ UTC دائماً لتطابق Windows و Render Linux
+  const bareIsoMatch = cleanRaw.match(/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?$/);
+  if (bareIsoMatch) {
+    const utcStr = cleanRaw.replace(' ', 'T') + 'Z';
+    const parsedUtc = Date.parse(utcStr);
+    if (Number.isFinite(parsedUtc)) return parsedUtc;
+  }
+
+  const parsedMs = Date.parse(cleanRaw);
+  return Number.isFinite(parsedMs) ? parsedMs : safeNow;
+}
+
 const YounitEngine = {
   credentials: {
     tradingId: (process.env.YOUNIT_TRADING_ID || process.env.TRADING_ID || process.env.HERMES_TRADING_ID || '').trim(),
@@ -933,28 +981,9 @@ const YounitEngine = {
       const isSell = txTypeRaw === 'S' || txTypeRaw.includes('SELL') || txTypeRaw === 'ASK';
       const type = isSell ? 'SELL' : 'BUY';
 
-      // توقيت التنفيذ الدقيق بتوقيت القاهرة فائق السرعة عبر fastCairoParts مع دعم HHMMSS المحلي و ISO UTC
+      // توقيت التنفيذ الدقيق بتوقيت القاهرة: Lightstreamer يرسل m_LastUpdated بصيغة UTC مباشرة
       const nowMs = Date.now();
-      let tsMs = nowMs;
-      if (rawTime) {
-        const cleanRaw = rawTime.trim();
-        const hhmmssMatch = cleanRaw.match(/^(\d{2}):?(\d{2}):?(\d{2})$/);
-        if (hhmmssMatch) {
-          const hh = Number(hhmmssMatch[1]);
-          const mm = Number(hhmmssMatch[2]);
-          const ss = Number(hhmmssMatch[3]);
-          if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59 && ss >= 0 && ss <= 59) {
-            const todayCairo = fastCairoParts(nowMs);
-            const [yr, mo, dy] = todayCairo.dateStr.split('-').map(Number);
-            const offsetSec = getCairoOffsetSec(nowMs);
-            const candidateMs = Date.UTC(yr, mo - 1, dy, hh, mm, ss) - offsetSec * 1000;
-            if (Number.isFinite(candidateMs)) tsMs = candidateMs;
-          }
-        } else {
-          const parsedMs = Date.parse(cleanRaw);
-          if (Number.isFinite(parsedMs)) tsMs = parsedMs;
-        }
-      }
+      const tsMs = parseYounitTradeTimestampMs(rawTime, nowMs);
       const cairo = fastCairoParts(tsMs);
       const timeStr = cairo.timeSecStr || `${cairo.timeStr}:${String(new Date(tsMs).getUTCSeconds()).padStart(2, '0')}`;
 
@@ -1166,6 +1195,7 @@ const YounitEngine = {
         }
         const ht = {
           ...rawHt,
+          source: rawHt.source || 'HALAN_V39',
           time: normTime,
           _timeNormalized: wasNormalized,
           orderNumber: rawHt.orderNumber || rawHt.ticket
@@ -1448,4 +1478,4 @@ const YounitEngine = {
   }
 };
 
-module.exports = { YounitEngine, parseJwtExpMs };
+module.exports = { YounitEngine, parseJwtExpMs, parseYounitTradeTimestampMs };

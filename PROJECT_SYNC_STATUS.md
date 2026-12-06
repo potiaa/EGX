@@ -1,7 +1,7 @@
 # حالة مزامنة المشروع والتحديثات الأخيرة (Project Sync Status)
 
 **تاريخ آخر تحديث:** 6 ديسمبر 2026  
-**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — التزام الكود والبيانات `9dab44c` + تحديثات التوثيق)  
+**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — محدث بنظام البث والمحركات وإصلاحات `Alpha Scanner` والتوقيت والموبايل)  
 **المسار الفعلي المعتمد:** `C:\Users\cavo center\Desktop\REA` (ممنوع استخدام OneDrive نهائياً)  
 **مجلد النسخ الاحتياطية اليدوية:** `C:\Users\cavo center\Desktop\REA_Backups`  
 **المرجع التاريخي والهندسي الكامل:** [`PLATFORM_HANDOFF_HISTORY.md`](file:///C:/Users/cavo%20center/Desktop/REA/PLATFORM_HANDOFF_HISTORY.md) | **قواعد الاستمرارية:** [`AGENTS.md`](file:///C:/Users/cavo%20center/Desktop/REA/AGENTS.md) | **قائمة متابعة المراجعة:** [`AUDIT_FIX_CHECKLIST.md`](file:///C:/Users/cavo%20center/Desktop/REA/AUDIT_FIX_CHECKLIST.md)
@@ -32,12 +32,13 @@
    - معايرة `nearLimitUp` لأسهم `10%` و`20%`، وإضافة حسابات المخاطرة الصافية بعد العمولة (`0.55%`) في `calculatePositionSize`، وتوحيد إغلاق الصفقات (`TP2/SL/CLOSED`) في `StockDnaStore`.
    - عرض `الكل` افتراضياً في دفتر الأوامر والتنفيذات (`6000` أولاً ثم `150` + `Lazy Scroll`)، خط السعر الشعري الرفيع `0.75px`، التحديث الموضعي لصفوف المفضلة (`in-place`)، شريط السعر العائم بالموبايل عبر `IntersectionObserver`، تمكين التكبير اليدوي، وتفعيل رادار التلاعب `#spoofMeterCard` تلقائياً عند توفر بيانات التدفق.
 
-6. **التغذية التاريخية وبصمة السهم متعددة الفريمات (`D + 15m + 5m`):**
+6. **التغذية التاريخية وبصمة السهم متعددة الفريمات (`D + 15m + 5m`) ومسح الفرص الفائق (`Alpha Scanner`):**
    - تغذية الأرشيف اليومي عبر `scripts/sync_historical_and_dna.js` حتى آخر جلسة مسجلة (`2026-12-03` بتحديث `210` ملفاً و`+2,997` شمعة يومية، وربطه حياً عبر `engine/historicalStore.js` بذاكرة `LRU <= 25`).
    - إعادة بناء `data/stock_dna.json` لـ **`309` أسهماً** (`470.8 KB`) تشمل **`242` سهماً** بفريمات `D + 15m + 5m` (`304` بمتوسط حجم و`227` بنسبة احترام `VWAP`)، مع استهلاك فعلي كامل لكل مقياس جديد داخل `engine/quant.js` (معايرة `RVOL` بالمنحنى الزمني `volumeCurveByHour` وإشارات `dnaSignals`) و`/api/ai/alpha-scanner` و`engine/aiAnalyst.js` ونافذة بصمة السهم في الواجهة.
+   - إصلاح تأخر توقيت صفقات `Younit Live` بساعتين عبر `parseYounitTradeTimestampMs` (`UTC -> Cairo`)، وتسريع `/api/ai/alpha-scanner` بقراءة اليومي محلياً + مهلة `15m` + كاش `Single-Flight` وتصحيح `dnaSummary`، ومنع التصاق تلميح القطاعات `#sectorHeatmapTooltip` باللمس وإصلاح `BiDi` ومزامنة تنقل الموبايل وحالة السوق (`?v=26.1`).
 
 7. **حالة الاختبارات والاعتماد الآلي (`100% Pass`):**
-   - `tests/dynamic_audit_regression_test.js` (`6/6` عقود ديناميكية قابلة لإعادة الاستخدام)، `tests/ui_ergonomics_audit.js` (`9/9`)، `tests/e2e/runner.js` (`275/275`)، وفحص `Hallmark sloplint` (`0 FAIL, 0 REFLEX, 0 WARN`).
+   - `tests/dynamic_audit_regression_test.js` (`7/7` عقود ديناميكية قابلة لإعادة الاستخدام)، `tests/ui_ergonomics_audit.js` (`9/9`)، `tests/e2e/runner.js` (`275/275`)، وفحص `Hallmark sloplint` (`0 FAIL, 0 REFLEX, 0 WARN`).
    - الحزم المرجعية: `phase1..4`، `trades_matching_test.js`، `younit_hybrid_test.js`، `stock_dna_upgrades_test.js`، `pro_chart_upgrades_test.js` (`6/6`)، `mobile_ohlc_touch_test.js`، و`render_stability_and_high_volume_test.js`.
 
 ---
@@ -48,6 +49,6 @@
 
 ## 3. أوامر التشغيل والصيانة السريعة
 - **تحديث البيانات التاريخية وبصمة السهم تدريجياً:** `node scripts/sync_historical_and_dna.js --mode=all --resume`
-- **الاختبار الديناميكي الشامل:** `node tests/dynamic_audit_regression_test.js` (`6/6`)
+- **الاختبار الديناميكي الشامل:** `node tests/dynamic_audit_regression_test.js` (`7/7`)
 - **اختبار تجربة المستخدم:** `node tests/ui_ergonomics_audit.js` (`9/9`)
 - **الاختبار الشامل للمنصة:** `node tests/e2e/runner.js` (`275/275`)

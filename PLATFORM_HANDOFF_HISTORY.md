@@ -164,6 +164,8 @@
     - **السبب:** يُحظر تحميل كامل ملفات `data/historical/*.json` (`~40 MB` خام و`349,205+` شمعة) في الذاكرة دفعة واحدة؛ يجب الإبقاء على `MAX_CACHE_ENTRIES = 25` ودمج الأرشيف بالحي (`mergeWithLiveCandles`) قبل `enrichCandlesWithHalanRealtime`.
 14. **هرمية `z-index` للشريط المثبت العلوي (`.global-pinned-top-bar` في `public/style.css`):**
     - **السبب:** اختبار `E2E` (`tests/e2e/tier3_combinations.test.js`) يتحقق من احتواء `.global-pinned-top-bar` على `z-index: 10000`، لذلك يجب الإبقاء عليه عند `10000` وإبقاء ملء الشاشة (`15000`) والنوافذ (`20000`/`20050`) وفقاعات التنبيه (`20100`) وشاشة القفل (`999999`) أعلاه هرمياً.
+15. **معاملة طابع `m_LastUpdated` القادم من `Younit Lightstreamer` كـ `UTC` دائماً (`engine/younit.js`):**
+    - **السبب:** بث `PROXY_MarketBeat` يرسل `m_LastUpdated` (بصيغة `HHMMSS` أو `HH:MM:SS`) بتوقيت **`UTC`** (مثلاً `122958` يعني `12:29:58 UTC` = `14:29:58` بتوقيت القاهرة شتاءً). طرح إزاحة القاهرة منه يسبب تأخر سجل التنفيذات ساعتين بالكامل ويفسد حساب `ageMs` ومؤشر سرعة التنفيذ وذيول الشموع! يجب تمريره دائماً عبر `parseYounitTradeTimestampMs()` لتحويله كـ `UTC` ثم عرضه بـ `fastCairoParts()`.
 
 ---
 
@@ -171,7 +173,7 @@
 
 قبل اعتبار أي تعديل ناجحاً، يجب تشغيل الأوامر التالية معزولةً (`EGX_DRY_RUN=1` و`EGX_DATA_DIR` مؤقت) من المسار `C:\Users\cavo center\Desktop\REA` والتأكد من نجاحها بنسبة `100%`:
 
-1. **الاختبار الديناميكي الشامل القابل لإعادة الاستخدام (`6/6`):**
+1. **الاختبار الديناميكي الشامل القابل لإعادة الاستخدام (`7/7`):**
    - `node tests/dynamic_audit_regression_test.js`
 2. **فحص الصياغة وترقيات الشارت والموبايل والسيولة (`6/6`):**
    - `node -c server.js && node -c public/app.js && node -c public/chart-engine.js`
@@ -279,3 +281,9 @@
   - **بصمة السهم متعددة الفريمات (`engine/stockDna.js`):** ترقية `buildFromCandles` لاستخلاص مقاييس `D` + `15m` + `5m` في ملف `data/stock_dna.json` المضغوط (`470.8 KB` فقط) شاملة: `lastSessionDate`، `dataTimeframes`، `avgSessionVolume`، `avgDailyValueEgp`، `dailyAtrPct`، `vwapRespectPct`، `avg5mRangePct`، `opening15mBreakoutWinPct`، `bestScalp5mWindows`، و`volumeCurveByHour` (لـ `309` أسهماً: `242` سهماً نشطاً بكامل الفريمات `D+15m+5m` و`222` سهماً محدّثة حتى `2026-12-03`، مع `totalWithAvgVol = 304` و`totalWithVwapRespect = 227`).
   - **الاستهلاك الفعلي الكامل في المحركات والرادار:** إصلاح بصمة التخزين المؤقت `dnaSig`، ومعايرة `RVOL` زمنياً عبر `volumeCurveByHour`، وإضافة عوامل `vwapRespectPct` ونوافذ الاندفاع `15m/5m` واندفاع الإغلاق في `engine/quant.js` مع إخراج `dnaSignals`، ودعم رادار الفرص `/api/ai/alpha-scanner` بأعلى الأسهم سيولةً (`getTopLiquidSymbols`) مع `dnaSummary`، وتحديث `engine/aiAnalyst.js` ونافذة البصمة في `public/app.js`، وإضافة السكربت التدريجي القابل للاستكمال `scripts/sync_historical_and_dna.js`.
   - **التحقق الشامل والالتزامات والنسخة الاحتياطية (`a6645a1`, `9dab44c` — 2026-12-06):** اجتياز `dynamic_audit_regression_test.js` (`6/6` عقود ديناميكية)، و`ui_ergonomics_audit.js` (`9/9`)، و`tests/e2e/runner.js` (`275/275`)، وفحص `Hallmark sloplint` (`0 FAIL, 0 REFLEX, 0 WARN`)، مع أخذ نسخة احتياطية يدوية كاملة ومعتمدة في `C:\Users\cavo center\Desktop\REA_Backups`.
+- **محطة إصلاح سجل التنفيذات و`Alpha Scanner` وتلميح القطاعات وأعطال الموبايل (2026-12-06):**
+  - **إصلاح تأخر توقيت صفقات البث الحي (`Younit Live`) بساعتين (`engine/younit.js`, `session_auditor.js`):** إضافة وتصدير `parseYounitTradeTimestampMs` لقراءة حقل `m_LastUpdated` بصفته `UTC` عبر صيغ `HHMMSS` و`HH:MM:SS` و`ISO` (مع عبور منتصف الليل والتوقيت الصيفي) دون طرح إزاحة القاهرة مرتين، مع إضافة `cairoTimeStr` في سجل التدقيق وتضمين `source` الصريح في دمج `HALAN_V39`.
+  - **إصلاح وتسريع ماسح الفرص الحية `/api/ai/alpha-scanner` (`server.js`, `public/app.js`, `public/index.html`, `public/style.css`):** تفعيل القراءة اليومية السريعة `preferLocalDaily` من `HistoricalStore` (`0ms`) مع التحديث اللحظي، وتقليص انتظار فريم `15m` بمهلة `intradayTimeoutMs: 4200`، وإضافة كاش `Single-Flight` (`_alphaScannerCache`) مع دعم `?force=1` وتصحيح تفكيك `dna: evalDna` لتعبئة `dnaSummary` وإضافة `nameAr`، إلى جانب حارس منع التكرار `_isRefreshingAlphaScanner` ومهلة `22000ms` وعزل `dir="ltr"` للأقواس وتنسيق نافذة الماسح على الموبايل وفق معايير `Hallmark`.
+  - **إصلاح مربع بيانات القطاع `#sectorHeatmapTooltip` واتجاه النصوص (`public/app.js`):** منع ظهور التلميح العائم على شاشات/أحداث اللمس (`isTouchHeatmapInteraction`) وإخفاؤه تلقائياً عند التمرير (`scroll`) أو اللمس (`touchstart`) أو `Escape` أو `selectSector` أو `selectStockForChart` أو `scrollToMobileSection`، وعزل الأرقام والنسب عن `ج.م` بـ `<span dir="ltr">` لمنع انقلاب الأقواس.
+  - **إصلاحات الفحص الاستباقي للموبايل والواجهة (`public/app.js`, `public/index.html`):** مزامنة تبويب شريط الموبايل السفلي مع `selectStockForChart` والتمرير اليدوي، وصياغة مختصرة غير مبتورة لحالة السوق على شاشة الموبايل (`Honor Magic 8 Pro 427×933`)، ورفع مهلات ومصادقة `refreshQuantAnalysis` (`14000ms`) و`openStockDnaModal` (`15000ms`) و`sendCopilotMessage` (`25000ms` + فحص `401/429`)، وتحديث كسر الكاش إلى `?v=26.1`.
+  - **التحقق الشامل:** إضافة `Group [7]` في `tests/dynamic_audit_regression_test.js` واجتياز `7/7` ديناميكياً، و`trades_matching_test.js`، و`younit_hybrid_test.js`، و`stream_resilience_sim_test.js`، و`ui_ergonomics_audit.js` (`9/9`)، و`tests/e2e/runner.js` (`275/275`)، وفحص `Hallmark sloplint` (`0 FAIL, 0 REFLEX, 0 WARN`).

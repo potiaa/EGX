@@ -15,6 +15,8 @@
 const fs = require('fs');
 const path = require('path');
 const { LightstreamerClient, Subscription } = require('lightstreamer-client-node');
+const { fastCairoParts } = require('./engine/infra');
+const { parseYounitTradeTimestampMs } = require('./engine/younit');
 
 // 1. الإعدادات وبيانات الاعتماد (مؤمنة بالكامل وتسحب من متغيرات البيئة)
 const envPath = path.join(__dirname, '.env');
@@ -486,6 +488,8 @@ async function startAuditor() {
         const price = Number(update.getValue('m_TradePrice') || 0);
         const volume = Number(update.getValue('m_TradeVolume') || 0);
         const timeStr = update.getValue('m_LastUpdated') || '';
+        const tradeTsMs = parseYounitTradeTimestampMs(timeStr, Date.now());
+        const cairoTimeStr = fastCairoParts(tradeTsMs).timeSecStr;
         const rawType = String(update.getValue('TransactionType') || update.getValue('TransactionTypeField') || '').trim();
 
         // تمييز دقيق للنوع دون فرض BUY افتراضياً
@@ -510,6 +514,8 @@ async function startAuditor() {
             price,
             volume,
             time: timeStr,
+            rawTimeUtc: timeStr,
+            cairoTimeStr,
             side,
             rawTransactionType: rawType,
             receivedAt: Date.now()

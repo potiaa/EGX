@@ -5348,11 +5348,51 @@ async function evaluateStockUnified(symbol, options = {}) {
   let candlesDaily = [];
   if (options.fetchCandles !== false) {
     try {
-      const [rawIntra, rawDaily] = await Promise.all([
-        fetchTradingViewCandles(clean, '15', 600).catch(() => []),
-        fetchTradingViewCandles(clean, 'D', 300).catch(() => [])
-      ]);
-      const seededDaily = HistoricalStore.mergeWithLiveCandles(clean, rawDaily, 300);
+      const intradayTimeoutMs = Number(options.intradayTimeoutMs || 0);
+      const intraPromise = fetchTradingViewCandles(clean, '15', 600).catch(() => []);
+      const safeIntraPromise = intradayTimeoutMs > 0
+        ? Promise.race([intraPromise, new Promise(resolve => setTimeout(() => resolve([]), intradayTimeoutMs))])
+        : intraPromise;
+
+      const localDailySeed = options.preferLocalDaily ? HistoricalStore.getDailyCandles(clean, 300) : [];
+      const needRemoteDaily = !options.preferLocalDaily || !Array.isArray(localDailySeed) || localDailySeed.length < 20;
+      const dailyPromise = needRemoteDaily
+        ? fetchTradingViewCandles(clean, 'D', 300).catch(() => [])
+        : Promise.resolve(localDailySeed);
+
+      const [rawIntra, rawDaily] = await Promise.all([safeIntraPromise, dailyPromise]);
+      let seededDaily = needRemoteDaily
+        ? HistoricalStore.mergeWithLiveCandles(clean, rawDaily, 300)
+        : rawDaily.map((c, idx, arr) => (idx === arr.length - 1 ? { ...c } : c));
+
+      if (options.preferLocalDaily && seededDaily.length > 0) {
+        const tvQuote = TVLiveStream.getQuote('EGX:' + clean);
+        const liveP = Number((yQuote && yQuote.lastTradePrice) || (tvQuote && tvQuote.price) || (wq && wq.price) || 0);
+        const liveVol = Number((yQuote && yQuote.cumVolume) || (tvQuote && tvQuote.volume) || (wq && wq.volume) || 0);
+        if (liveP > 0) {
+          const todayCairo = getCairoNow(nowMs).dateStr;
+          const tail = seededDaily[seededDaily.length - 1];
+          const tailDate = tail.dateStr ? String(tail.dateStr).slice(0, 10) : fastCairoParts(tail.time).dateStr;
+          if (tailDate === todayCairo) {
+            tail.close = liveP;
+            tail.high = Math.max(Number(tail.high || liveP), liveP);
+            tail.low = Math.min(Number(tail.low || liveP), liveP);
+            if (liveVol > 0) tail.volume = Math.max(Number(tail.volume || 0), liveVol);
+          } else if (todayCairo > tailDate && isEgxMarketActiveNow(nowMs)) {
+            const [ty, tm, td] = todayCairo.split('-').map(Number);
+            seededDaily.push({
+              time: Math.floor(Date.UTC(ty, tm - 1, td, 8, 0, 0) / 1000),
+              dateStr: todayCairo,
+              open: Number((yQuote && yQuote.openPrice) || (wq && wq.open) || liveP),
+              high: Math.max(Number((yQuote && yQuote.highPrice) || liveP), liveP),
+              low: Math.min(Number((yQuote && yQuote.lowPrice) || liveP), liveP),
+              close: liveP,
+              volume: liveVol
+            });
+          }
+        }
+      }
+
       if (options.skipEnrich) {
         candlesIntraday = rawIntra;
         candlesDaily = seededDaily;
@@ -6065,7 +6105,7 @@ async function evaluateStockUnified(symbol, options = {}) {
     return;
   }
 
-  // API 8.8: ماسح الفرص الحية الشامل (Live AI Alpha Scanner) — موحد المصدر مع البوابتين
+  // API 8.8: ماسح الفرص الحية الشامل (Live AI Alpha Scanner) — موحد المصدر مع البوابتين + كاش Single-Flight فائق السرعة
   if (pathname === '/api/ai/alpha-scanner') {
     if (!isDryRunMode()) {
       const rl = checkApiRateLimit(getClientIp(req), 'alpha', 30, 60000);
@@ -6075,52 +6115,107 @@ async function evaluateStockUnified(symbol, options = {}) {
       }
       if (!requirePinAuth(req, res)) return;
     }
-    const mktCtx = getLiveMarketContext();
-    const symSet = new Set([
-      ...SessionRamStore.stocks.keys(),
-      ...(WatchlistAutoTracker && WatchlistAutoTracker.activeSymbols ? WatchlistAutoTracker.activeSymbols : [])
-    ]);
-    if (symSet.size < 15) {
-      for (const topSym of StockDnaStore.getTopLiquidSymbols(25)) {
-        if (symSet.size >= 25) break;
-        symSet.add(topSym);
-      }
+
+    if (!global._alphaScannerCache) {
+      global._alphaScannerCache = { payload: null, cachedAt: 0, inFlight: null, lastForceAt: 0 };
     }
-    const symbols = Array.from(symSet).slice(0, 25);
-    const scanned = await runBoundedConcurrency(symbols, 4, async (sym) => {
-      const evalRes = await evaluateStockUnified(sym, { marketContext: mktCtx, skipEnrich: true });
-      const { analysis: q, gate1: gate1Eval, pinnedActiveSignal: pinned, stockDna: evalDna } = evalRes;
-      return {
-        symbol: sym,
-        price: q.price,
-        score: q.score,
-        grade: q.grade,
-        signalAction: q.signalAction,
-        verdict: q.verdict,
-        trendRegime: q.trendRegime,
-        settlement: q.settlement,
-        tradeSetup: pinned ? TrackRecordStore.toTradeSetupPayload(pinned) : (gate1Eval && gate1Eval.gate1Passed ? q.tradeSetup : null),
-        activeSignal: pinned || null,
-        gate1: gate1Eval ? { decision: gate1Eval.decision, passed: gate1Eval.gate1Passed, blockers: gate1Eval.blockers } : null,
-        dnaSummary: evalDna ? {
-          lastSessionDate: evalDna.lastSessionDate || null,
-          dailyAtrPct: evalDna.dailyAtrPct || 0,
-          morningShakeoutRatePct: evalDna.morningShakeoutRatePct || 0,
-          preCloseSurgeRatePct: evalDna.preCloseSurgeRatePct || 0,
-          vwapRespectPct: evalDna.vwapRespectPct || 0,
-          opening15mBreakoutWinPct: evalDna.opening15mBreakoutWinPct || 0,
-          topWindow: evalDna.topTimeWindows?.[0]?.window || null
-        } : null,
-        reasons: (q.reasons || []).slice(0, 3)
-      };
-    });
-    const results = scanned.filter(Boolean).sort((a, b) => {
-      const aPass = (a.gate1 && a.gate1.passed) || a.activeSignal ? 1 : 0;
-      const bPass = (b.gate1 && b.gate1.passed) || b.activeSignal ? 1 : 0;
-      if (aPass !== bPass) return bPass - aPass;
-      return b.score - a.score;
-    });
-    sendJsonResponse(req, res, 200, { success: true, count: results.length, opportunities: results });
+    const alphaCache = global._alphaScannerCache;
+    const isForce = reqUrl.searchParams.get('force') === '1';
+    const nowMs = Date.now();
+    const cacheTtlMs = isEgxMarketActiveNow(nowMs) ? 15000 : 60000;
+
+    if (!isDryRunMode()) {
+      if (alphaCache.inFlight) {
+        const sharedPayload = await alphaCache.inFlight;
+        sendJsonResponse(req, res, 200, sharedPayload);
+        return;
+      }
+      const canServeCached = alphaCache.payload && (
+        (!isForce && (nowMs - alphaCache.cachedAt) < cacheTtlMs) ||
+        (isForce && (nowMs - alphaCache.lastForceAt) < 4000)
+      );
+      if (canServeCached) {
+        sendJsonResponse(req, res, 200, { ...alphaCache.payload, fromCache: true });
+        return;
+      }
+      if (isForce) alphaCache.lastForceAt = nowMs;
+    }
+
+    const scanPromise = (async () => {
+      const mktCtx = getLiveMarketContext();
+      const symSet = new Set([
+        ...SessionRamStore.stocks.keys(),
+        ...(WatchlistAutoTracker && WatchlistAutoTracker.activeSymbols ? WatchlistAutoTracker.activeSymbols : [])
+      ]);
+      if (symSet.size < 15) {
+        for (const topSym of StockDnaStore.getTopLiquidSymbols(25)) {
+          if (symSet.size >= 25) break;
+          symSet.add(topSym);
+        }
+      }
+      const symbols = Array.from(symSet).slice(0, 25);
+      const scanned = await runBoundedConcurrency(symbols, 6, async (sym) => {
+        const evalRes = await evaluateStockUnified(sym, {
+          marketContext: mktCtx,
+          skipEnrich: true,
+          preferLocalDaily: true,
+          intradayTimeoutMs: 4200
+        });
+        const { analysis: q, gate1: gate1Eval, pinnedActiveSignal: pinned, dna: evalDna } = evalRes;
+        const symMeta = (typeof YounitEngine !== 'undefined' && typeof YounitEngine.resolveStockMeta === 'function')
+          ? YounitEngine.resolveStockMeta(sym)
+          : null;
+        return {
+          symbol: sym,
+          nameAr: symMeta ? (symMeta.nameAr || symMeta.name || sym) : sym,
+          price: q.price,
+          score: q.score,
+          grade: q.grade,
+          signalAction: q.signalAction,
+          verdict: q.verdict,
+          trendRegime: q.trendRegime,
+          settlement: q.settlement,
+          tradeSetup: pinned ? TrackRecordStore.toTradeSetupPayload(pinned) : (gate1Eval && gate1Eval.gate1Passed ? q.tradeSetup : null),
+          activeSignal: pinned || null,
+          gate1: gate1Eval ? { decision: gate1Eval.decision, passed: gate1Eval.gate1Passed, blockers: gate1Eval.blockers } : null,
+          dnaSummary: evalDna ? {
+            lastSessionDate: evalDna.lastSessionDate || null,
+            dailyAtrPct: evalDna.dailyAtrPct || 0,
+            morningShakeoutRatePct: evalDna.morningShakeoutRatePct || 0,
+            preCloseSurgeRatePct: evalDna.preCloseSurgeRatePct || 0,
+            vwapRespectPct: evalDna.vwapRespectPct || 0,
+            opening15mBreakoutWinPct: evalDna.opening15mBreakoutWinPct || 0,
+            topWindow: evalDna.topTimeWindows?.[0]?.window || null
+          } : null,
+          reasons: (q.reasons || []).slice(0, 3)
+        };
+      });
+      const results = scanned.filter(Boolean).sort((a, b) => {
+        const aPass = (a.gate1 && a.gate1.passed) || a.activeSignal ? 1 : 0;
+        const bPass = (b.gate1 && b.gate1.passed) || b.activeSignal ? 1 : 0;
+        if (aPass !== bPass) return bPass - aPass;
+        return b.score - a.score;
+      });
+      return { success: true, count: results.length, opportunities: results, scannedAt: Date.now() };
+    })();
+
+    if (!isDryRunMode()) alphaCache.inFlight = scanPromise;
+    try {
+      const payload = await scanPromise;
+      if (!isDryRunMode()) {
+        alphaCache.payload = payload;
+        alphaCache.cachedAt = Date.now();
+      }
+      sendJsonResponse(req, res, 200, payload);
+    } catch (err) {
+      if (!isDryRunMode() && alphaCache.payload) {
+        sendJsonResponse(req, res, 200, { ...alphaCache.payload, staleFallback: true });
+      } else {
+        sendJsonResponse(req, res, 500, { success: false, error: err?.message || 'تعذر مسح الفرص حالياً' });
+      }
+    } finally {
+      if (alphaCache.inFlight === scanPromise) alphaCache.inFlight = null;
+    }
     return;
   }
 

@@ -11042,4 +11042,105 @@ html body .alpha-row.is-active-stock::before {
   margin-left: 5px;
 }
 
+.alpha-scanner-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.alpha-scanner-desc {
+  font-size: 12px;
+  color: var(--ink-secondary, var(--text-muted));
+  line-height: 1.5;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.alpha-refresh-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 0 14px !important;
+  height: 34px !important;
+}
+.alpha-row {
+  gap: 10px;
+  align-items: flex-start;
+  transition: border-color var(--dur-micro, 120ms) var(--ease-out, ease), background-color var(--dur-micro, 120ms) var(--ease-out, ease);
+}
+.alpha-row-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.alpha-row-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.alpha-sym-code {
+  color: var(--sig-accent, var(--accent));
+  font-size: 14px;
+  font-weight: 800;
+}
+.alpha-sym-name {
+  font-size: 11.5px;
+  color: var(--ink-secondary, var(--text-muted));
+}
+.alpha-row-sub {
+  font-size: 12px;
+  color: var(--ink-secondary, var(--text-muted));
+  line-height: 1.55;
+  overflow-wrap: break-word;
+}
+.alpha-reject-badge {
+  background: var(--sig-down-soft);
+  color: var(--sig-down);
+  border-color: rgba(244, 63, 94, 0.4);
+  font-size: 10.5px;
+  padding: 1px 6px;
+}
+.alpha-dna-chip {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: var(--rad-sm, 6px);
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-hairline);
+  color: var(--ink-muted, var(--text-muted));
+}
+.alpha-row-score {
+  flex-shrink: 0;
+  text-align: left;
+  font-weight: 800;
+  font-size: 12.5px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.3;
+}
+.alpha-score-num {
+  font-size: 11px;
+  opacity: 0.9;
+}
+.alpha-error-box {
+  color: var(--sig-down, var(--red));
+  background: var(--sig-down-soft);
+  border: 1px solid rgba(244, 63, 94, 0.35);
+  border-radius: var(--rad-md, 10px);
+  padding: 14px;
+  text-align: center;
+  font-size: 12.5px;
+}
+
+@media (max-width: 768px) {
+  .alpha-scanner-toolbar {
+    gap: 10px;
+  }
+  .alpha-row {
+    padding: 10px;
+  }
+}
+
 

@@ -185,7 +185,7 @@ function createChartSandbox(viewportWidth = 427) {
           subscribeVisibleLogicalRangeChange() {},
           subscribeVisibleTimeRangeChange() {},
           logicalToCoordinate: (idx) => idx * 10,
-          timeToCoordinate: (t) => 100 + ((Number(t) % 10000) / 10),
+          timeToCoordinate: (t) => 100 + (((Number(t) - Number(candleSeries._data?.[0]?.time || t)) || 0) / 10),
           coordinateToTime: (x) => 1775000000 + Math.round(x) * 300,
           coordinateToLogical: (x) => Math.round(x / 10)
         })
@@ -647,6 +647,246 @@ async function run() {
     const aiText = buildDeepAnalyticalReport('ما هو الاتجاه قصير الأجل؟', qTod, dnaCustom, { changePct: 0.2 }, {});
     assert.ok(aiText.includes('2026-12-03') && aiText.includes('VWAP') && aiText.includes('اختراق الافتتاح 15د'), 'AI deep report must surface lastSessionDate & intraday DNA metrics');
     console.log('PASS [6]: HistoricalStore LRU + Multi-timeframe StockDna + ToD RVOL & AI Analyst wiring');
+  }
+
+  // 7. Regression Guards: Younit UTC->Cairo Tape Timing + Mobile Sector Tooltip Dismiss/BiDi + Live Alpha Scanner API & dnaSummary
+  {
+    const http = require('http');
+    const { spawn, execSync } = require('child_process');
+    const { YounitEngine, parseYounitTradeTimestampMs } = require('../engine/younit');
+    const { fastCairoParts } = require('../engine/infra');
+
+    // A. parseYounitTradeTimestampMs must treat Lightstreamer m_LastUpdated as UTC (never subtract Cairo offset twice)
+    const winterRefMs = Date.UTC(2026, 11, 3, 12, 30, 0); // 2026-12-03 14:30 Cairo (UTC+2)
+    const ts1 = parseYounitTradeTimestampMs('122958', winterRefMs);
+    assert.strictEqual(fastCairoParts(ts1).timeSecStr, '14:29:58', 'Winter UTC 122958 must render as 14:29:58 Cairo');
+    assert.ok(Math.abs(ts1 - (winterRefMs - 2000)) < 1000, 'Parsed trade timestamp must align within 2s of real UTC time');
+
+    const tsOpen = parseYounitTradeTimestampMs('08:00:05', Date.UTC(2026, 11, 3, 8, 1, 0));
+    assert.strictEqual(fastCairoParts(tsOpen).timeSecStr, '10:00:05', 'Opening 08:00:05 UTC must render as 10:00:05 Cairo');
+
+    const tsBareIso = parseYounitTradeTimestampMs('2026-12-03 12:15:30', winterRefMs);
+    assert.strictEqual(fastCairoParts(tsBareIso).timeSecStr, '14:15:30', 'Bare SQL timestamp must parse as UTC across OS timezones');
+
+    const summerRefMs = Date.UTC(2026, 6, 15, 11, 20, 0); // July DST Cairo (UTC+3)
+    const tsSummer = parseYounitTradeTimestampMs('111530', summerRefMs);
+    assert.strictEqual(fastCairoParts(tsSummer).timeSecStr, '14:15:30', 'Summer DST UTC 111530 must render as 14:15:30 Cairo');
+
+    // Midnight rollover safety
+    const afterMidnightUtc = Date.UTC(2026, 11, 4, 0, 10, 0);
+    const tsPrevNight = parseYounitTradeTimestampMs('235500', afterMidnightUtc);
+    assert.ok(tsPrevNight < afterMidnightUtc && (afterMidnightUtc - tsPrevNight) < 20 * 60 * 1000, 'Late-UTC ticket near midnight must resolve to previous UTC day');
+
+    // Verify handleTradeUpdate output on mocked update
+    YounitEngine.tradesBySymbol.delete('FWRY_TIME_TEST');
+    YounitEngine.handleTradeUpdate('FWRY_TIME_TEST', {
+      getValue: (k) => ({
+        command: 'ADD',
+        m_TicketNumber: '165258',
+        m_TradePrice: '18.62',
+        m_TradeVolume: '2927',
+        m_LastUpdated: '122958',
+        TransactionType: 'S'
+      }[k] || '')
+    });
+    const recBuf = YounitEngine.tradesBySymbol.get('FWRY_TIME_TEST');
+    assert.ok(recBuf && recBuf.trades.length === 1, 'handleTradeUpdate must ingest mocked Younit ticket');
+    assert.strictEqual(recBuf.trades[0].timeStr, fastCairoParts(parseYounitTradeTimestampMs('122958', Date.now())).timeSecStr);
+    YounitEngine.tradesBySymbol.delete('FWRY_TIME_TEST');
+
+    // B. UI Sector Heatmap Tooltip touch suppression, BiDi currency wrap, auto-dismiss, and mobile status/nav sync
+    const appSrc = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+    const storageMap = new Map();
+    const sessMap = new Map();
+    const domNodes = new Map();
+    const mkNode = (id) => ({
+      id,
+      innerText: '',
+      innerHTML: '',
+      value: '',
+      className: '',
+      style: {},
+      classList: {
+        _s: new Set(['hidden']),
+        add(c) { this._s.add(c); },
+        remove(c) { this._s.delete(c); },
+        toggle(c, f) { if (f) this._s.add(c); else this._s.delete(c); },
+        contains(c) { return this._s.has(c); }
+      },
+      getBoundingClientRect: () => ({ width: 260, height: 150, top: 100, left: 40, bottom: 250 }),
+      setAttribute() {},
+      getAttribute() { return ''; },
+      scrollIntoView() {},
+      addEventListener() {},
+      querySelectorAll() { return []; },
+      querySelector() { return null; }
+    });
+    [
+      'sectorHeatmapTooltip', 'sectorsHeatmapGrid', 'sectorDrawer', 'drawerTitle', 'drawerChips',
+      'filterSectorSelect', 'activeSectorLabel', 'globalMarketStatusBadge', 'marketStatusText',
+      'spoofMeterCard', 'aiSignalText', 'aiGradeBadge', 'tradesGridBody', 'tradesBadgeCount',
+      'depthGridBody', 'alphaScannerModal', 'alphaScannerBody', 'alphaScannerRefreshBtn',
+      'mobileStickyTicker', 'chartStudioContainer', 'proTradingPanel'
+    ].forEach(id => domNodes.set(id, mkNode(id)));
+
+    const navButtons = [
+      { id: 'navChart', oc: "scrollToMobileSection('chartStudioContainer', this)", classList: { _s: new Set(), add(c){this._s.add(c);}, remove(c){this._s.delete(c);}, toggle(c,f){ if(f)this._s.add(c); else this._s.delete(c); }, contains(c){return this._s.has(c);} }, getAttribute(k){ return k === 'onclick' ? this.oc : ''; } },
+      { id: 'navSec', oc: "scrollToMobileSection('sectorsHeatmapGrid', this)", classList: { _s: new Set(['active']), add(c){this._s.add(c);}, remove(c){this._s.delete(c);}, toggle(c,f){ if(f)this._s.add(c); else this._s.delete(c); }, contains(c){return this._s.has(c);} }, getAttribute(k){ return k === 'onclick' ? this.oc : ''; } }
+    ];
+
+    const sandbox = {
+      console, Math, Date, Number, String, Boolean, Array, Object, Map, Set, JSON, Intl, URL, AbortController,
+      setTimeout: () => 0,
+      clearTimeout: () => {},
+      setInterval: () => 0,
+      clearInterval: () => {},
+      localStorage: { getItem: (k) => storageMap.get(k) || null, setItem: (k, v) => storageMap.set(k, String(v)), removeItem: (k) => storageMap.delete(k) },
+      sessionStorage: { getItem: (k) => sessMap.get(k) || null, setItem: (k, v) => sessMap.set(k, String(v)), removeItem: (k) => sessMap.delete(k) },
+      fetch: async () => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => ({ success: true, opportunities: [], candles: [], trades: [] }) }),
+      document: {
+        hidden: false,
+        getElementById: (id) => domNodes.get(id) || null,
+        querySelectorAll: (sel) => (sel.includes('.mobile-nav-btn') ? navButtons : []),
+        querySelector: () => null,
+        addEventListener() {},
+        createElement: (t) => mkNode(t)
+      },
+      window: {
+        innerWidth: 427,
+        innerHeight: 933,
+        matchMedia: (q) => ({ matches: q.includes('pointer: coarse') }),
+        addEventListener() {},
+        _renderedHeatmapSectors: [{
+          name: 'منسوجات وسلع معمرة',
+          weightedChange: -5.4,
+          avgChange: -0.32,
+          totalValue: 301400000,
+          liquiditySharePct: 5.1,
+          totalMarketCap: 41120000000,
+          capSharePct: 1.0,
+          count: 8,
+          advancers: 3,
+          decliners: 5,
+          topMover: { symbol: 'GTWL', change: -8.3 }
+        }],
+        IntersectionObserver: null
+      },
+      CustomChartEngine: { currentSymbol: 'COMI', isReadyForTicks: false, clearForLoading() {}, updateWatermark() {}, renderOhlc() {}, setData() {} }
+    };
+    sandbox.globalThis = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(
+      appSrc + '\nthis.__g7 = { showSectorHeatmapTooltip, hideSectorHeatmapTooltip, selectStockForChart, selectSector, scrollToMobileSection, updateMarketStatusDisplay, formatCompactEgp };',
+      sandbox
+    );
+
+    const tipEl = domNodes.get('sectorHeatmapTooltip');
+    // Touch device / touch event must NOT show floating tooltip
+    sandbox.__g7.showSectorHeatmapTooltip({ pointerType: 'touch', clientX: 200, clientY: 500 }, 0);
+    assert.ok(tipEl.classList.contains('hidden'), 'Mobile touch interaction must keep sectorHeatmapTooltip hidden');
+
+    // Desktop non-touch mouse event must render clean BiDi markup & open tooltip, then dismiss cleanly on selectStockForChart
+    sandbox.window.innerWidth = 1280;
+    sandbox.window.matchMedia = () => ({ matches: false });
+    sandbox.__g7.showSectorHeatmapTooltip({ pointerType: 'mouse', clientX: 300, clientY: 200 }, 0);
+    assert.ok(!tipEl.classList.contains('hidden'), 'Desktop hover must display sectorHeatmapTooltip');
+    assert.ok(tipEl.innerHTML.includes('<span dir="ltr">301.4M</span> ج.م <span dir="ltr">(5.1%)</span>'), 'Tooltip must isolate numbers from Arabic currency + % to prevent BiDi parenthesis flip');
+
+    sandbox.window.innerWidth = 427;
+    sandbox.__g7.selectStockForChart('SPIN');
+    assert.ok(tipEl.classList.contains('hidden'), 'selectStockForChart must immediately hide any visible sector tooltip');
+    assert.ok(navButtons[0].classList.contains('active') && !navButtons[1].classList.contains('active'), 'selectStockForChart must sync active mobile nav tab to Chart');
+
+    sandbox.__g7.updateMarketStatusDisplay();
+    assert.ok(domNodes.get('marketStatusText').innerText.length > 0 && !domNodes.get('marketStatusText').innerText.includes('مزاد الإغلاق الر'), 'Mobile market status label must be concise and non-truncated');
+
+    // C. Isolated live server check on /api/ai/alpha-scanner (speed + dnaSummary + Gate 1 stripping + ?force=1)
+    const ALPHA_PORT = 3614;
+    const histDir = path.join(TMP_DIR, 'historical');
+    fs.mkdirSync(histDir, { recursive: true });
+    const sampleBars = [];
+    for (let i = 0; i < 35; i++) {
+      const dt = new Date(Date.UTC(2026, 10, 1 + i, 8, 0, 0)).toISOString().slice(0, 10);
+      sampleBars.push({
+        time: Math.floor(Date.parse(`${dt}T08:00:00Z`) / 1000),
+        dateStr: dt,
+        open: 80 + i * 0.2,
+        high: 81 + i * 0.2,
+        low: 79.5 + i * 0.2,
+        close: 80.5 + i * 0.2,
+        volume: 2500000
+      });
+    }
+    fs.writeFileSync(path.join(histDir, 'COMI.json'), JSON.stringify(sampleBars));
+    fs.writeFileSync(path.join(TMP_DIR, 'stock_dna.json'), JSON.stringify({
+      COMI: {
+        symbol: 'COMI',
+        lastSessionDate: '2026-12-03',
+        dataTimeframes: ['D', '15m', '5m'],
+        sessionsAnalyzed: 35,
+        intradaySessionsAnalyzed: 34,
+        avgSessionVolume: 2500000,
+        avgDailyValueEgp: 200000000,
+        dailyAtrPct: 2.4,
+        morningShakeoutRatePct: 32,
+        preCloseSurgeRatePct: 48,
+        vwapRespectPct: 68,
+        opening15mBreakoutWinPct: 55,
+        topTimeWindows: [{ window: '14:00', bullishPct: 64, avgMovePct: 0.45 }],
+        volumeCurveByHour: { '10:30': 0.22, '11:00': 0.36, '12:00': 0.56, '13:00': 0.76, '14:15': 1.0 }
+      }
+    }));
+    fs.writeFileSync(path.join(TMP_DIR, 'watchlist.json'), JSON.stringify(['COMI']));
+
+    const srv = spawn(process.execPath, ['server.js'], {
+      cwd: ROOT,
+      env: { ...process.env, PORT: String(ALPHA_PORT), EGX_DATA_DIR: TMP_DIR, EGX_DRY_RUN: '1', NO_OPEN_BROWSER: '1', APP_PIN: '2210' }
+    });
+    const getAlpha = (urlPath) => new Promise((resolve, reject) => {
+      const r = http.get(`http://127.0.0.1:${ALPHA_PORT}${urlPath}`, (res) => {
+        let d = '';
+        res.on('data', c => d += c);
+        res.on('end', () => {
+          try { resolve({ status: res.statusCode, body: JSON.parse(d || '{}') }); }
+          catch (err) { reject(err); }
+        });
+      });
+      r.on('error', reject);
+      r.setTimeout(15000, () => r.destroy(new Error(`Timeout on ${urlPath}`)));
+    });
+
+    try {
+      let ready = false;
+      for (let w = 0; w < 40; w++) {
+        try {
+          const p = await getAlpha('/api/health');
+          if (p.status === 200) { ready = true; break; }
+        } catch (_) {}
+        await new Promise(r => setTimeout(r, 200));
+      }
+      assert.ok(ready, 'Isolated server for Group 7 must start quickly');
+      const alphaRes = await getAlpha('/api/ai/alpha-scanner?force=1');
+      assert.strictEqual(alphaRes.status, 200, '/api/ai/alpha-scanner?force=1 must return HTTP 200');
+      assert.strictEqual(alphaRes.body.success, true);
+      assert.ok(Array.isArray(alphaRes.body.opportunities) && alphaRes.body.opportunities.length >= 1, 'Alpha scanner must return opportunities from seeded DNA');
+      const comiOp = alphaRes.body.opportunities.find(o => o.symbol === 'COMI');
+      assert.ok(comiOp && comiOp.nameAr && comiOp.dnaSummary && typeof comiOp.dnaSummary.lastSessionDate === 'string' && comiOp.dnaSummary.lastSessionDate >= '2026-12-03', 'Alpha scanner must populate dnaSummary (previously broken via stockDna destructure bug)');
+      assert.ok(Number(comiOp.dnaSummary.vwapRespectPct) > 0, 'Alpha scanner dnaSummary must include positive vwapRespectPct');
+      for (const op of alphaRes.body.opportunities) {
+        if (op.gate1 && op.gate1.passed === false && !op.activeSignal) {
+          assert.strictEqual(op.tradeSetup, null, `Rejected alpha item ${op.symbol} must strip tradeSetup`);
+        }
+      }
+    } finally {
+      try {
+        if (process.platform === 'win32' && srv.pid) execSync(`taskkill /F /T /PID ${srv.pid}`, { stdio: 'ignore' });
+        else srv.kill('SIGKILL');
+      } catch (_) {
+        try { srv.kill(); } catch (__) {}
+      }
+    }
+
+    console.log('PASS [7]: Younit UTC->Cairo timing, Mobile tooltip dismiss/BiDi & Live Alpha Scanner dnaSummary');
   }
 
   console.log('\n🎉 ALL DYNAMIC AUDIT REGRESSION TESTS PASSED!');
