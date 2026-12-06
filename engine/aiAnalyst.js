@@ -378,6 +378,7 @@ function buildQuantContextPrompt(quant, dna, egx30Quote) {
       exposure: quant.gate1.exposure
     } : null,
     tradeSetup: (quant?.gate1 && !quant.gate1.gate1Passed) ? null : quant?.tradeSetup,
+    dnaSignals: quant?.dnaSignals || null,
     stockDna: dna || null,
     egx30: egx30Quote || null
   });
@@ -454,13 +455,23 @@ function buildDeepAnalyticalReport(question, quant, dna, egx30Quote, diagInfo = 
     ``
   ];
 
+  const dnaExtras = [];
+  if (dna?.lastSessionDate) dnaExtras.push(`آخر جلسة ${dna.lastSessionDate}`);
+  if (Number(dna?.vwapRespectPct || 0) > 0) dnaExtras.push(`احترام VWAP ${dna.vwapRespectPct}%`);
+  if (Number(dna?.opening15mBreakoutWinPct || 0) > 0) dnaExtras.push(`اختراق الافتتاح 15د ${dna.opening15mBreakoutWinPct}%`);
+  if (Number(dna?.avg5mRangePct || 0) > 0) dnaExtras.push(`تذبذب 5د ${dna.avg5mRangePct}%`);
+  const dnaExtrasStr = dnaExtras.length ? ` | ${dnaExtras.join(' | ')}` : '';
+  const scalp5mStr = (dna?.bestScalp5mWindows || []).length
+    ? ` | نوافذ 5د: ${(dna.bestScalp5mWindows || []).map(w => `${w.window} (${w.bullishPct}%)`).join(' ، ')}`
+    : '';
+
   if (isMakerIntent) {
     lines.push(
       `🕵️ **تشخيص سلوك ونية صانع السوق (الميكر):**`,
       `• **الحكم اللحظي:** ${makerDiagnosis} (${quant?.verdict || 'مراقبة'}).`,
       `• **قراءة شريط الصفقات (Tape Flow):** صافي الدلتا التراكمية **CVD = ${cvd >= 0 ? '+' : ''}${cvd.toLocaleString()}** | نسبة الشراء الهجومي **${buyPct}%** | مسح مستويات (Sweeps): **${sweeps}** | أوامر مجزأة (Iceberg/Splits): **${splits}**.`,
       `• **قراءة دفتر الأوامر (Order Book):** سيولة الطلب القريب **${nearBid}%** | أقوى حائط دعم (طلب): **${maxBid.price > 0 ? maxBid.price.toFixed(2) + ' ج.م (' + Number(maxBid.qty || 0).toLocaleString() + ' سهم)' : 'غير مرصود'}** | أقوى حائط مقاومة (عرض): **${maxAsk.price > 0 ? maxAsk.price.toFixed(2) + ' ج.م (' + Number(maxAsk.qty || 0).toLocaleString() + ' سهم)' : 'غير مرصود'}**.`,
-      `• **مؤشر جدية الأوامر:** معدل التنفيذ الفعلي **${fillRate}%** مقابل مؤشر السحب/المناورة **${spoofPct}%**.`
+      `• **مؤشر جدية الأوامر:** معدل التنفيذ الفعلي **${fillRate}%** مقابل مؤشر السحب/المناورة **${spoofPct}%**${dnaExtrasStr}.`
     );
   } else if (isShortTerm) {
     const topWins = (dna?.topTimeWindows || []).map(w => `${w.window} (صعود ${w.bullishPct}%)`).join(' ، ') || '10:30-11:30 و 13:30-14:15';
@@ -468,13 +479,13 @@ function buildDeepAnalyticalReport(question, quant, dna, egx30Quote, diagInfo = 
       `📈 **تقييم الاتجاه قصير الأجل ومقارنة الأداء (RS vs EGX30):**`,
       `• **الموقع السعري والزخم:** السعر الحالي (${price.toFixed(2)}) يتداول ${price >= vwap ? 'أعلى' : 'أدنى'} خط **VWAP (${vwap.toFixed(2)})** وخط **MVWAP (${mvwap.toFixed(2)})** | مؤشر القوة النسبية **RSI(14) = ${rsi.toFixed(1)}** | الحجم النسبي **RVOL = ${rvol.toFixed(2)}x**.`,
       `• **القوة النسبية مقابل المؤشر الثلاثيني:** **${rs >= 0 ? '+' : ''}${rs.toFixed(2)}%** (${rs >= 0 ? 'أقوى من السوق العام' : 'أضعف من السوق العام'}).`,
-      `• **بصمة السهم التاريخية (Stock DNA):** متوسط المدى اليومي **ATR = ${dna?.dailyAtrPct || 2.5}%** | احتمالية النفضة الصباحية **${dna?.morningShakeoutRatePct || 0}%** | احتمالية اندفاع الإغلاق **${dna?.preCloseSurgeRatePct || 0}%** | أفضل نوافذ الحركة: **${topWins}**.`
+      `• **بصمة السهم التاريخية (Stock DNA):** متوسط المدى اليومي **ATR = ${dna?.dailyAtrPct || 2.5}%** | احتمالية النفضة الصباحية **${dna?.morningShakeoutRatePct || 0}%** | احتمالية اندفاع الإغلاق **${dna?.preCloseSurgeRatePct || 0}%** | أفضل نوافذ الحركة: **${topWins}**${scalp5mStr}${dnaExtrasStr}.`
     );
   } else {
     lines.push(
       `⚡ **خطة التداول والسكالبينج اللحظية:**`,
       `• **الحالة الفنية والسيولة:** ${quant?.verdict || 'مراقبة'} | **RVOL:** ${rvol.toFixed(2)}x | **RSI(14):** ${rsi.toFixed(1)} | **VWAP:** ${vwap.toFixed(2)} ج.م | **CVD:** ${cvd >= 0 ? '+' : ''}${cvd.toLocaleString()} (${buyPct}% شراء).`,
-      `• **توازن الدفتر:** نسبة الطلب القريب **${nearBid}%** | دعم الدفتر: **${maxBid.price || '--'}** | مقاومة الدفتر: **${maxAsk.price || '--'}**.`
+      `• **توازن الدفتر:** نسبة الطلب القريب **${nearBid}%** | دعم الدفتر: **${maxBid.price || '--'}** | مقاومة الدفتر: **${maxAsk.price || '--'}**${dnaExtrasStr}${scalp5mStr}.`
     );
   }
 

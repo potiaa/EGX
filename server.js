@@ -12,6 +12,7 @@ const { TelegramBot, NotificationLedger } = require('./engine/telegram');
 const { YounitEngine, parseJwtExpMs } = require('./engine/younit');
 const { runGate1Evaluation } = require('./engine/gate1');
 const { StockDnaStore } = require('./engine/stockDna');
+const { HistoricalStore } = require('./engine/historicalStore');
 const { LearnerStore } = require('./engine/learner');
 const {
   getDataDir,
@@ -4349,6 +4350,9 @@ const server = http.createServer(async (req, res) => {
       }
       // دمج بيانات وصفقات حالا اللحظية الحية وشموع المزاد لكسر تأخير الـ 15 دقيقة
       const staleAt = candles && candles._staleFallbackAt ? candles._staleFallbackAt : 0;
+      if (fetchInterval === 'D') {
+        candles = HistoricalStore.mergeWithLiveCandles(symbol, candles, fetchCount);
+      }
       candles = await enrichCandlesWithHalanRealtime(symbol, fetchInterval, candles);
       if (isSessionTrend && Array.isArray(candles) && candles.length > 0) {
         const lastDateStr = TV_CAIRO_FORMATTER.format(new Date(Number(candles[candles.length - 1].time) * 1000)).slice(0, 10);
@@ -5348,21 +5352,28 @@ async function evaluateStockUnified(symbol, options = {}) {
         fetchTradingViewCandles(clean, '15', 600).catch(() => []),
         fetchTradingViewCandles(clean, 'D', 300).catch(() => [])
       ]);
+      const seededDaily = HistoricalStore.mergeWithLiveCandles(clean, rawDaily, 300);
       if (options.skipEnrich) {
         candlesIntraday = rawIntra;
-        candlesDaily = rawDaily;
+        candlesDaily = seededDaily;
       } else {
         [candlesIntraday, candlesDaily] = await Promise.all([
           enrichCandlesWithHalanRealtime(clean, '15', rawIntra).catch(() => rawIntra),
-          enrichCandlesWithHalanRealtime(clean, 'D', rawDaily).catch(() => rawDaily)
+          enrichCandlesWithHalanRealtime(clean, 'D', seededDaily).catch(() => seededDaily)
         ]);
       }
     } catch (e) {}
+  } else {
+    candlesDaily = HistoricalStore.getDailyCandles(clean, 300);
   }
 
   let dna = StockDnaStore.getProfile(clean);
-  if (!dna && (candlesIntraday.length > 10 || candlesDaily.length > 10)) {
-    dna = StockDnaStore.buildFromCandles(clean, candlesIntraday, candlesDaily, null);
+  const histLastDate = HistoricalStore.getLastDate(clean);
+  if (
+    (!dna || !Number(dna.avgSessionVolume) || (histLastDate && (!dna.lastSessionDate || dna.lastSessionDate < histLastDate))) &&
+    (candlesIntraday.length > 10 || candlesDaily.length > 10)
+  ) {
+    dna = StockDnaStore.buildFromCandles(clean, candlesIntraday, candlesDaily, dna);
   }
 
   const { settlement, maxPrice } = getSymbolSettlementMeta(clean, isin);
@@ -5761,13 +5772,18 @@ async function evaluateStockUnified(symbol, options = {}) {
 
     const candlesBySymbol = {};
     await runBoundedConcurrency(archiveSyms, 3, async (sym) => {
-      const [c15, cD] = await Promise.all([
+      const [c15, c5, cD] = await Promise.all([
         fetchTradingViewCandles(sym, '15', 600).catch(() => []),
+        fetchTradingViewCandles(sym, '5', 400).catch(() => []),
         fetchTradingViewCandles(sym, 'D', 300).catch(() => [])
       ]);
-      if (c15.length || cD.length) {
-        StockDnaStore.buildFromCandles(sym, c15, cD, StockDnaStore.getProfile(sym));
-        candlesBySymbol[sym] = (c15.length ? c15 : cD).slice(-80);
+      const mergedD = HistoricalStore.mergeWithLiveCandles(sym, cD, 300);
+      if (cD.length) {
+        try { HistoricalStore.upsertDailyCandles(sym, cD); } catch (e) {}
+      }
+      if (c15.length || mergedD.length || c5.length) {
+        StockDnaStore.buildFromCandles(sym, c15, mergedD, StockDnaStore.getProfile(sym), c5);
+        candlesBySymbol[sym] = (c15.length ? c15 : mergedD).slice(-80);
       }
       const stockEntry = summary.stocks && summary.stocks[sym];
       if (stockEntry && stockEntry.orderFlow) {
@@ -6020,14 +6036,18 @@ async function evaluateStockUnified(symbol, options = {}) {
   if (pathname === '/api/ai/stock-dna') {
     const symbol = HalanBrokerage.cleanSymbol(reqUrl.searchParams.get('symbol') || 'COMI');
     let dna = StockDnaStore.getProfile(symbol);
-    if (!dna) {
+    const histLastDate = HistoricalStore.getLastDate(symbol);
+    const needsDnaBuild = !dna || !Number(dna.avgSessionVolume) || (histLastDate && (!dna.lastSessionDate || dna.lastSessionDate < histLastDate));
+    if (needsDnaBuild) {
       try {
-        const [c15, cD] = await Promise.all([
-          fetchTradingViewCandles(symbol, '15', 1800).catch(() => []),
+        const [c15, c5, cD] = await Promise.all([
+          fetchTradingViewCandles(symbol, '15', 600).catch(() => []),
+          fetchTradingViewCandles(symbol, '5', 800).catch(() => []),
           fetchTradingViewCandles(symbol, 'D', 500).catch(() => [])
         ]);
-        if (c15.length || cD.length) {
-          dna = StockDnaStore.buildFromCandles(symbol, c15, cD, null);
+        const mergedD = HistoricalStore.mergeWithLiveCandles(symbol, cD, 500);
+        if (c15.length || mergedD.length || c5.length) {
+          dna = StockDnaStore.buildFromCandles(symbol, c15, mergedD, dna, c5);
         }
       } catch (e) {}
     }
@@ -6060,10 +6080,16 @@ async function evaluateStockUnified(symbol, options = {}) {
       ...SessionRamStore.stocks.keys(),
       ...(WatchlistAutoTracker && WatchlistAutoTracker.activeSymbols ? WatchlistAutoTracker.activeSymbols : [])
     ]);
+    if (symSet.size < 15) {
+      for (const topSym of StockDnaStore.getTopLiquidSymbols(25)) {
+        if (symSet.size >= 25) break;
+        symSet.add(topSym);
+      }
+    }
     const symbols = Array.from(symSet).slice(0, 25);
     const scanned = await runBoundedConcurrency(symbols, 4, async (sym) => {
       const evalRes = await evaluateStockUnified(sym, { marketContext: mktCtx, skipEnrich: true });
-      const { analysis: q, gate1: gate1Eval, pinnedActiveSignal: pinned } = evalRes;
+      const { analysis: q, gate1: gate1Eval, pinnedActiveSignal: pinned, stockDna: evalDna } = evalRes;
       return {
         symbol: sym,
         price: q.price,
@@ -6076,6 +6102,15 @@ async function evaluateStockUnified(symbol, options = {}) {
         tradeSetup: pinned ? TrackRecordStore.toTradeSetupPayload(pinned) : (gate1Eval && gate1Eval.gate1Passed ? q.tradeSetup : null),
         activeSignal: pinned || null,
         gate1: gate1Eval ? { decision: gate1Eval.decision, passed: gate1Eval.gate1Passed, blockers: gate1Eval.blockers } : null,
+        dnaSummary: evalDna ? {
+          lastSessionDate: evalDna.lastSessionDate || null,
+          dailyAtrPct: evalDna.dailyAtrPct || 0,
+          morningShakeoutRatePct: evalDna.morningShakeoutRatePct || 0,
+          preCloseSurgeRatePct: evalDna.preCloseSurgeRatePct || 0,
+          vwapRespectPct: evalDna.vwapRespectPct || 0,
+          opening15mBreakoutWinPct: evalDna.opening15mBreakoutWinPct || 0,
+          topWindow: evalDna.topTimeWindows?.[0]?.window || null
+        } : null,
         reasons: (q.reasons || []).slice(0, 3)
       };
     });

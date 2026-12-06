@@ -4409,22 +4409,49 @@ async function openStockDnaModal(targetSym = null) {
     const windowsHtml = validWindows.map(w => {
       const mv = Number(w.avgMovePct || 0);
       const mvStr = `${mv > 0 ? '+' : ''}${mv}`;
-      return `<span class="ai-dock-btn" style="cursor:default;">⏰ ${escapeHtml(w.window)} (صعود ${w.bullishPct}% | متوسط ${mvStr}%)</span>`;
+      return `<span class="ai-dock-btn" style="cursor:default;">نطاق <span dir="ltr">${escapeHtml(w.window)}</span> (صعود <span dir="ltr">${w.bullishPct}%</span> | متوسط <span dir="ltr">${mvStr}%</span>)</span>`;
     }).join(' ');
+    const validScalp5m = (p.bestScalp5mWindows || []).filter(w => {
+      const [h, m] = (w.window || '').split(':').map(Number);
+      return h >= 10 && (h < 14 || (h === 14 && m <= 14));
+    });
+    const scalp5mHtml = validScalp5m.map(w => {
+      const mv = Number(w.avgMovePct || 0);
+      const mvStr = `${mv > 0 ? '+' : ''}${mv}`;
+      return `<span class="ai-dock-btn" style="cursor:default;"><span dir="ltr">5m ${escapeHtml(w.window)}</span> (صعود <span dir="ltr">${w.bullishPct}%</span> | <span dir="ltr">${mvStr}%</span>)</span>`;
+    }).join(' ');
+    const tfChips = (Array.isArray(p.dataTimeframes) && p.dataTimeframes.length ? p.dataTimeframes : ['D'])
+      .map(tf => `<span class="ai-dock-btn" style="cursor:default; padding:2px 7px; font-size:11px;" dir="ltr">${escapeHtml(tf)}</span>`)
+      .join(' ');
+    const dailyValM = p.avgDailyValueEgp > 0 ? `${(Number(p.avgDailyValueEgp) / 1e6).toFixed(2)} م.ج` : '--';
 
     body.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px; padding-bottom:8px; border-bottom:1px solid var(--border); font-size:12px; color:var(--text-muted);">
+        <span>آخر جلسة محللة: <b style="color:var(--text);" dir="ltr">${escapeHtml(p.lastSessionDate || '--')}</b></span>
+        <span style="display:inline-flex; align-items:center; gap:5px; flex-wrap:wrap;">الفريمات المغذية: ${tfChips}</span>
+      </div>
       <div class="dna-grid">
-        <div class="dna-stat-card"><div class="dna-stat-lbl">جلسات محللة</div><div class="dna-stat-val">${p.sessionsAnalyzed || 0}</div></div>
-        <div class="dna-stat-card"><div class="dna-stat-lbl">متوسط المدى ATR%</div><div class="dna-stat-val">${p.dailyAtrPct || 0}%</div></div>
-        <div class="dna-stat-card"><div class="dna-stat-lbl">النفضة الصباحية</div><div class="dna-stat-val">${p.morningShakeoutRatePct || 0}%</div></div>
-        <div class="dna-stat-card"><div class="dna-stat-lbl">اندفاع قبل الإغلاق</div><div class="dna-stat-val">${p.preCloseSurgeRatePct || 0}%</div></div>
+        <div class="dna-stat-card"><div class="dna-stat-lbl">جلسات محللة</div><div class="dna-stat-val" dir="ltr">${p.sessionsAnalyzed || 0}${p.intradaySessionsAnalyzed ? ` (${p.intradaySessionsAnalyzed})` : ''}</div></div>
+        <div class="dna-stat-card"><div class="dna-stat-lbl">متوسط المدى ATR%</div><div class="dna-stat-val" dir="ltr">${p.dailyAtrPct || 0}%</div></div>
+        <div class="dna-stat-card"><div class="dna-stat-lbl">النفضة الصباحية</div><div class="dna-stat-val" dir="ltr">${p.morningShakeoutRatePct || 0}%</div></div>
+        <div class="dna-stat-card"><div class="dna-stat-lbl">اندفاع قبل الإغلاق</div><div class="dna-stat-val" dir="ltr">${p.preCloseSurgeRatePct || 0}%</div></div>
+        <div class="dna-stat-card"><div class="dna-stat-lbl">احترام خط VWAP</div><div class="dna-stat-val" dir="ltr">${p.vwapRespectPct || 0}%</div></div>
+        <div class="dna-stat-card"><div class="dna-stat-lbl">اختراق الافتتاح 15د</div><div class="dna-stat-val" dir="ltr">${p.opening15mBreakoutWinPct || 0}%</div></div>
+        <div class="dna-stat-card"><div class="dna-stat-lbl">تذبذب شمعة 5د</div><div class="dna-stat-val" dir="ltr">${p.avg5mRangePct || 0}%</div></div>
+        <div class="dna-stat-card"><div class="dna-stat-lbl">متوسط قيمة التداول</div><div class="dna-stat-val">${dailyValM}</div></div>
       </div>
       <div style="margin-bottom:12px;">
-        <div style="font-size:12px; font-weight:700; margin-bottom:6px; color:var(--gold);">⏰ أشهر نوافذ اندفاع الميكر:</div>
+        <div style="font-size:12px; font-weight:700; margin-bottom:6px; color:var(--gold);">نوافذ اندفاع الميكر (15د):</div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">${windowsHtml || 'قيد التجميع...'}</div>
       </div>
-      <div style="font-size:12px; color:var(--text-muted);">
-        متوسط حجم الجلسة (20 يوم): <b>${Number(p.avgSessionVolume || 0).toLocaleString()}</b> سهم | سجل حركة الأوامر المؤرشف: <b>${(p.orderFlowHistory || []).length}</b> جلسات
+      ${scalp5mHtml ? `
+      <div style="margin-bottom:12px;">
+        <div style="font-size:12px; font-weight:700; margin-bottom:6px; color:var(--accent);">أفضل نوافذ السكالبينج السريعة (5د):</div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">${scalp5mHtml}</div>
+      </div>` : ''}
+      <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:12px; color:var(--text-muted);">
+        <span>متوسط حجم الجلسة (20 يوم): <b dir="ltr">${Number(p.avgSessionVolume || 0).toLocaleString()}</b> سهم</span>
+        <span>سجل حركة الأوامر المؤرشف: <b dir="ltr">${(p.orderFlowHistory || []).length}</b> جلسات</span>
       </div>
     `;
   } catch (e) {

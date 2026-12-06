@@ -546,6 +546,70 @@ function analyzeOrderBookMicrostructure(depthData, depthSnapshots = [], recentTr
 // ----------------------------------------------------------------------------
 // 3. Master Confluence Engine + Trade Setup (Entry / TP1 / TP2 / SL)
 // ----------------------------------------------------------------------------
+function parseTimeToMin(timeStr) {
+  const parts = String(timeStr || '').split(':');
+  if (parts.length < 2) return -1;
+  const hh = Number(parts[0]);
+  const mi = Number(parts[1]);
+  return (Number.isFinite(hh) && Number.isFinite(mi)) ? (hh * 60 + mi) : -1;
+}
+
+function getExpectedVolumeShare(curve, cairoTimeStr) {
+  if (!curve || typeof curve !== 'object') return 1.0;
+  if (!cairoTimeStr || cairoTimeStr < '10:05' || cairoTimeStr >= '14:15') return 1.0;
+  const curMin = parseTimeToMin(cairoTimeStr);
+  if (curMin < 10 * 60 + 5 || curMin >= 14 * 60 + 15) return 1.0;
+
+  const points = [{ min: 10 * 60, share: 0 }];
+  for (const [k, v] of Object.entries(curve)) {
+    const m = parseTimeToMin(k);
+    const val = Number(v);
+    if (m >= 10 * 60 && m <= 14 * 60 + 15 && Number.isFinite(val)) {
+      points.push({ min: m, share: Math.max(0, Math.min(1, val)) });
+    }
+  }
+  if (points.length <= 1) return 1.0;
+  if (!points.some(p => p.min === 14 * 60 + 15)) {
+    points.push({ min: 14 * 60 + 15, share: 1.0 });
+  }
+  points.sort((a, b) => a.min - b.min);
+
+  let prev = points[0];
+  for (let i = 1; i < points.length; i++) {
+    const next = points[i];
+    if (curMin <= next.min) {
+      const span = Math.max(1, next.min - prev.min);
+      const ratio = (curMin - prev.min) / span;
+      const interp = prev.share + ratio * (next.share - prev.share);
+      return Math.max(0.08, Math.min(1.0, Number(interp.toFixed(4))));
+    }
+    prev = next;
+  }
+  return 1.0;
+}
+
+function findActiveMakerWindow(stockDna, cairoTimeStr) {
+  if (!stockDna || !cairoTimeStr) return null;
+  const curMin = parseTimeToMin(cairoTimeStr);
+  if (curMin < 10 * 60 || curMin > 14 * 60 + 14) return null;
+
+  for (const w of (Array.isArray(stockDna.bestScalp5mWindows) ? stockDna.bestScalp5mWindows : [])) {
+    if (!w || Number(w.bullishPct || 0) < 45) continue;
+    const wm = parseTimeToMin(w.window);
+    if (wm >= 0 && curMin >= wm && curMin < wm + 5) {
+      return { window: w.window, bullishPct: Number(w.bullishPct), granularity: '5m' };
+    }
+  }
+  for (const w of (Array.isArray(stockDna.topTimeWindows) ? stockDna.topTimeWindows : [])) {
+    if (!w || Number(w.bullishPct || 0) < 45) continue;
+    const wm = parseTimeToMin(w.window);
+    if (wm >= 0 && curMin >= wm && curMin < wm + 15) {
+      return { window: w.window, bullishPct: Number(w.bullishPct), granularity: '15m' };
+    }
+  }
+  return null;
+}
+
 function cloneQuantResult(obj) {
   if (!obj || typeof obj !== 'object') return obj;
   if (typeof structuredClone === 'function') {
@@ -583,7 +647,9 @@ function runQuantAnalysis({
   const lastT = trades.length ? trades[0] : null;
   const settlementKey = stockMeta.settlement || 'T0';
   const nowMinBucket = Math.floor(nowMs / 60000);
-  const dnaSig = stockDna ? `${stockDna.avgSessionVolume || 0}:${stockDna.morningShakeoutProb || 0}:${stockDna.preCloseSurgeProb || 0}` : 'ndna';
+  const dnaSig = stockDna
+    ? `${stockDna.avgSessionVolume || 0}:${stockDna.morningShakeoutRatePct || 0}:${stockDna.preCloseSurgeRatePct || 0}:${stockDna.vwapRespectPct || 0}:${stockDna.lastSessionDate || ''}`
+    : 'ndna';
   const ofSig = orderFlowStats ? `${orderFlowStats.fillRatePct}:${orderFlowStats.spoofIndexPct}` : 'nf';
   const depthSnapCount = Array.isArray(depthSnapshots) ? depthSnapshots.length : 0;
   const memoSig = `${symbol}_${curPrice}_${stockMeta.volume || 0}_${stockMeta.change || 0}_${stockMeta.maxPrice || 0}_${stockMeta.limitPct || 0}_${breakevenPct}_${settlementKey}_${candlesIntraday.length}_${lastI ? lastI.time + ":" + lastI.close : 0}_${candlesDaily.length}_${lastD ? lastD.close : 0}_${trades.length}_${lastT ? lastT.orderNumber + ":" + lastT.qty : 0}_${depthData ? (depthData.bestBid + ":" + depthData.bestAsk + ":" + depthData.totalBidQty + ":" + depthData.totalAskQty) : "nd"}_${depthSnapCount}_${ofSig}_${dnaSig}_${egx30ChangePct}_${nowMinBucket}`;
@@ -609,7 +675,7 @@ function runQuantAnalysis({
   const recent20Daily = (candlesDaily || []).slice(-20);
   const avgDailyValueEgp = recent20Daily.length
     ? Math.round(recent20Daily.reduce((s, c) => s + (Number(c.close || 0) * Number(c.volume || 0)), 0) / recent20Daily.length)
-    : Number(stockMeta.avgDailyValueEgp || 0);
+    : Number(stockDna?.avgDailyValueEgp || stockMeta.avgDailyValueEgp || 0);
   const spreadPct = Number(
     (depthData && depthData.spreadPct != null)
       ? depthData.spreadPct
@@ -635,10 +701,15 @@ function runQuantAnalysis({
     limitUpHeadroomPct = Number(Math.max(0, dailyLimitPct - stockChgPct).toFixed(2));
   }
 
-  // RVOL from Stock DNA
+  const cairoParts = fastCairoParts(nowMs);
+  const cairoTimeStr = cairoParts ? cairoParts.timeStr : '00:00';
+
+  // RVOL from Stock DNA (Time-of-Day normalized when cumulative curve is available)
   let rvol = 1.0;
+  const rvolExpectedShare = getExpectedVolumeShare(stockDna?.volumeCurveByHour, cairoTimeStr);
   if (stockDna && stockDna.avgSessionVolume > 0 && stockMeta.volume > 0) {
-    rvol = Number((stockMeta.volume / stockDna.avgSessionVolume).toFixed(2));
+    const expectedVolNow = Math.max(1, stockDna.avgSessionVolume * rvolExpectedShare);
+    rvol = Number((stockMeta.volume / expectedVolNow).toFixed(2));
   }
 
   // Circuit Breaker / Limit-Up Trap Check (calibrated for both 10% and 20% daily limits)
@@ -686,11 +757,42 @@ function runQuantAnalysis({
   if (curPrice > 0 && vwapInfo.vwap > 0) {
     if (curPrice >= vwapInfo.vwap && curPrice <= vwapInfo.upper1) {
       addPositiveFactor('vwap', 6, `ارتكاز إيجابي فوق VWAP (${vwapInfo.vwap})`);
+      if (Number(stockDna?.vwapRespectPct || 0) >= 60) {
+        addPositiveFactor('vwap', 3, `احترام تاريخي مرتفع لـ VWAP (${stockDna.vwapRespectPct}%)`);
+      } else if (Number(stockDna?.vwapRespectPct || 0) > 0 && Number(stockDna.vwapRespectPct) < 35) {
+        score -= 2;
+        reasons.push(`ضعف تاريخي في الحفاظ على VWAP (${stockDna.vwapRespectPct}%)`);
+      }
     } else if (curPrice < vwapInfo.lower2) {
       addPositiveFactor('vwap', 4, `تشبع بيعي عند -2σ (${vwapInfo.lower2})`);
     } else if (curPrice < vwapInfo.vwap * 0.992) {
       score -= 6;
     }
+  }
+
+  const activeMakerWindow = findActiveMakerWindow(stockDna, cairoTimeStr);
+  const hasLiveWindowMomentum = tape.buyPct >= 52 || (curPrice > 0 && vwapInfo.vwap > 0 && curPrice >= vwapInfo.vwap);
+  if (activeMakerWindow && hasLiveWindowMomentum) {
+    addPositiveFactor(
+      'dnaWindow',
+      4,
+      `داخل نافذة اندفاع الميكر التاريخية (${activeMakerWindow.window} | نجاح ${activeMakerWindow.bullishPct}%)`
+    );
+  }
+
+  let preCloseDnaBoost = false;
+  if (
+    cairoTimeStr >= '13:30' &&
+    cairoTimeStr <= '14:12' &&
+    Number(stockDna?.preCloseSurgeRatePct || 0) >= 40 &&
+    (tape.buyPct >= 54 || book.nearBidRatio >= 58)
+  ) {
+    preCloseDnaBoost = true;
+    addPositiveFactor(
+      'preCloseDna',
+      5,
+      `نافذة اندفاع ما قبل الإغلاق حسب البصمة (${stockDna.preCloseSurgeRatePct}%)`
+    );
   }
 
   if (book.wallEvent === 'REAL_WALL_CONSUMPTION') { addPositiveFactor('wallConsumption', 8, 'التهام حقيقي لجدار المقاومة'); }
@@ -708,8 +810,6 @@ function runQuantAnalysis({
   // --------------------------------------------------------------------------
   let isShakeoutDipReversal = false;
   let shakeoutDipPct = 0;
-  const cairoParts = fastCairoParts(nowMs);
-  const cairoTimeStr = cairoParts ? cairoParts.timeStr : '00:00';
   const isShakeoutWindow = cairoTimeStr >= '10:15' && cairoTimeStr <= '10:50';
   const hasShakeoutDna = Boolean(stockDna && Number(stockDna.morningShakeoutRatePct || 0) >= 45 && Number(stockDna.avgShakeoutDipPct || 0) > 0);
   const noSevereBookPressure = book.nearBidRatio >= 45 && (!orderFlowStats || Number(orderFlowStats.spoofIndexPct || 0) < 35);
@@ -883,6 +983,17 @@ function runQuantAnalysis({
     book,
     orderFlow: orderFlowStats,
     limitTrapRisk,
+    dnaSignals: stockDna ? {
+      lastSessionDate: stockDna.lastSessionDate || null,
+      dataTimeframes: Array.isArray(stockDna.dataTimeframes) ? stockDna.dataTimeframes : [],
+      rvolExpectedShare: Number(rvolExpectedShare.toFixed(2)),
+      vwapRespectPct: Number(stockDna.vwapRespectPct || 0),
+      avg5mRangePct: Number(stockDna.avg5mRangePct || 0),
+      opening15mBreakoutWinPct: Number(stockDna.opening15mBreakoutWinPct || 0),
+      inActiveMakerWindow: Boolean(activeMakerWindow),
+      activeWindowLabel: activeMakerWindow ? activeMakerWindow.window : null,
+      preCloseDnaBoost
+    } : null,
     tradeSetup,
     computedAt: Date.now()
   };
