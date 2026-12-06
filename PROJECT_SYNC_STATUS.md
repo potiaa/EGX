@@ -1,7 +1,7 @@
 # حالة مزامنة المشروع والتحديثات الأخيرة (Project Sync Status)
 
-**تاريخ آخر تحديث:** 28 نوفمبر 2026  
-**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main`)  
+**تاريخ آخر تحديث:** 6 ديسمبر 2026  
+**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — أحدث التزام برمجي: `08c4110`)  
 **المسار الفعلي المعتمد:** `C:\Users\cavo center\Desktop\REA` (ممنوع استخدام OneDrive نهائياً)  
 **المرجع التاريخي والهندسي الكامل:** [`PLATFORM_HANDOFF_HISTORY.md`](file:///C:/Users/cavo%20center/Desktop/REA/PLATFORM_HANDOFF_HISTORY.md)
 
@@ -9,29 +9,33 @@
 
 ## 1. ملخص الحالة الراهنة للمنصة (Current Production Baseline)
 
-1. **البث الهجين والبيانات اللحظية (`Younit Live 0ms` + `Halan V39` + `TradingView`):**
-   - اتصال `Lightstreamer` حي ببث السوق (`mk1`)، والمؤشرات (`ix3` / `ix70`)، والأسهم (`sy` / `ts`) بسقف `MAX_TRADES_BUFFER = 6000` وحماية كاملة من تسرب الاشتراكات عند إعادة الاتصال.
-   - تحويل تلقائي فوري (`0ms Failover`) إلى محرك `Halan V39` مع تطبيع فروق التوقيت الصيفي/الشتوي، وحماية مهلة قراءة بث `SSE` داخل `finally`.
-   - ربط `evaluateStockUnified` و`/api/ai/session-pulse` ببث `YounitEngine` الحي مع إبقاء `HalanBrokerage` كاحتياطي حتى لا يتوقف المحلل أو التنبيهات عند انتهاء توكن حالا.
+1. **البث الهجين والسيولة الكلية الحية (`Younit Live 0ms` + `Halan V39` + `TradingView WebSocket`):**
+   - اتصال `Lightstreamer` ببث السوق (`mk1`)، والمؤشرات (`ix3` / `ix70`)، والأسهم (`sy` / `ts`) بسقف `MAX_TRADES_BUFFER = 6000` وحماية اشتراكات إعادة الاتصال.
+   - مسح احتياطي مجمّع عبر `WebSocket` (`fetchEgxMarketSnapshotViaWs` على `wss://data.tradingview.com`) لحساب كامل أسعار الأسهم والسيولة الكلية (`~9.00 مليار ج.م` و`243+` سهماً نشطاً) على خادم `Render` السحابي حتى عند حظر طلبات `HTTP Scanner` أو تعطل `mk1`، مع تصفير يومي تلقائي ومنع المجاميع الجزئية للـ Watchlist من طمس سيولة السوق.
+   - تحويل تلقائي فوري (`0ms Failover`) إلى محرك `Halan V39` مع حارس مهلة `SSE` وتوحيد التوقيت عبر `evaluateStockUnified`.
 
 2. **القاموس المحلي الموحد (`data/younit_market_stocks.json`):**
-   - يضم **`545` سهماً وورقة مالية** مدرجة في البورصة المصرية، مكتملة الأسماء العربية (`nameAr`) والقطاعات والـ `ISIN` بنسبة `100%` (`0` نواقص).
-   - دمج الأسعار اللحظية مع بيانات القاموس في الواجهة عبر `getMergedWatchlistStock` لمنع ظهور `-- 0.00%` في المفضلة والشريط العلوي، وربط مؤشرَي `EGX 30` و`EGX 70` ببيانات `YounitEngine` عند تخطي ماسح `TradingView`.
+   - يضم **`545` سهماً وورقة مالية** مكتملة الأسماء العربية (`nameAr`) والقطاعات والـ `ISIN` بنسبة `100%`، مع دمج الأسعار اللحظية عبر `getMergedWatchlistStock` وربط مؤشرَي `EGX 30` و`EGX 70` من `YounitEngine`.
 
 3. **الذكاء الاصطناعي وبوابة `Coarena Model API` (`engine/aiAnalyst.js`):**
-   - دعم مزدوج لمسار `OpenAI-compatible` (`https://coarena.ai/api/v1`) ومسار `Anthropic-compatible` (`https://coarena.ai/api`) عبر متغير البيئة `COARENA_API_KEY` المحفوظ في `.env` المحلي وإعدادات `Render` فقط.
-   - النماذج المجانية الثلاثة النشطة: `gpt-6-luna` (التحليل المعمق والـ `Copilot` بسقف `max_tokens: 4096`)، `gemini-3-8-flash` (الملخصات السريعة)، و`deepseek-v4-1-flash-1017` (الاحتياطي)، يليها `Google Gemini API` ثم المحرك الكمي المحلي.
-   - تقييم الردود الحي عبر `POST /api/ai/feedback` -> `POST https://coarena.ai/api/v1/feedback` بمعرّفات `req_` الرسمية وترويسة المصادقة `getAuthHeaders`.
+   - النماذج المجانية النشطة: `gpt-6-luna` (`max_tokens: 4096`)، `gemini-3-8-flash`، و`deepseek-v4-1-flash-1017`، يليها `Google Gemini API` ثم المحرك الكمي المحلي.
+   - تقييم الردود الحي عبر `/api/ai/feedback` -> `https://coarena.ai/api/v1/feedback` بمعرّفات `req_` وترويسة المصادقة.
 
-4. **تجاوب الموبايل والواجهة (`Desktop & Mobile 390×844`):**
-   - ظهور الشريط العلوي لسجل التنفيذات (`⚡ الصفقات الحية` + العداد + `0ms/V39` + أزرار `50` و`100` و`الكل`) كاملاً بدون أي قص على جميع شاشات الموبايل، مع تصيير تدريجي (`Chunked RAF`) لوضع `الكل`.
-   - دعم `3` خانات عشرية لأسهم القروش (`< 2` جنيه) مع الحفاظ على خانتين لبقية الأسهم وعلى حارس عمولة البورصة (`0.55%`).
+4. **الأمان والحصانة السحابية (التزام `08c4110`):**
+   - توكن جلسة مشفر بـ `HMAC-SHA256` (`egx2.<expMs>.<nonce>.<sig>`) بصلاحية `30` يوماً ومقارنة ثابتة الزمن (`crypto.timingSafeEqual`).
+   - قفل أتمتة الجلسات `Fail-Closed` عبر ترويسة `x-cron-secret` حصراً في الإنتاج، ومنع تزوير `X-Forwarded-For` على بروكسي `Render`.
+   - حماية مسارات `/api/export-candles`، `/api/ai/token-health`، `/api/ai/quant-analysis`، و`/api/ai/alpha-scanner` بالمصادقة ومعدل الطلبات، مع ترويسة `Content-Security-Policy (CSP)` وبصمة `SRI (SHA-384)` لمكتبة `lightweight-charts@4.1.3`.
 
-5. **حالة الاختبارات الآلية (`100% Pass`):**
-   - نجاح الحزم الأساسية الست (`phase1_test.js` إلى `phase4_test.js`، `trades_matching_test.js`، `younit_hybrid_test.js`).
-   - نجاح فحص الإرجونوميا `tests/ui_ergonomics_audit.js` (`9/9`) واختبارات النهاية للنهاية `tests/e2e/runner.js` (`275/275`).
+5. **الدقة الكمية، تجربة الموبايل (`Honor Magic 8 Pro 427×933`)، والشارت الاحترافي:**
+   - إزاحة سحابة `Ichimoku` (`+26` شمعة)، `VIP RVOL` متحرك لـ `20` شمعة، `VIP RS vs EGX30` معاير بيوم الجلسة، `Volume Profile` عامل على فريم `SESSION`، وإصلاح `calcRSI` عند `avgLoss === 0`.
+   - معايرة `nearLimitUp` لأسهم `10%` و`20%`، وإضافة حسابات المخاطرة الصافية بعد العمولة (`0.55%`) في `calculatePositionSize`، وتوحيد إغلاق الصفقات (`TP2/SL/CLOSED`) في `StockDnaStore`.
+   - عرض `الكل` افتراضياً في دفتر الأوامر والتنفيذات (`6000` أولاً ثم `150` + `Lazy Scroll`)، خط السعر الشعري الرفيع `0.75px`، التحديث الموضعي لصفوف المفضلة (`in-place`)، شريط السعر العائم بالموبايل عبر `IntersectionObserver`، تمكين التكبير اليدوي، وتفعيل رادار التلاعب `#spoofMeterCard` تلقائياً عند توفر بيانات التدفق.
+
+6. **حالة الاختبارات الآلية (`100% Pass` بعد `08c4110`):**
+   - `tests/phase1_test.js` إلى `tests/phase4_test.js`، `tests/trades_matching_test.js`، `tests/younit_hybrid_test.js`، `tests/stock_dna_upgrades_test.js`، `tests/render_stability_and_high_volume_test.js`، `tests/mobile_ohlc_touch_test.js`.
+   - `tests/pro_chart_upgrades_test.js` (`6/6`)، `tests/ui_ergonomics_audit.js` (`9/9`)، `tests/comprehensive_audit_verification.js` (جميع المحاور الـ `8`)، و`tests/e2e/runner.js` (`275/275`).
 
 ---
 
 ## 2. أين يبدأ أي وكيل ذكي في محادثة جديدة؟
-- يجب قراءة [`PLATFORM_HANDOFF_HISTORY.md`](file:///C:/Users/cavo%20center/Desktop/REA/PLATFORM_HANDOFF_HISTORY.md) و[`GEMINI.md`](file:///C:/Users/cavo%20center/Desktop/REA/GEMINI.md) و[`AGENTS.md`](file:///C:/Users/cavo%20center/Desktop/REA/AGENTS.md) قبل أي تعديل لمعرفة أسباب التصميم الحالية وتجنب تكرار أي خطأ سابق.
+- يجب قراءة [`PLATFORM_HANDOFF_HISTORY.md`](file:///C:/Users/cavo%20center/Desktop/REA/PLATFORM_HANDOFF_HISTORY.md) و[`AGENTS.md`](file:///C:/Users/cavo%20center/Desktop/REA/AGENTS.md) و[`PROJECT_SYNC_STATUS.md`](file:///C:/Users/cavo%20center/Desktop/REA/PROJECT_SYNC_STATUS.md) أولاً قبل أي تعديل لمعرفة أسباب التصميم الحالية وتجنب أي تراجع (`Anti-Regression`).
