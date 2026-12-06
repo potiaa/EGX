@@ -197,7 +197,7 @@ function evaluateTechnicalStructure(candles = [], curPrice = 0) {
 function calculatePositionSize(entry, sl, accountCapital = 100000, riskPerTradePct = 1.0, maxPositionPct = 20, kellyStats = null, sectorOptions = {}) {
   const e = Number(entry || 0);
   const s = Number(sl || 0);
-  if (!Number.isFinite(e) || !Number.isFinite(s) || e <= 0 || s <= 0 || s >= e || accountCapital <= 0) {
+  if (!Number.isFinite(e) || !Number.isFinite(s) || e <= 0 || s <= 0 || s >= e || accountCapital <= 0 || !Number.isFinite(riskPerTradePct) || riskPerTradePct <= 0 || !Number.isFinite(maxPositionPct) || maxPositionPct <= 0) {
     return { shares: 0, allocationPct: 0, riskAmountEgp: 0, actualRiskPct: 0, bindingConstraint: 'INVALID_PARAMS' };
   }
 
@@ -208,7 +208,7 @@ function calculatePositionSize(entry, sl, accountCapital = 100000, riskPerTradeP
   // Optional Half-Kelly cap if sufficient closed trade history (>= 15 trades)
   let kellyMaxShares = Infinity;
   let halfKellyPct = null;
-  if (kellyStats && Number(kellyStats.closedCount || 0) >= 15 && Number(kellyStats.winRate || 0) > 0 && Number(kellyStats.avgLoss || 0) > 0) {
+  if (kellyStats && Number(kellyStats.closedCount || 0) >= 15 && Number(kellyStats.winRate || 0) > 0 && Number(kellyStats.avgWin || 0) > 0 && Number(kellyStats.avgLoss || 0) > 0) {
     const W = Number(kellyStats.winRate);
     const R = Number(kellyStats.avgWin) / Number(kellyStats.avgLoss);
     const kellyFrac = Math.max(0, W - (1 - W) / R);

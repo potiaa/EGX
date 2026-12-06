@@ -153,12 +153,13 @@ const StockDnaStore = {
 
       const bucketMin = Math.floor(mm / 15) * 15;
       const bucketKey = `${String(hh).padStart(2, '0')}:${String(bucketMin).padStart(2, '0')}`;
-      const b = bucketStats.get(bucketKey) || { bucket: bucketKey, volSum: 0, bullBars: 0, totalBars: 0, avgMovePct: 0 };
+      const b = bucketStats.get(bucketKey) || { bucket: bucketKey, volSum: 0, moveSum: 0, bullBars: 0, totalBars: 0, avgMovePct: 0 };
       const movePct = c.open > 0 ? ((c.close - c.open) / c.open) * 100 : 0;
       b.volSum += Number(c.volume || 0);
+      b.moveSum += movePct;
       b.totalBars++;
       if (movePct >= 0.4) b.bullBars++;
-      b.avgMovePct = Number((((b.avgMovePct * (b.totalBars - 1)) + movePct) / b.totalBars).toFixed(3));
+      b.avgMovePct = Number((b.moveSum / b.totalBars).toFixed(3));
       bucketStats.set(bucketKey, b);
     }
 

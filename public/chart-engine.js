@@ -37,10 +37,13 @@ const CustomChartEngine = {
   tradePriceLines: [],
   _cachedCanvasSize: { w: 800, h: 380 },
   _workerReqId: 0,
+  _workerVipReqId: 0,
+  _workerVpReqId: 0,
   _workerVipCache: new Map(),
   _workerVpCache: new Map(),
   quantWorker: (typeof Worker !== 'undefined') ? (() => { try { return new Worker('quant-worker.js'); } catch(e) { return null; } })() : null,
   dnaCache: new Map(),
+  dnaNegativeCache: new Map(),
   dnaFetching: new Set(),
 
   escapeHtml(str) {
@@ -89,6 +92,7 @@ const CustomChartEngine = {
       const { id, type, result } = e.data || {};
       if (!result) return;
       if (type === 'CALC_VIP_SERIES' && this._workerPendingKey) {
+        if (this._workerVipReqId && id !== this._workerVipReqId) return;
         this._workerVipCache.set(this._workerPendingKey, result);
         if (this._workerVipCache.size > 12) {
           const first = this._workerVipCache.keys().next().value;
@@ -101,6 +105,7 @@ const CustomChartEngine = {
         if (this.indicatorSeries.vip_mvwap?.series && result.mvwap) this.indicatorSeries.vip_mvwap.series.setData(result.mvwap);
         this.updateIndicatorsLegend();
       } else if (type === 'CALC_VOLUME_PROFILE' && this._workerVpPendingKey) {
+        if (this._workerVpReqId && id !== this._workerVpReqId) return;
         this._workerVpCache.set(this._workerVpPendingKey, result);
         if (this._workerVpCache.size > 8) {
           const first = this._workerVpCache.keys().next().value;
@@ -112,16 +117,21 @@ const CustomChartEngine = {
   },
 
   async fetchDnaForSymbol(sym) {
-    if (!sym || this.dnaCache.has(sym)) return this.dnaCache.get(sym);
+    if (!sym) return null;
+    if (this.dnaCache.has(sym)) return this.dnaCache.get(sym);
+    if (!this.dnaNegativeCache) this.dnaNegativeCache = new Map();
+    const negExp = this.dnaNegativeCache.get(sym);
+    if (negExp && Date.now() < negExp) return null;
     try {
       const res = await fetch(`/api/ai/stock-dna?symbol=${encodeURIComponent(sym)}`).then(r => r.json());
       if (res && res.profile) {
+        this.dnaNegativeCache.delete(sym);
         this.dnaCache.set(sym, res.profile);
         this.renderLatestOhlc();
         return res.profile;
       }
     } catch (e) {}
-    this.dnaCache.set(sym, null);
+    this.dnaNegativeCache.set(sym, Date.now() + 60000);
     return null;
   },
 
@@ -1215,11 +1225,13 @@ const CustomChartEngine = {
         ? `<button type="button" onclick="window.location.reload()" style="background:#0ea5e9; color:#fff; border:none; padding:7px 16px; border-radius:8px; font-size:12px; font-weight:700; cursor:pointer;">⟳ تحديث الصفحة لإتمام التحقق</button>`
         : `<button type="button" onclick="if(typeof loadCustomChartCandles==='function') loadCustomChartCandles(true);" style="background:#0ea5e9; color:#fff; border:none; padding:6px 14px; border-radius:8px; font-size:12px; font-weight:700; cursor:pointer;">⟳ إعادة المحاولة الآن</button>
            <span style="font-size:11px; color:#38bdf8;">استعادة تلقائية خلال (${secondsLeft}) ثوانٍ...</span>`;
+      const safeCleanSym = this.escapeHtml(clean);
+      const safeMessage = this.escapeHtml(message || 'انقطع تدفق البيانات اللحظية — جاري التحقق التلقائي واستعادة الشموع.');
       this._setStatusOverlay(`
         <div style="text-align:center; padding:18px 24px; background:rgba(15,23,42,0.96); border:1px solid rgba(239,68,68,0.45); border-radius:12px; max-width:380px; box-shadow:0 8px 32px rgba(0,0,0,0.5);">
           <div style="font-size:22px; margin-bottom:6px;">⚠️</div>
-          <div style="font-size:13px; font-weight:700; color:#f87171; margin-bottom:6px;">تعذر تحميل الشموع اللحظية لسهم ${clean}</div>
-          <div style="font-size:11.5px; color:#94a3b8; margin-bottom:12px;">${message || 'انقطع تدفق البيانات اللحظية — جاري التحقق التلقائي واستعادة الشموع.'}</div>
+          <div style="font-size:13px; font-weight:700; color:#f87171; margin-bottom:6px;">تعذر تحميل الشموع اللحظية لسهم ${safeCleanSym}</div>
+          <div style="font-size:11.5px; color:#94a3b8; margin-bottom:12px;">${safeMessage}</div>
           <div style="display:flex; align-items:center; justify-content:center; gap:10px; flex-wrap:wrap;">
             ${actionBtn}
           </div>
@@ -1277,10 +1289,11 @@ const CustomChartEngine = {
     });
     this.indicatorSeries = {};
     this.updateWatermark(clean);
-    this._setStatusOverlay(`<div style="padding:10px 18px; background:rgba(15,23,42,0.88); border:1px solid rgba(56,189,248,0.35); border-radius:10px; color:#38bdf8; font-size:12.5px; font-weight:700;">⏳ جاري تحميل بيانات ${clean} الحقيقية...</div>`);
+    const safeClean = this.escapeHtml(clean);
+    this._setStatusOverlay(`<div style="padding:10px 18px; background:rgba(15,23,42,0.88); border:1px solid rgba(56,189,248,0.35); border-radius:10px; color:#38bdf8; font-size:12.5px; font-weight:700;">⏳ جاري تحميل بيانات ${safeClean} الحقيقية...</div>`);
     const bar = document.getElementById('lwOhlcBar');
     if (bar) {
-      bar.innerHTML = `<div class="ohlc-items-wrap"><span class="ohlc-sym-badge"><span class="ohlc-sym-title">${clean}</span></span><span class="ohlc-seg" style="color:#38bdf8;">⏳ جاري تحميل الشارت...</span></div>`;
+      bar.innerHTML = `<div class="ohlc-items-wrap"><span class="ohlc-sym-badge"><span class="ohlc-sym-title">${safeClean}</span></span><span class="ohlc-seg" style="color:#38bdf8;">⏳ جاري تحميل الشارت...</span></div>`;
     }
   },
 
@@ -1970,8 +1983,9 @@ const CustomChartEngine = {
 
     // EMA 20
     if (this.indicatorSeries.ema20 && this.indicatorSeries.ema20.series && len >= 5) {
+      const p20 = this.getIndicatorSettings('ema20').period || 20;
       const closes = this.candlesData.map(c => ({ time: Number(c.time), val: Number(c.close) }));
-      const emaArr = this.calcEMA(closes, 20);
+      const emaArr = this.calcEMA(closes, p20);
       if (emaArr.length) {
         this.indicatorSeries.ema20.series.update({ time: t, value: emaArr[emaArr.length - 1].value });
       }
@@ -1979,8 +1993,9 @@ const CustomChartEngine = {
 
     // EMA 50
     if (this.indicatorSeries.ema50 && this.indicatorSeries.ema50.series && len >= 10) {
+      const p50 = this.getIndicatorSettings('ema50').period || 50;
       const closes = this.candlesData.map(c => ({ time: Number(c.time), val: Number(c.close) }));
-      const emaArr = this.calcEMA(closes, 50);
+      const emaArr = this.calcEMA(closes, p50);
       if (emaArr.length) {
         this.indicatorSeries.ema50.series.update({ time: t, value: emaArr[emaArr.length - 1].value });
       }
@@ -1988,17 +2003,21 @@ const CustomChartEngine = {
 
     // EMA 200
     if (this.indicatorSeries.ema200 && this.indicatorSeries.ema200.series && len >= 20) {
+      const p200 = this.getIndicatorSettings('ema200').period || 200;
       const closes = this.candlesData.map(c => ({ time: Number(c.time), val: Number(c.close) }));
-      const emaArr = this.calcEMA(closes, Math.min(200, len));
+      const emaArr = this.calcEMA(closes, Math.min(p200, len));
       if (emaArr.length) {
         this.indicatorSeries.ema200.series.update({ time: t, value: emaArr[emaArr.length - 1].value });
       }
     }
 
     // Bollinger Bands
-    if (this.indicatorSeries.bbUpper && this.indicatorSeries.bbUpper.series && len >= 20) {
+    const bbCfg = this.getIndicatorSettings('bb');
+    const bbPeriod = bbCfg.period || 20;
+    const bbStd = bbCfg.stdDev || 2;
+    if (this.indicatorSeries.bbUpper && this.indicatorSeries.bbUpper.series && len >= bbPeriod) {
       const closes = this.candlesData.map(c => ({ time: Number(c.time), val: Number(c.close) }));
-      const bb = this.calcBollingerBands(closes, 20, 2);
+      const bb = this.calcBollingerBands(closes, bbPeriod, bbStd);
       if (bb.upper && bb.upper.length) {
         this.indicatorSeries.bbUpper.series.update({ time: t, value: bb.upper[bb.upper.length - 1].value });
         if (this.indicatorSeries.bbLower && this.indicatorSeries.bbLower.series) {
@@ -2010,10 +2029,11 @@ const CustomChartEngine = {
       }
     }
 
-    // RSI 14
-    if (this.indicatorSeries.rsi && this.indicatorSeries.rsi.series && len >= 15) {
+    // RSI
+    const rsiPeriod = this.getIndicatorSettings('rsi').period || 14;
+    if (this.indicatorSeries.rsi && this.indicatorSeries.rsi.series && len >= rsiPeriod + 1) {
       const closes = this.candlesData.map(c => ({ time: Number(c.time), val: Number(c.close) }));
-      const rsiArr = this.calcRSI(closes, 14);
+      const rsiArr = this.calcRSI(closes, rsiPeriod);
       if (rsiArr.length) {
         const lastRsi = rsiArr[rsiArr.length - 1];
         this.indicatorSeries.rsi.series.update({ time: t, value: lastRsi.value });
@@ -2021,9 +2041,13 @@ const CustomChartEngine = {
     }
 
     // MACD
-    if (this.indicatorSeries.macdLine && this.indicatorSeries.macdLine.series && len >= 26) {
+    const macdCfg = this.getIndicatorSettings('macd');
+    const macdFast = macdCfg.fast || 12;
+    const macdSlow = macdCfg.slow || 26;
+    const macdSignal = macdCfg.signal || 9;
+    if (this.indicatorSeries.macdLine && this.indicatorSeries.macdLine.series && len >= macdSlow) {
       const closes = this.candlesData.map(c => ({ time: Number(c.time), val: Number(c.close) }));
-      const macd = this.calcMACD(closes, 12, 26, 9);
+      const macd = this.calcMACD(closes, macdFast, macdSlow, macdSignal);
       if (macd.macdLine && macd.macdLine.length) {
         const lastM = macd.macdLine[macd.macdLine.length - 1];
         this.indicatorSeries.macdLine.series.update({ time: t, value: lastM.value });
@@ -2052,7 +2076,8 @@ const CustomChartEngine = {
 
     // Supertrend
     if (this.indicatorSeries.supertrend && this.indicatorSeries.supertrend.series) {
-      const stArr = this.calcSupertrend(this.candlesData);
+      const stCfg = this.getIndicatorSettings('supertrend');
+      const stArr = this.calcSupertrend(this.candlesData, stCfg.period || 10, stCfg.multiplier || 3);
       if (stArr.length) {
         this.indicatorSeries.supertrend.series.update({ time: t, value: stArr[stArr.length - 1].value });
       }
@@ -2263,7 +2288,8 @@ const CustomChartEngine = {
         const dStr = this.getCairoPartsFrontend(c.time).dateStr;
         if (dStr !== curDay) { curDay = dStr; cVol = 0; cPV = 0; cPV2 = 0; }
         const tp = (Number(c.high) + Number(c.low) + Number(c.close)) / 3;
-        const v = Math.max(1, Number(c.volume) || 1);
+        if (!Number.isFinite(tp)) continue;
+        const v = Math.max(1, Number(c.volume) || 0);
         cVol += v; cPV += tp * v; cPV2 += tp * tp * v;
         const vw = cPV / cVol;
         const sd = Math.sqrt(Math.max(0, cPV2 / cVol - vw * vw));
@@ -2303,14 +2329,17 @@ const CustomChartEngine = {
       const egx30Ret = Number((this.quantOverlayData && this.quantOverlayData.egx30ChangePct) ?? (typeof window !== 'undefined' ? window._egx30ChangePct : 0) ?? 0);
 
       const sortedC = [...this.candlesData].sort((a, b) => a.time - b.time);
-      const lastBarT = sortedC.length ? sortedC[sortedC.length - 1].time : 0;
-      const wKey = `${this.currentSymbol}_${sortedC.length}_${lastBarT}_${egx30Ret}_${sqzPeriod}_${rvolSpike}`;
+      const lastBar = sortedC.length ? sortedC[sortedC.length - 1] : null;
+      const lastBarSig = lastBar ? `${lastBar.time}_${lastBar.high}_${lastBar.low}_${lastBar.close}_${lastBar.volume || 0}` : '0';
+      const wKey = `${this.currentSymbol}_${sortedC.length}_${lastBarSig}_${egx30Ret}_${sqzPeriod}_${rvolSpike}`;
       let workerCached = this._workerVipCache.get(wKey);
 
       if (!workerCached && this.quantWorker) {
+        const reqId = ++this._workerReqId;
+        this._workerVipReqId = reqId;
         this._workerPendingKey = wKey;
         this.quantWorker.postMessage({
-          id: ++this._workerReqId,
+          id: reqId,
           type: 'CALC_VIP_SERIES',
           payload: { candles: sortedC, egx30ReturnPct: egx30Ret, sqzPeriod, rvolSpike }
         });
@@ -2407,7 +2436,8 @@ const CustomChartEngine = {
       return v.length ? v[v.length - 1].value.toFixed(2) : '';
     }
     if (key === 'supertrend') {
-      const st = this.calcSupertrend(this.candlesData);
+      const cfg = this.getIndicatorSettings('supertrend');
+      const st = this.calcSupertrend(this.candlesData, cfg.period || 10, cfg.multiplier || 3);
       return st.length ? st[st.length - 1].value.toFixed(2) : '';
     }
     if (key === 'rsi') {
@@ -5146,7 +5176,31 @@ const CustomChartEngine = {
   toggleContextMoreMenu(e) {
     if (e) e.stopPropagation();
     const menu = document.getElementById('tvCtxMoreMenu');
-    if (menu) menu.classList.toggle('hidden');
+    if (!menu) return;
+    menu.classList.toggle('hidden');
+    if (!menu.classList.contains('hidden')) {
+      const clampMenu = () => {
+        if (menu.classList.contains('hidden')) return;
+        menu.style.transform = '';
+        const rect = menu.getBoundingClientRect();
+        const boxW = Math.max(rect.width, menu.offsetWidth || 0);
+        const boxH = Math.max(rect.height, menu.offsetHeight || 0);
+        const rightEdge = rect.left + boxW;
+        const bottomEdge = rect.top + boxH;
+        let dx = 0;
+        let dy = 0;
+        if (rect.left < 8) dx = 8 - rect.left;
+        else if (rightEdge > window.innerWidth - 8) dx = (window.innerWidth - 8) - rightEdge;
+        if (rect.top < 8) dy = 8 - rect.top;
+        else if (bottomEdge > window.innerHeight - 8) dy = (window.innerHeight - 8) - bottomEdge;
+        if (dx !== 0 || dy !== 0) {
+          menu.style.transform = `translate(${Math.round(dx)}px, ${Math.round(dy)}px)`;
+        }
+      };
+      clampMenu();
+      requestAnimationFrame(clampMenu);
+      setTimeout(clampMenu, 220);
+    }
   },
 
   bringSelectedDrawingToFront() {
@@ -5793,7 +5847,8 @@ const CustomChartEngine = {
 
   // رسم بروفايل الحجم والسيولة الأفقي (Volume Profile / POC) — مدعوم من Worker
   drawVolumeProfile(ctx, w, h) {
-    if (!this.candlesData || this.candlesData.length < 5 || !this.mainChart || !this.candleSeries) return;
+    const activeSeries = this.getActiveMainSeries();
+    if (!this.candlesData || this.candlesData.length < 5 || !this.mainChart || !activeSeries) return;
 
     const visibleRange = this.mainChart.timeScale().getVisibleRange();
     if (!visibleRange) return;
@@ -5801,12 +5856,16 @@ const CustomChartEngine = {
     const visibleCandles = this.candlesData.filter(c => c.time >= visibleRange.from && c.time <= visibleRange.to);
     if (visibleCandles.length < 2) return;
 
-    const vpKey = `${this.currentSymbol}_${visibleCandles.length}_${visibleCandles[0].time}_${visibleCandles[visibleCandles.length - 1].time}`;
+    const lastVis = visibleCandles[visibleCandles.length - 1];
+    const lastVisSig = `${lastVis.time}_${lastVis.high}_${lastVis.low}_${lastVis.close}_${lastVis.volume || 0}`;
+    const vpKey = `${this.currentSymbol}_${visibleCandles.length}_${visibleCandles[0].time}_${lastVisSig}`;
     let vpRes = this._workerVpCache.get(vpKey);
     if (!vpRes && this.quantWorker) {
+      const reqId = ++this._workerReqId;
+      this._workerVpReqId = reqId;
       this._workerVpPendingKey = vpKey;
       this.quantWorker.postMessage({
-        id: ++this._workerReqId,
+        id: reqId,
         type: 'CALC_VOLUME_PROFILE',
         payload: { candles: visibleCandles, binsCount: 28 }
       });
@@ -5857,8 +5916,8 @@ const CustomChartEngine = {
     for (let i = 0; i < binsCount; i++) {
       const binBottomPrice = minPrice + i * step;
       const binTopPrice = binBottomPrice + step;
-      const yBottom = this.candleSeries.priceToCoordinate(binBottomPrice);
-      const yTop = this.candleSeries.priceToCoordinate(binTopPrice);
+      const yBottom = activeSeries.priceToCoordinate(binBottomPrice);
+      const yTop = activeSeries.priceToCoordinate(binTopPrice);
       if (yBottom == null || yTop == null) continue;
 
       const barH = Math.max(2, Math.abs(yBottom - yTop) - 1);
@@ -6108,7 +6167,8 @@ const CustomChartEngine = {
         cumVolPrice = 0;
       }
       const typical = (Number(c.high) + Number(c.low) + Number(c.close)) / 3;
-      const v = Number(c.volume) || 1;
+      if (!Number.isFinite(typical)) continue;
+      const v = Math.max(1, Number(c.volume) || 0);
       cumVol += v;
       cumVolPrice += typical * v;
       res.push({ time: c.time, value: cumVol > 0 ? cumVolPrice / cumVol : typical });
@@ -6131,7 +6191,8 @@ const CustomChartEngine = {
         }
       }
       const tp = (Number(c.high) + Number(c.low) + Number(c.close)) / 3;
-      const v = Math.max(1, Number(c.volume) || 1);
+      if (!Number.isFinite(tp)) continue;
+      const v = Math.max(1, Number(c.volume) || 0);
       const ds = dayMap.get(dKey);
       ds.pv += tp * v;
       ds.v += v;
@@ -6263,8 +6324,8 @@ const CustomChartEngine = {
     let avgGain = gains / period;
     let avgLoss = losses / period;
 
-    let rs = avgLoss === 0 ? 100 : avgGain / avgLoss;
-    res.push({ time: data[period].time, value: 100 - (100 / (1 + rs)) });
+    let rsiVal = avgLoss === 0 ? (avgGain === 0 ? 50 : 100) : 100 - (100 / (1 + avgGain / avgLoss));
+    res.push({ time: data[period].time, value: rsiVal });
 
     for (let i = period + 1; i < data.length; i++) {
       const diff = data[i].val - data[i - 1].val;
@@ -6274,8 +6335,8 @@ const CustomChartEngine = {
       avgGain = (avgGain * (period - 1) + currentGain) / period;
       avgLoss = (avgLoss * (period - 1) + currentLoss) / period;
 
-      rs = avgLoss === 0 ? 100 : avgGain / avgLoss;
-      res.push({ time: data[i].time, value: 100 - (100 / (1 + rs)) });
+      rsiVal = avgLoss === 0 ? (avgGain === 0 ? 50 : 100) : 100 - (100 / (1 + avgGain / avgLoss));
+      res.push({ time: data[i].time, value: rsiVal });
     }
     return res;
   },
@@ -6700,7 +6761,6 @@ const CustomChartEngine = {
         let bullSum = 0;
         let bearSum = 0;
         let endIdx = n - 1;
-        let mitigated = false;
         const zSpan = top - bottom;
 
         for (let j = i; j < n; j++) {
@@ -6747,9 +6807,7 @@ const CustomChartEngine = {
           totalVol,
           bullPct,
           bearPct,
-          netDelta,
-          mitigated,
-          score: totalVol * (mitigated ? 0.45 : 1.0) * (0.65 + 0.35 * (i / n))
+          netDelta
         });
       };
 

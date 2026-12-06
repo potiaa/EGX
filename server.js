@@ -1,5 +1,6 @@
 const http = require('http');
 const https = require('https');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
@@ -165,11 +166,18 @@ function getClientIp(req) {
   return String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'local').split(',')[0].trim();
 }
 
+function safeSecretEqual(a, b) {
+  const bufA = Buffer.from(String(a || ''), 'utf8');
+  const bufB = Buffer.from(String(b || ''), 'utf8');
+  if (bufA.length !== bufB.length || bufA.length === 0) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
 function requirePinAuth(req, res) {
   const authHeader = req.headers['authorization'] || '';
   const token = authHeader.replace(/^Bearer\s+/i, '').trim();
   const expectedToken = 'auth_' + Buffer.from(getAppPin()).toString('base64');
-  if (!token || token !== expectedToken) {
+  if (!token || !safeSecretEqual(token, expectedToken)) {
     sendJsonResponse(req, res, 401, { success: false, error: 'غير مصرح — يرجى تسجيل الدخول بالرقم السري' });
     return false;
   }
@@ -178,25 +186,33 @@ function requirePinAuth(req, res) {
 
 function readJsonBody(req, maxBytes = 65536) {
   return new Promise((resolve, reject) => {
-    let body = '';
+    const chunks = [];
+    let byteLen = 0;
     let aborted = false;
     req.on('data', chunk => {
       if (aborted) return;
-      body += chunk;
-      if (Buffer.byteLength(body, 'utf8') > maxBytes) {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8');
+      byteLen += buf.length;
+      if (byteLen > maxBytes) {
         aborted = true;
+        try { req.destroy(); } catch (e) {}
         reject(new Error('Payload too large'));
+        return;
       }
+      chunks.push(buf);
     });
     req.on('end', () => {
       if (aborted) return;
       try {
+        const body = chunks.length ? Buffer.concat(chunks).toString('utf8') : '';
         resolve(body ? JSON.parse(body) : {});
       } catch (e) {
         reject(new Error('Invalid JSON payload'));
       }
     });
-    req.on('error', err => reject(err));
+    req.on('error', err => {
+      if (!aborted) reject(err);
+    });
   });
 }
 
@@ -536,20 +552,26 @@ const TVLiveStream = {
     this.connect();
     // جلب فوري وتحديث دوري للمؤشرات من المصادر الرسمية اللحظية (Yahoo Finance و TradingView Scanner)
     this.pollRealTimeIndices();
-    setInterval(() => this.pollRealTimeIndices(), 8000);
-    setInterval(() => {
+    const pollTimer = setInterval(() => this.pollRealTimeIndices(), 8000);
+    if (pollTimer.unref) pollTimer.unref();
+    const wsCheckTimer = setInterval(() => {
       if (!this.ws || (this.ws.readyState !== 1 && this.ws.readyState !== 0)) {
         this.connect();
       }
     }, 15000);
+    if (wsCheckTimer.unref) wsCheckTimer.unref();
   },
   _lastOffHoursPollAt: 0,
+  _isPollingIndices: false,
   async pollRealTimeIndices() {
+    if (this._isPollingIndices) return;
     if (!isEgxMarketActiveNow()) {
       const now = Date.now();
       if (this._lastOffHoursPollAt && (now - this._lastOffHoursPollAt < 180000)) return;
       this._lastOffHoursPollAt = now;
     }
+    this._isPollingIndices = true;
+    try {
     const yHealthyEgx30 = (typeof YounitEngine !== 'undefined' && typeof YounitEngine.isStreamHealthy === 'function' && YounitEngine.isStreamHealthy() && YounitEngine.indicesStats?.egx30?.updatedAt > Date.now() - 15000);
     // 1. جلب مؤشر EGX30 اللحظي من Yahoo Finance (^CASE30) فقط إذا لم يتوفر بث Younit اللحظي
     if (!yHealthyEgx30) {
@@ -610,6 +632,9 @@ const TVLiveStream = {
         });
       }
     } catch (e) {}
+    } finally {
+      this._isPollingIndices = false;
+    }
   },
   connect() {
     try {
@@ -706,7 +731,8 @@ const MarketLiquidityTracker = {
   isFetching: false,
   init() {
     this.pollLiquidity();
-    setInterval(() => this.pollLiquidity(), 10000); // تحديث دوري كل 10 ثوانٍ
+    const liqTimer = setInterval(() => this.pollLiquidity(), 10000); // تحديث دوري كل 10 ثوانٍ
+    if (liqTimer.unref) liqTimer.unref();
   },
   _lastOffHoursPollAt: 0,
   async pollLiquidity() {
@@ -2929,7 +2955,7 @@ async function enrichCandlesWithHalanRealtime(symbol, interval, candles) {
       return candles;
     }
 
-    const outCandles = candles.map((c, idx) => (idx === candles.length - 1 ? { ...c } : { ...c }));
+    const outCandles = candles.map((c) => ({ ...c }));
     const intervalMinutes = (interval === '60' || interval === '1h') ? 60 : (interval === '15' || interval === '15m' ? 15 : (interval === '5' || interval === '5m' ? 5 : 1));
     const stepSec = intervalMinutes * 60;
     const baseLastTime = Number(outCandles[outCandles.length - 1].time || 0);
@@ -2987,6 +3013,7 @@ async function enrichCandlesWithHalanRealtime(symbol, interval, candles) {
           candleByBucket.set(Number(c.time), c);
         }
         const auctionVolAccum = new Map();
+        const baseZeroVolBuckets = new Set();
         let addedNewCandle = false;
         for (const tr of recentTrades) {
           const bucketSec = Math.floor(tr.tSec / stepSec) * stepSec;
@@ -3003,11 +3030,14 @@ async function enrichCandlesWithHalanRealtime(symbol, interval, candles) {
               existing.volume = Math.max(Number(existing.volume || 0), nextAcc);
               existing.isAuction = true;
             } else if (bucketSec >= baseLastTime) {
+              if (bucketSec === baseLastTime && Number(existing.volume || 0) === 0) {
+                baseZeroVolBuckets.add(bucketSec);
+              }
               existing.close = tr.price;
               existing.high = Math.max(Number(existing.high || tr.price), tr.price);
               const lowFloor = (existing.low != null && Number(existing.low) > 0) ? Number(existing.low) : tr.price;
               existing.low = Math.min(lowFloor, tr.price);
-              if (bucketSec > baseLastTime || Number(existing.volume || 0) === 0) {
+              if (bucketSec > baseLastTime || baseZeroVolBuckets.has(bucketSec) || Number(existing.volume || 0) === 0) {
                 existing.volume = Number(existing.volume || 0) + tr.qty;
               }
             }
@@ -3371,8 +3401,16 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
 
-  const reqUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  let reqUrl;
+  try {
+    reqUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  } catch (e) {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('400 Bad Request');
+    return;
+  }
   const pathname = reqUrl.pathname;
 
   // سياسة CORS مقيدة لنطاق المنصة الرسمي فقط لمسارات /api/younit/*
@@ -4040,11 +4078,11 @@ const server = http.createServer(async (req, res) => {
       }
 
       const csvData = generateCandlesCSV(symbol, interval, durationLabel, candles);
-      const filename = `EGX_${symbol}_${interval}_${duration}.csv`;
+      const safeCsvName = `EGX_${symbol}_${interval}_${duration}.csv`.replace(/[^A-Za-z0-9._-]/g, '_');
 
       res.writeHead(200, {
         'Content-Type': 'text/csv; charset=utf-8',
-        'Content-Disposition': `attachment; filename="${filename}"`
+        'Content-Disposition': `attachment; filename="${safeCsvName}"`
       });
       res.end(csvData);
     } catch (err) {
@@ -4070,6 +4108,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname === '/api/watchlist') {
+    if (!global._watchlistJsonCache) global._watchlistJsonCache = { path: null, json: null };
     if (req.method === 'GET') {
       const headers = {
         'Content-Type': 'application/json; charset=utf-8',
@@ -4077,14 +4116,21 @@ const server = http.createServer(async (req, res) => {
         'X-Watchlist-Version': String(WatchlistAutoTracker.version || 0),
         'ETag': `"${WatchlistAutoTracker.version || 0}"`
       };
+      if (global._watchlistJsonCache.path === WATCHLIST_FILE && global._watchlistJsonCache.json !== null) {
+        res.writeHead(200, headers);
+        res.end(global._watchlistJsonCache.json);
+        return;
+      }
       if (fs.existsSync(WATCHLIST_FILE)) {
         try {
           const content = fs.readFileSync(WATCHLIST_FILE, 'utf8');
+          global._watchlistJsonCache = { path: WATCHLIST_FILE, json: content };
           res.writeHead(200, headers);
           res.end(content);
           return;
         } catch (e) {}
       }
+      global._watchlistJsonCache = { path: WATCHLIST_FILE, json: '[]' };
       res.writeHead(200, headers);
       res.end('[]');
       return;
@@ -4095,10 +4141,12 @@ const server = http.createServer(async (req, res) => {
         const list = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.symbols) ? parsed.symbols : null);
         if (Array.isArray(list)) {
           const cleanList = WatchlistAutoTracker.extractCleanSymbols(list);
+          const serialized = JSON.stringify(cleanList, null, 2);
           try {
             const dir = getDataDir();
             if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-            fs.writeFileSync(WATCHLIST_FILE, JSON.stringify(cleanList, null, 2), 'utf8');
+            fs.writeFileSync(WATCHLIST_FILE, serialized, 'utf8');
+            global._watchlistJsonCache = { path: WATCHLIST_FILE, json: serialized };
           } catch (e) {}
           const syncRes = WatchlistAutoTracker.syncFromList(cleanList, true);
           const currentVer = WatchlistAutoTracker.version || Date.now();
@@ -4131,7 +4179,7 @@ const server = http.createServer(async (req, res) => {
     const token = authHeader.replace(/^Bearer\s+/i, '').trim();
     const correctPin = getAppPin();
     const expectedToken = 'auth_' + Buffer.from(correctPin).toString('base64');
-    if (token && token === expectedToken) {
+    if (token && safeSecretEqual(token, expectedToken)) {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ success: true, valid: true }));
     } else {
@@ -4153,7 +4201,7 @@ const server = http.createServer(async (req, res) => {
       const { pin } = await readJsonBody(req, 16384);
       const inputPin = normalizeDigits(pin);
       const correctPin = getAppPin();
-      if (inputPin && inputPin === correctPin) {
+      if (inputPin && safeSecretEqual(inputPin, correctPin)) {
         clearPinFailures(clientIp);
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ success: true, token: 'auth_' + Buffer.from(correctPin).toString('base64') }));
@@ -4182,7 +4230,7 @@ const server = http.createServer(async (req, res) => {
       const inputNew = normalizeDigits(newPin);
       const currentPin = getAppPin();
 
-      if (inputOld !== currentPin) {
+      if (!safeSecretEqual(inputOld, currentPin)) {
         recordPinFailure(clientIp);
         res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ success: false, error: 'الرقم السري الحالي غير صحيح' }));
@@ -4992,7 +5040,7 @@ async function evaluateStockUnified(symbol, options = {}) {
   if (pathname === '/api/ai/pre-session-init') {
     const expectedSecret = (process.env.CRON_SECRET || '').trim();
     const gotSecret = (req.headers['x-cron-secret'] || reqUrl.searchParams.get('secret') || '').trim();
-    if (expectedSecret && gotSecret !== expectedSecret) {
+    if (expectedSecret && !safeSecretEqual(gotSecret, expectedSecret)) {
       sendJsonResponse(req, res, 401, { success: false, error: 'Unauthorized cron call' });
       return;
     }
@@ -5049,6 +5097,7 @@ async function evaluateStockUnified(symbol, options = {}) {
         const ghWl = await GitHubSync.readJson('data/watchlist.json');
         if (ghWl && ghWl.exists && Array.isArray(ghWl.data) && ghWl.data.length > 0) {
           fs.writeFileSync(WatchlistAutoTracker.watchlistFile, JSON.stringify(ghWl.data, null, 2), 'utf8');
+          global._watchlistJsonCache = null;
           WatchlistAutoTracker.syncFromList(ghWl.data, false);
         }
       } catch (e) {}
@@ -5097,7 +5146,7 @@ async function evaluateStockUnified(symbol, options = {}) {
   if (pathname === '/api/ai/session-pulse') {
     const expectedSecret = (process.env.CRON_SECRET || '').trim();
     const gotSecret = (req.headers['x-cron-secret'] || reqUrl.searchParams.get('secret') || '').trim();
-    if (expectedSecret && gotSecret !== expectedSecret) {
+    if (expectedSecret && !safeSecretEqual(gotSecret, expectedSecret)) {
       sendJsonResponse(req, res, 401, { success: false, error: 'Unauthorized cron call' });
       return;
     }
@@ -5270,7 +5319,7 @@ async function evaluateStockUnified(symbol, options = {}) {
   if (pathname === '/api/ai/post-session-archive') {
     const expectedSecret = (process.env.CRON_SECRET || '').trim();
     const gotSecret = (req.headers['x-cron-secret'] || reqUrl.searchParams.get('secret') || '').trim();
-    if (expectedSecret && gotSecret !== expectedSecret) {
+    if (expectedSecret && !safeSecretEqual(gotSecret, expectedSecret)) {
       sendJsonResponse(req, res, 401, { success: false, error: 'Unauthorized cron call' });
       return;
     }
@@ -5844,7 +5893,19 @@ async function evaluateStockUnified(symbol, options = {}) {
   }
 
   // خدمة الملفات الثابتة من مجلد public (مع حماية صارمة ضد Path Traversal)
-  const decodedPath = decodeURIComponent(pathname === '/' ? '/index.html' : pathname).replace(/^[/\\]+/, '');
+  let decodedPath;
+  try {
+    decodedPath = decodeURIComponent(pathname === '/' ? '/index.html' : pathname).replace(/^[/\\]+/, '');
+  } catch (e) {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('400 Bad Request');
+    return;
+  }
+  if (decodedPath.includes('\0') || /(^|[\\/])\./.test(decodedPath)) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('403 Forbidden');
+    return;
+  }
   const resolvedPublicRoot = path.resolve(PUBLIC_DIR);
   const filePath = path.resolve(resolvedPublicRoot, decodedPath);
   if (!filePath.startsWith(resolvedPublicRoot + path.sep) && filePath !== path.join(resolvedPublicRoot, 'index.html')) {
@@ -5949,9 +6010,14 @@ const memoryGuardTimer = setInterval(() => {
     for (const [k, v] of Object.entries(HalanBrokerage.bboCache)) {
       if (v && !v.inFlight && (now - v.fetchedAt > 300000)) delete HalanBrokerage.bboCache[k];
     }
-    if (global._aiSummaryCache && global._aiSummaryCache.size > 40) {
+    if (global._aiSummaryCache && global._aiSummaryCache.size > 0) {
       for (const [k, v] of global._aiSummaryCache.entries()) {
-        if (now - v.at > 600000) global._aiSummaryCache.delete(k);
+        if (!v || now - v.at > 180000) global._aiSummaryCache.delete(k);
+      }
+      while (global._aiSummaryCache.size > 40) {
+        const oldestKey = global._aiSummaryCache.keys().next().value;
+        if (!oldestKey) break;
+        global._aiSummaryCache.delete(oldestKey);
       }
     }
     if (rssMB > 240) {

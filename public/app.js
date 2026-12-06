@@ -253,7 +253,15 @@ function escapeHtml(str) {
 }
 
 function escapeJsAttr(str) {
-  return escapeHtml(String(str ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+  return escapeHtml(
+    String(str ?? '')
+      .replace(/\\/g, '\\\\')
+      .replace(/'/g, "\\'")
+      .replace(/\r/g, '\\r')
+      .replace(/\n/g, '\\n')
+      .replace(/\u2028/g, '\\u2028')
+      .replace(/\u2029/g, '\\u2029')
+  );
 }
 
 function isIndexSymbol(sym) {
@@ -544,6 +552,7 @@ function startApplication() {
 
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) {
+      updateMarketStatusDisplay();
       if (typeof CustomChartEngine !== 'undefined' && CustomChartEngine.isErrorState) {
         CustomChartEngine.clearChartError();
         loadCustomChartCandles(false);
@@ -554,9 +563,11 @@ function startApplication() {
     }
   });
 
-  // تحديث عداد وحالة جلسة السوق الرسمية ثانية بثانية
+  // تحديث عداد وحالة جلسة السوق الرسمية ثانية بثانية (فقط عند ظهور التبويب لتوفير المعالج والبطارية)
   updateMarketStatusDisplay();
-  setInterval(updateMarketStatusDisplay, 1000);
+  setInterval(() => {
+    if (!document.hidden) updateMarketStatusDisplay();
+  }, 1000);
 }
 
 // ========================================================
@@ -1416,8 +1427,9 @@ function selectStockForChart(symbol) {
     }
   }
   const _tbLoading = document.getElementById('tradesGridBody');
+  const safeLoadingSym = escapeHtml(cleanSym);
   if (_tbLoading && (!_preCache || !_preCache.trades || !_preCache.trades.length)) {
-    _tbLoading.innerHTML = `<tr><td colspan="4" class="empty-depth" style="color:#38bdf8;">⏳ جاري سحب سجل الصفقات الحية لسهم ${cleanSym}...</td></tr>`;
+    _tbLoading.innerHTML = `<tr><td colspan="4" class="empty-depth" style="color:#38bdf8;">⏳ جاري سحب سجل الصفقات الحية لسهم ${safeLoadingSym}...</td></tr>`;
   }
   const _tBadge = document.getElementById('tradesBadgeCount');
   if (_tBadge) _tBadge.innerText = '...';
@@ -1434,7 +1446,7 @@ function selectStockForChart(symbol) {
   prevOrdersSymbol = cleanSym;
   if (!isIdx && (!_preCache || !_preCache.depth)) {
     const _dbLoading = document.getElementById('depthGridBody');
-    if (_dbLoading) _dbLoading.innerHTML = `<tr><td colspan="4" class="empty-depth" style="color:#38bdf8;">⏳ جاري تحميل دفتر الأوامر لسهم ${cleanSym}...</td></tr>`;
+    if (_dbLoading) _dbLoading.innerHTML = `<tr><td colspan="4" class="empty-depth" style="color:#38bdf8;">⏳ جاري تحميل دفتر الأوامر لسهم ${safeLoadingSym}...</td></tr>`;
     const _tbBids = document.getElementById('totalBidsCount');
     const _tbAsks = document.getElementById('totalAsksCount');
     const _spLbl = document.getElementById('depthSpreadLabel');
@@ -3087,8 +3099,7 @@ async function refreshLivePriceAndTick() {
       if (prevP != null && prevP > 0 && Math.abs(livePrice - prevP) >= 0.001) {
         const flashCls = livePrice > prevP ? 'tick-flash-up' : 'tick-flash-down';
         priceEl.classList.remove('tick-flash-up', 'tick-flash-down');
-        void priceEl.offsetWidth;
-        priceEl.classList.add(flashCls);
+        requestAnimationFrame(() => priceEl.classList.add(flashCls));
         setTimeout(() => priceEl.classList.remove(flashCls), 360);
       }
       prevLivePriceMap.set(sym, livePrice);
@@ -4799,6 +4810,7 @@ async function openYounitModal(initialTab = null) {
 
     renderFailureBox();
     younitRetryTimer = setInterval(() => {
+      if (document.hidden) return;
       secondsLeft--;
       if (secondsLeft <= 0) {
         clearInterval(younitRetryTimer);

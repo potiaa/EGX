@@ -93,7 +93,8 @@ function calcVWAPAndBands(candles) {
   let cumPV2 = 0;
   for (const c of targetCandles) {
     const tp = (Number(c.high) + Number(c.low) + Number(c.close)) / 3;
-    const v = Math.max(1, Number(c.volume) || 1);
+    if (!Number.isFinite(tp)) continue;
+    const v = Math.max(1, Number(c.volume) || 0);
     cumVol += v;
     cumPV += tp * v;
     cumPV2 += tp * tp * v;
@@ -109,7 +110,8 @@ function calcVWAPAndBands(candles) {
   for (const dKey of recentDays) {
     for (const c of dayBuckets.get(dKey)) {
       const tp = (Number(c.high) + Number(c.low) + Number(c.close)) / 3;
-      const v = Math.max(1, Number(c.volume) || 1);
+      if (!Number.isFinite(tp)) continue;
+      const v = Math.max(1, Number(c.volume) || 0);
       mCumVol += v;
       mCumPV += tp * v;
     }
@@ -697,7 +699,12 @@ function runQuantAnalysis({
   if (candlesDaily && candlesDaily.length) {
     dayOpenPrice = Number(candlesDaily[candlesDaily.length - 1].open || 0);
   } else if (candlesIntraday && candlesIntraday.length) {
-    dayOpenPrice = Number(candlesIntraday[0].open || 0);
+    const lastTs = Number(candlesIntraday[candlesIntraday.length - 1].time || 0);
+    const latestDayStr = lastTs > 0 ? fastCairoParts(lastTs).dateStr : '';
+    const firstTodayBar = latestDayStr
+      ? candlesIntraday.find(c => c && c.time && fastCairoParts(Number(c.time)).dateStr === latestDayStr)
+      : candlesIntraday[0];
+    dayOpenPrice = Number((firstTodayBar || candlesIntraday[0]).open || 0);
   }
 
   if (isShakeoutWindow && hasShakeoutDna && noSevereBookPressure && trendInfo.trendRegime !== 'DOWNTREND' && dayOpenPrice > 0 && curPrice > 0) {
@@ -759,8 +766,6 @@ function runQuantAnalysis({
     const rrRatio = netRiskPct > 0 ? Number((netTp1Pct / netRiskPct).toFixed(2)) : 0;
 
     if (netTp1Pct >= 0.4) {
-      const settlement = stockMeta.settlement || 'T0';
-      const isT0 = settlement === 'T0';
       const grossTp2Pct = Number((((tp2 - entry) / entry) * 100).toFixed(2));
       const netTp2Pct = Number((grossTp2Pct - breakevenPct).toFixed(2));
 
@@ -770,7 +775,7 @@ function runQuantAnalysis({
       let tp1Label = 'هدف أول (قصير الأجل)';
       let tp2Label = 'هدف ممتد (Swing)';
 
-      if (isT0) {
+      if (isT0Settlement) {
         if (rvol >= 1.25 || tape.sweeps.length > 0 || book.nearBidRatio >= 62) {
           horizonType = 'T0_AND_SWING';
           horizonBadge = '⚡ مضاربة لحظية T+0 (نفس الجلسة) + قصير الأجل';
@@ -788,10 +793,11 @@ function runQuantAnalysis({
       }
 
       if (isShakeoutDipReversal) {
+        const settleLabel = isT0Settlement ? 'T+0' : (settlement === 'T1' ? 'T+1' : (settlement === 'T2' ? 'T+2' : settlement));
         horizonType = 'SHAKEOUT_DIP_REVERSAL';
-        horizonBadge = '⚡ قناص قاع النفضة (Shakeout Reversal T+0)';
-        horizonShort = '⚡ قناص النفضة T+0';
-        tp1Label = 'هدف قناص النفضة T+0';
+        horizonBadge = `⚡ قناص قاع النفضة (Shakeout Reversal ${settleLabel})`;
+        horizonShort = `⚡ قناص النفضة ${settleLabel}`;
+        tp1Label = `هدف قناص النفضة ${settleLabel}`;
       }
 
       const activeCandles = (candlesIntraday && candlesIntraday.length >= 3) ? candlesIntraday : (candlesDaily || []);
@@ -817,13 +823,13 @@ function runQuantAnalysis({
         rrRatio,
         breakevenPct,
         settlement,
-        isT0,
+        isT0: isT0Settlement,
         horizonType,
         horizonBadge,
         horizonShort,
         tp1Label,
         tp2Label,
-        t0Note: !isT0
+        t0Note: !isT0Settlement
           ? `تنبيه تسوية (${settlement}): الصفقة قصيرة الأجل (بيع بعد التسوية أو بأسهم مبيتة)`
           : 'مؤهل للمضاربة اللحظية T+0 في نفس الجلسة وللاحتفاظ قصير الأجل',
         suggestedAllocationPct: grade === 'A+' ? 25 : 15

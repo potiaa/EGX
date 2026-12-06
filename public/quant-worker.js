@@ -104,11 +104,24 @@ self.onmessage = function (e) {
       const firstClose = candles.length ? Number(candles[0].close || 1) : 1;
       const dayQueue = [];
       const dayStats = new Map();
+      let trSumInit = 0;
+      let runningAtr = 0;
 
       for (let i = 0; i < candles.length; i++) {
         const c = candles[i];
         const tSec = Number(c.time);
-        const range = Math.max(0.0001, Number(c.high) - Number(c.low));
+        const hiBar = Number(c.high);
+        const loBar = Number(c.low);
+        const clBar = Number(c.close);
+        const prevClBar = i > 0 ? Number(candles[i - 1].close) : clBar;
+        const barTr = Math.max(hiBar - loBar, Math.abs(hiBar - prevClBar), Math.abs(loBar - prevClBar));
+        if (i < sqzPeriod) {
+          trSumInit += barTr;
+          if (i === sqzPeriod - 1) runningAtr = trSumInit / sqzPeriod;
+        } else {
+          runningAtr = (runningAtr * (sqzPeriod - 1) + barTr) / sqzPeriod;
+        }
+        const range = Math.max(0.0001, hiBar - loBar);
         const bodyRatio = (Number(c.close) - Number(c.open)) / range;
         const delta = Math.round(Number(c.volume || 0) * bodyRatio);
         runningCvd += delta;
@@ -164,7 +177,6 @@ self.onmessage = function (e) {
           let sumClose = 0;
           let maxHigh = -Infinity;
           let minLow = Infinity;
-          let wilderAtr = 0;
           for (let j = startIdx; j <= i; j++) {
             const cj = candles[j];
             const cl = Number(cj.close);
@@ -173,9 +185,6 @@ self.onmessage = function (e) {
             sumClose += cl;
             if (hi > maxHigh) maxHigh = hi;
             if (lo < minLow) minLow = lo;
-            const prevCl = j > 0 ? Number(candles[j - 1].close) : cl;
-            const tr = Math.max(hi - lo, Math.abs(hi - prevCl), Math.abs(lo - prevCl));
-            wilderAtr = j === startIdx ? tr : ((wilderAtr * (sqzPeriod - 1) + tr) / sqzPeriod);
           }
           const sma = sumClose / sqzPeriod;
           let variance = 0;
@@ -185,7 +194,7 @@ self.onmessage = function (e) {
           }
           variance /= sqzPeriod;
           const sd = Math.sqrt(variance);
-          const atr = sqzPeriod > 1 ? wilderAtr : sd;
+          const atr = sqzPeriod > 1 ? runningAtr : sd;
           const isSqueezed = (sma + 2 * sd) < (sma + 1.5 * atr) && (sma - 2 * sd) > (sma - 1.5 * atr);
           const midHL = (maxHigh + minLow) / 2;
           const mom = Number((Number(c.close) - (midHL + sma) / 2).toFixed(3));

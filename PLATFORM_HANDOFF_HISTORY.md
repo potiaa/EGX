@@ -175,3 +175,31 @@
    - `node tests/e2e/runner.js`
 4. **الفحص البصري التفاعلي الحي في المتصفح (`Honor Magic 8 Pro` بمقاس `427×933` و`Desktop` بمقاس `1440×900`):**
    - التأكد من خلو الكونسول من أخطاء JS وفحص اللقطات فعلياً قبل الرفع.
+
+
+---
+
+## 5. محطة المراجعة الشاملة وتحسينات المنطقة الآمنة (4-Agent Swarm Audit — 2026-12-06)
+
+تم تنفيذ مراجعة شاملة متوازية عبر 4 وكلاء متخصصين (المعمارية وجودة الكود، الأمن السيبراني، تجربة المستخدم والموبايل، التحليل الكمي والمالي) مع تطبيق حزمة إصلاحات المنطقة الآمنة (`Safe Zone`) والتحقق من كامل الاختبارات والمعاينة البصرية على `Desktop 1440×900` و`Honor Magic 8 Pro 427×933`:
+
+- **الأداء والذاكرة (`server.js`, `engine/younit.js`, `public/app.js`, `public/chart-engine.js`, `public/quant-worker.js`):**
+  - إضافة `.unref()` لمؤقتات جلب المؤشرات والسيولة في الخلفية، وحارس منع تداخل الاستطلاع (`_isPollingIndices`).
+  - تفعيل كاش JSON في الذاكرة لمسار `/api/watchlist` مرتبط بمسار الملف الفعلي (يُحدّث تلقائياً عند `POST` أو المزامنة من GitHub).
+  - تشديد تنظيف `global._aiSummaryCache` (مهلة `3` دقائق وسقف `40` عنصراً) وتنظيف `YounitEngine.summaryBySymbol` للعناصر الأقدم من `24` ساعة.
+  - إيقاف مؤقتات الواجهة (`updateMarketStatusDisplay`, `younitRetryTimer`) أثناء إخفاء التبويب (`document.hidden`)، وإزالة إعادة التدفق القسري (`offsetWidth`) لصالح `requestAnimationFrame`.
+  - منع استجابات `quant-worker` القديمة من الكتابة فوق السهم النشط عبر تتبع معرّف الطلب (`_workerVipReqId`, `_workerVpReqId`)، وتخفيف تعثر جلب بصمة السهم بكاش سلبي مؤقت (`60` ثانية بدلاً من التثبيت الدائم).
+- **الأمان ومعالجة الطلبات (`server.js`, `public/app.js`, `public/chart-engine.js`):**
+  - استخدام مقارنة ثابتة الزمن `crypto.timingSafeEqual` (`safeSecretEqual`) للرقم السري والتوكن وسر الأتمتة (`CRON_SECRET`).
+  - تحسين `readJsonBody` لحساب الحجم بالبايت بطريقة `O(n)` وإغلاق الاتصال فوراً عند تجاوز الحد الأقصى (`req.destroy()`).
+  - إضافة ترويسة `Permissions-Policy: camera=(), microphone=(), geolocation=()`، وحماية تحليل عناوين `URL` وفك الترميز `decodeURIComponent` ضد الطلبات المشوهة، ومنع البايتات الصفرية والمسارات المخفية (dotfiles) في خدمة الملفات الثابتة، وتنظيف اسم ملف `CSV` في `Content-Disposition`.
+  - تمرير أسماء الأسهم ورسائل الأخطاء عبر `escapeHtml` وتحسين `escapeJsAttr` لتشمل فواصل الأسطر (`\r`, `\n`, `\u2028`, `\u2029`).
+- **الكمي والمالي (`engine/quant.js`, `engine/gate1.js`, `engine/stockDna.js`, `public/chart-engine.js`, `public/quant-worker.js`):**
+  - إصلاح قسمة الصفر في `calcRSI` (عند `avgLoss === 0`: إرجاع `50` في الثبات أو `100` في الصعود الصافي).
+  - ربط `drawVolumeProfile` بالسلسلة النشطة `getActiveMainSeries()` لدعم وضع `SESSION` بالكامل.
+  - احترام إعدادات المستخدم المخصصة للمؤشرات في `updateIndicatorsForLiveTick` وفي `getIndicatorValue('supertrend')`، وتحسين `TTM Squeeze` إلى `O(N)` بمتوسط Wilder الصحيح.
+  - تحصين `VWAP/MVWAP` ضد القيم غير المنتهية، وضبط اشتقاق `dayOpenPrice` لأحدث جلسة بتوقيت القاهرة، وتعديل تسمية قناص النفضة لتتبع نوع التسوية الفعلي للورقة، وإصلاح تراكم حجم الشمعة الأخيرة عندما تبدأ من الصفر في `server.js`.
+  - تحصين `calculatePositionSize` ضد نسب المخاطرة/المركز الصفرية أو متوسط ربح `<= 0`، وتراكم `moveSum` الدقيق في `stockDna.js`.
+- **تجربة المستخدم وتنظيف الأكواد الميتة (`public/index.html`, `public/style.css`, `public/chart-engine.js`):**
+  - إضافة `dir="ltr"` / `unicode-bidi: isolate` لعناصر الأسعار والنسب السالبة، واستبدال `100vw` بـ `100%`، وإظهار شارة `(متأخر)` بوضوح عند تأخر البيانات على شاشات اللمس (`[data-stale="1"]::after`)، وحصر القائمة السياقية `#tvCtxMoreMenu` داخل حدود الشاشة حتى عند حافة الهاتف اليمنى.
+  - حذف السكربتات المتتبعة المهجورة ذات المراجع الصفرية (`deploy.js`, `deploy_to_github.bat`, `fetch_younit_sectors.js`) وتنظيف قواعد CSS وبعض المتغيرات الميتة دون المساس بأي ميزات قيد العمل أو الاختبار.

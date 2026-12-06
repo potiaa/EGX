@@ -1302,6 +1302,13 @@ const YounitEngine = {
     if (this.expiryMonitorTimer) clearInterval(this.expiryMonitorTimer);
     this.expiryMonitorTimer = setInterval(async () => {
       try {
+        // تنظيف الأسهم غير النشطة من خريطة الملخص بعد 24 ساعة لمنع نمو الذاكرة
+        const summaryCutoff = Date.now() - 24 * 60 * 60 * 1000;
+        for (const [symKey, symVal] of this.summaryBySymbol.entries()) {
+          if (symVal && symVal.updatedAt && symVal.updatedAt < summaryCutoff) {
+            this.summaryBySymbol.delete(symKey);
+          }
+        }
         const alert = this.getAlertState();
         if (alert.level === 'WARNING' || alert.level === 'EXPIRED' || alert.level === 'ERROR') {
           this.triggerProactiveAlert(alert.level, alert.message).catch(() => {});
