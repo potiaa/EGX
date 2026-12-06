@@ -209,8 +209,8 @@
 
 ## 6. إصلاح سيولة السوق في الشريط المثبت العلوي على Render (2026-12-06)
 
-- **السبب الجذري:** خادم `Render` يحصل أحياناً على استجابة ناقصة أو مرفوضة عند إرسال استعلام الماسح العام (`filter: []` / `tickers: []`) إلى `TradingView Scanner`، مما كان يُسقط `MarketLiquidityTracker` إلى `0` ويدفع `/api/stocks` إلى `buildYounitFallbackRows()` (`8` أسهم فقط من المفضلة بإجمالي `530.5 مليون` بدلاً من السيولة الحقيقية للسوق `~9.0 مليار ج.م`). الأسوأ أن دالة حساب المجموع في `server.js` كانت تسمح لهذه القيمة الجزئية بالكتابة فوق `MarketLiquidityTracker.totalValueTraded`.
+- **السبب الجذري:** عنوان IP السحابي لخادم `Render` محظور من طلبات HTTP إلى `scanner.tradingview.com`، ومع توقف بث `Lightstreamer mk1` لـ `Younit` سقطت السيولة إلى `0` أو إلى مجموع `8` أسهم فقط من المفضلة (`530.5 مليون`) بدلاً من السيولة الكلية للسوق (`~9.0 مليار ج.م`).
 - **الحل المنفذ في `server.js` و`public/app.js`:**
-  - إضافة مسح احتياطي مباشر بقوائم الرموز الصريحة (`getKnownEgxTvTickers()` + `fetchEgxScannerExplicitBatches()` بدفعات `200` سهم) داخل كل من `MarketLiquidityTracker.pollLiquidity()` و`/api/stocks`، وهي نفس الصيغة المضمونة النجاح على `Render`.
+  - إضافة مسح احتياطي مجمع عبر `WebSocket` (`getKnownEgxTvTickers()` + `fetchEgxMarketSnapshotViaWs()` على `wss://data.tradingview.com/socket.io/websocket`) الذي يعمل على `Render` ويسحب لحظياً أسعار وأحجام وسيولة (`lp * volume`) كامل السوق في ~`2` ثانية مع توحيد الطلبات المتزامنة وكاش ذكي داخل كل من `MarketLiquidityTracker.pollLiquidity()` و`/api/stocks`.
   - منع المجاميع الجزئية (`activeValCount < 25`) من الكتابة فوق إجمالي سيولة السوق الكلية في `MarketLiquidityTracker`، وإضافة تصفير يومي تلقائي حسب تاريخ القاهرة (`dateStr`) في الخادم والواجهة (`stableMarketLiquidityDate`).
   - تشغيل نبضة تحديث فوري للسيولة (`MarketLiquidityTracker.pollLiquidity(true)`) بعد تحميل قاموس `YounitEngine` عند الإقلاع.

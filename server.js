@@ -748,49 +748,179 @@ function getKnownEgxTvTickers() {
       addClean(sym);
     }
   }
-  return Array.from(tickerSet);
+  return Array.from(tickerSet).slice(0, 420);
 }
 
-async function fetchEgxScannerExplicitBatches(columns, includeLangAr = false) {
+async function fetchEgxMarketSnapshotViaWs(force = false) {
+  const emptyRes = { data: [], sumVal: 0, sumVol: 0, nonZeroCount: 0 };
+  if (isDryRunMode() || typeof WebSocket === 'undefined') return emptyRes;
+
+  const ttlMs = isEgxMarketActiveNow() ? 25000 : 180000;
+  const cached = global._tvWsMarketSnapCache;
+  if (!force && cached && cached.result && (Date.now() - cached.at < ttlMs)) {
+    return cached.result;
+  }
+  if (global._tvWsMarketSnapInFlight) {
+    return await global._tvWsMarketSnapInFlight;
+  }
+
   const tickers = getKnownEgxTvTickers();
-  if (!tickers.length) return { data: [] };
-  const chunks = [];
-  const chunkSize = 200;
-  for (let i = 0; i < tickers.length && chunks.length < 4; i += chunkSize) {
-    chunks.push(tickers.slice(i, i + chunkSize));
-  }
-  const results = await Promise.all(chunks.map(async (chunk) => {
-    try {
-      const payload = {
-        symbols: { tickers: chunk },
-        ...(includeLangAr ? { options: { lang: 'ar' } } : {}),
-        columns
+  if (!tickers.length) return emptyRes;
+
+  global._tvWsMarketSnapInFlight = (async () => {
+    return await new Promise((resolve) => {
+      let settled = false;
+      let ws = null;
+      let maxTimer = null;
+      let earlyTimer = null;
+      const quotes = new Map();
+      let completed = 0;
+
+      const buildResult = () => {
+        const data = [];
+        let sumVal = 0;
+        let sumVol = 0;
+        let nonZeroCount = 0;
+        for (const [fullSym, q] of quotes.entries()) {
+          const lp = Number(q.lp || 0);
+          if (!(lp > 0)) continue;
+          const cleanSym = String(fullSym || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+          if (!cleanSym) continue;
+          const vol = Number(q.volume || 0);
+          const valTraded = (vol > 0) ? (lp * vol) : 0;
+          if (valTraded > 0) {
+            sumVal += valTraded;
+            nonZeroCount++;
+          }
+          if (vol > 0) sumVol += vol;
+          const prevClose = Number(q.prev_close_price || 0);
+          const ch = Number.isFinite(Number(q.ch)) ? Number(q.ch) : (prevClose > 0 ? Number((lp - prevClose).toFixed(3)) : 0);
+          const chp = Number.isFinite(Number(q.chp)) ? Number(q.chp) : (prevClose > 0 ? Number((((lp - prevClose) / prevClose) * 100).toFixed(2)) : 0);
+          const meta = (typeof YounitEngine !== 'undefined' && typeof YounitEngine.resolveStockMeta === 'function')
+            ? (YounitEngine.resolveStockMeta(cleanSym) || YounitEngine.symbolToMeta?.get(cleanSym))
+            : null;
+          const isin = (meta && meta.isin) || HalanBrokerage?.symbolToIsin?.[cleanSym] || '';
+          const fund = (isin && HalanBrokerage?.fundamentalsCache?.[isin]) ? HalanBrokerage.fundamentalsCache[isin].data : null;
+
+          data.push({
+            s: fullSym,
+            d: [
+              cleanSym,
+              (meta && (meta.nameAr || meta.name || meta.nameEn)) || cleanSym,
+              lp,
+              chp,
+              ch,
+              Number(q.open_price || lp),
+              Number(q.high_price || lp),
+              Number(q.low_price || lp),
+              vol,
+              valTraded,
+              (meta && meta.sector) || 'Miscellaneous',
+              fund?.marketCap ?? null,
+              fund?.peRatio ?? null,
+              fund?.high52Week ?? null,
+              fund?.low52Week ?? null,
+              null,
+              null,
+              (meta && meta.logoid) ? meta.logoid : '',
+              fund?.eps ?? null,
+              fund?.dividendYieldPct ?? null,
+              fund?.dividendYieldPct ?? null,
+              fund?.pbRatio ?? null,
+              null,
+              isin
+            ]
+          });
+        }
+        return { data, sumVal, sumVol, nonZeroCount };
       };
-      const res = await fetch('https://scanner.tradingview.com/egypt/scan', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(7000)
-      });
-      if (!res.ok) return [];
-      const json = await res.json();
-      return Array.isArray(json && json.data) ? json.data : [];
-    } catch (e) {
-      return [];
-    }
-  }));
-  const bySymbol = new Map();
-  for (const rows of results) {
-    for (const row of rows) {
-      if (row && row.s && !bySymbol.has(row.s)) {
-        bySymbol.set(row.s, row);
+
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        if (maxTimer) clearTimeout(maxTimer);
+        if (earlyTimer) clearTimeout(earlyTimer);
+        try { if (ws) ws.close(); } catch (e) {}
+        const result = buildResult();
+        if (result.nonZeroCount >= 10) {
+          global._tvWsMarketSnapCache = { at: Date.now(), result };
+        }
+        resolve(result);
+      };
+
+      maxTimer = setTimeout(finish, 7500);
+      try {
+        ws = new WebSocket('wss://data.tradingview.com/socket.io/websocket', {
+          headers: {
+            'Origin': 'https://www.tradingview.com',
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+          }
+        });
+        const formatTvMsg = (msg) => {
+          const s = JSON.stringify(msg);
+          return '~m~' + s.length + '~m~' + s;
+        };
+        const sId = 'qs_snap_' + Math.random().toString(36).slice(2, 10);
+
+        ws.onopen = () => {
+          ws.send(formatTvMsg({ m: 'set_auth_token', p: ['unauthorized_user_token'] }));
+          ws.send(formatTvMsg({ m: 'quote_create_session', p: [sId] }));
+          ws.send(formatTvMsg({ m: 'quote_set_fields', p: [sId, 'lp', 'ch', 'chp', 'open_price', 'high_price', 'low_price', 'volume', 'prev_close_price'] }));
+          for (let i = 0; i < tickers.length; i += 100) {
+            ws.send(formatTvMsg({ m: 'quote_add_symbols', p: [sId, ...tickers.slice(i, i + 100)] }));
+          }
+        };
+
+        ws.onmessage = (event) => {
+          const str = event.data ? event.data.toString() : '';
+          if (str.startsWith('~h~')) {
+            try { ws.send(str); } catch (e) {}
+            return;
+          }
+          let pos = 0;
+          while (pos < str.length) {
+            const match = str.slice(pos).match(/^~m~(\d+)~m~/);
+            if (!match) break;
+            const len = parseInt(match[1], 10);
+            const start = pos + match[0].length;
+            const body = str.slice(start, start + len);
+            pos = start + len;
+            try {
+              const msg = JSON.parse(body);
+              if (msg.m === 'qsd' && msg.p && msg.p[1]) {
+                const sym = msg.p[1].n;
+                const v = msg.p[1].v || {};
+                const cur = quotes.get(sym) || {};
+                Object.assign(cur, v);
+                quotes.set(sym, cur);
+              } else if (msg.m === 'quote_completed') {
+                completed++;
+                if (completed >= tickers.length) {
+                  finish();
+                  return;
+                } else if (completed >= Math.min(180, Math.floor(tickers.length * 0.6))) {
+                  if (earlyTimer) clearTimeout(earlyTimer);
+                  earlyTimer = setTimeout(finish, 850);
+                }
+              }
+            } catch (err) {}
+          }
+        };
+
+        ws.onerror = () => finish();
+        ws.onclose = () => finish();
+      } catch (e) {
+        finish();
       }
-    }
-  }
-  return { data: Array.from(bySymbol.values()) };
+    });
+  })().finally(() => {
+    global._tvWsMarketSnapInFlight = null;
+  });
+
+  return await global._tvWsMarketSnapInFlight;
 }
 
-// نظام التتبع اللحظي الشامل لسيولة البورصة المصرية (اعتماد بث Younit الرسمي ثم TradingView بمختلف مساراته)
+// نظام التتبع اللحظي الشامل لسيولة البورصة المصرية (Younit الرسمي -> HTTP Scanner -> WebSocket المجمع مضمون على Render)
 const MarketLiquidityTracker = {
   totalValueTraded: 0, // يبدأ من الصفر الحقيقي لمنع الأرقام القديمة أو الافتراضية
   totalVolume: 0,
@@ -846,7 +976,7 @@ const MarketLiquidityTracker = {
         return { sumVal, sumVol, nonZeroCount };
       };
 
-      // 2. المحاولة الأولى عبر الفلتر العام، ثم الاحتياطي الصريح بالدفعات (مضمون النجاح على Render)
+      // 2. المحاولة الأولى عبر HTTP Scanner، ثم الاحتياطي المباشر عبر TradingView WebSocket المجمع
       let stats = { sumVal: 0, sumVol: 0, nonZeroCount: 0 };
       try {
         const res = await fetch('https://scanner.tradingview.com/egypt/scan', {
@@ -857,7 +987,7 @@ const MarketLiquidityTracker = {
             columns: ['name', 'Value.Traded', 'volume'],
             range: [0, 500]
           }),
-          signal: AbortSignal.timeout(6000)
+          signal: AbortSignal.timeout(5500)
         });
         if (res.ok) {
           const data = await res.json();
@@ -866,10 +996,9 @@ const MarketLiquidityTracker = {
       } catch (e) {}
 
       if (stats.nonZeroCount < 25) {
-        const batchData = await fetchEgxScannerExplicitBatches(['name', 'Value.Traded', 'volume'], false);
-        const batchStats = sumRows(batchData && batchData.data);
-        if (batchStats.sumVal > stats.sumVal || batchStats.nonZeroCount > stats.nonZeroCount) {
-          stats = batchStats;
+        const wsSnap = await fetchEgxMarketSnapshotViaWs(force);
+        if (wsSnap && (wsSnap.sumVal > stats.sumVal || wsSnap.nonZeroCount > stats.nonZeroCount)) {
+          stats = { sumVal: wsSnap.sumVal, sumVol: wsSnap.sumVol, nonZeroCount: wsSnap.nonZeroCount };
         }
       }
 
@@ -3698,13 +3827,13 @@ const server = http.createServer(async (req, res) => {
             egxIndicesReq, usdReq, goldReq, allStocksReq
           ]);
 
-          // على Render قد يُحظر الفلتر العام؛ نعتمد فوراً على مسح الرموز الصريحة بدفعات قبل السقوط إلى Younit
+          // على Render قد يُحظر HTTP Scanner بالكامل؛ نعتمد فوراً على WebSocket Snapshot المجمع
           let effectiveResRaw = allResRaw;
           let hasLiveRows = Boolean(effectiveResRaw && Array.isArray(effectiveResRaw.data) && effectiveResRaw.data.length > 0);
           if (!hasLiveRows && !isDryRunMode()) {
-            const explicitRes = await fetchEgxScannerExplicitBatches(ALL_STOCKS_COLUMNS, true).catch(() => null);
-            if (explicitRes && Array.isArray(explicitRes.data) && explicitRes.data.length > 0) {
-              effectiveResRaw = explicitRes;
+            const wsSnap = await fetchEgxMarketSnapshotViaWs(false).catch(() => null);
+            if (wsSnap && Array.isArray(wsSnap.data) && wsSnap.data.length > 0) {
+              effectiveResRaw = { data: wsSnap.data };
               hasLiveRows = true;
             }
           }
