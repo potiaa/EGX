@@ -704,6 +704,7 @@ const TVLiveStream = {
     }
   },
   connect() {
+    if (isDryRunMode() || typeof WebSocket === 'undefined') return;
     try {
       if (this.ws) {
         try { this.ws.close(); } catch (e) {}
@@ -765,11 +766,13 @@ const TVLiveStream = {
         try { ws.close(); } catch (e) {}
       };
       ws.onclose = () => {
+        if (this.ws !== ws) return;
         if (!this.reconnectTimer) {
           this.reconnectTimer = setTimeout(() => {
             this.reconnectTimer = null;
             this.connect();
           }, 3000);
+          if (this.reconnectTimer.unref) this.reconnectTimer.unref();
         }
       };
     } catch (e) {
@@ -3289,7 +3292,7 @@ async function enrichCandlesWithHalanRealtime(symbol, interval, candles) {
       if (minutesOfDay >= 600 && minutesOfDay <= 960) {
         try {
           const fetchedTrades = await Promise.race([
-            YounitEngine.getTradesWithFailover(clean, isin),
+            YounitEngine.getTradesWithFailover(clean, isin, () => HalanBrokerage.getTrades(isin, clean)),
             new Promise((resolve) => setTimeout(() => resolve(null), 1600))
           ]);
           const fetchedList = Array.isArray(fetchedTrades)
@@ -3360,6 +3363,7 @@ async function enrichCandlesWithHalanRealtime(symbol, interval, candles) {
           } else {
             const newBar = {
               time: bucketSec,
+              dateStr: TV_CAIRO_FORMATTER.format(new Date(bucketSec * 1000)).replace('T', ' '),
               open: tr.price,
               high: tr.price,
               low: tr.price,
@@ -3393,6 +3397,7 @@ async function enrichCandlesWithHalanRealtime(symbol, interval, candles) {
       } else if (tailCandle && curTs > tailCandle.time && (curTs - tailCandle.time) <= Math.max(stepSec * 20, 1800)) {
         outCandles.push({
           time: curTs,
+          dateStr: TV_CAIRO_FORMATTER.format(new Date(curTs * 1000)).replace('T', ' '),
           open: qLast,
           high: qLast,
           low: qLast,
@@ -3640,8 +3645,8 @@ function refreshStocksPayloadRealtime(payload) {
         const recomputed = computeMarketLeadersAndSectors(payload.stocks);
         payload.top10 = recomputed.top10;
         payload.sectors = recomputed.sectors;
-        if (payload.highlightCards && recomputed.outsideEgx100) {
-          payload.highlightCards.outsideEgx100 = recomputed.outsideEgx100;
+        if (payload.highlightCards && recomputed.outsideEgx100Stats) {
+          payload.highlightCards.outsideEgx100 = recomputed.outsideEgx100Stats;
         }
       }
     }
@@ -4330,7 +4335,8 @@ const server = http.createServer(async (req, res) => {
   if (pathname === '/api/candles') {
     const symbol = reqUrl.searchParams.get('symbol') || 'COMI';
     const interval = reqUrl.searchParams.get('interval') || 'D';
-    const count = parseInt(reqUrl.searchParams.get('count') || '300', 10);
+    const rawCount = parseInt(reqUrl.searchParams.get('count') || '300', 10);
+    const count = (Number.isFinite(rawCount) && rawCount > 0) ? Math.min(rawCount, 2000) : 300;
     const isSessionTrend = (interval === 'SESSION');
     const fetchInterval = isSessionTrend ? '1' : interval;
     const fetchCount = isSessionTrend ? 400 : count;
@@ -4412,20 +4418,29 @@ const server = http.createServer(async (req, res) => {
       candleCount = 1800;
       durationLabel = 'أقصى مدة متاحة';
     } else if (duration === 'custom') {
-      candleCount = Math.min(2500, Math.max(10, parseInt(reqUrl.searchParams.get('count') || '300', 10)));
+      const rawCustomCount = parseInt(reqUrl.searchParams.get('count') || '300', 10);
+      const validCustom = (Number.isFinite(rawCustomCount) && rawCustomCount > 0) ? rawCustomCount : 300;
+      candleCount = Math.min(2500, Math.max(10, validCustom));
       durationLabel = `${candleCount} شمعة`;
     }
 
     try {
-      let candles = await fetchTradingViewCandles(symbol, interval, candleCount);
-      candles = await enrichCandlesWithHalanRealtime(symbol, interval, candles);
+      const isExportSession = (interval === 'SESSION');
+      const exportInterval = isExportSession ? '1' : interval;
+      let candles = await fetchTradingViewCandles(symbol, exportInterval, candleCount);
+      candles = await enrichCandlesWithHalanRealtime(symbol, exportInterval, candles);
 
       // تدقيق فلترة "آخر جلسة": استخراج شموع تاريخ آخر جلسة تداول فقط بدقة بتوقيت القاهرة
-      if (duration === 'session' && candles.length > 0) {
+      if ((duration === 'session' || isExportSession) && candles.length > 0) {
         const lastCandle = candles[candles.length - 1];
-        const lastDate = lastCandle.dateStr ? lastCandle.dateStr.slice(0, 10) : '';
+        const lastDate = lastCandle.dateStr
+          ? lastCandle.dateStr.slice(0, 10)
+          : TV_CAIRO_FORMATTER.format(new Date(Number(lastCandle.time) * 1000)).slice(0, 10);
         if (lastDate) {
-          candles = candles.filter(c => c.dateStr && c.dateStr.startsWith(lastDate));
+          candles = candles.filter(c => {
+            const dStr = c.dateStr ? c.dateStr.slice(0, 10) : TV_CAIRO_FORMATTER.format(new Date(Number(c.time) * 1000)).slice(0, 10);
+            return dStr === lastDate;
+          });
           durationLabel = `أخر جلسة (${lastDate})`;
         }
       }
@@ -4697,9 +4712,9 @@ const server = http.createServer(async (req, res) => {
 
       // السعر اللحظي الرسمي المنفذ الحقيقي فقط - منع السقوط على عروض وطلبات الشراء العادية
       let lastPrice = (quote && quote.lastTradePrice > 0) ? Number(quote.lastTradePrice) : null;
-      if (!lastPrice && HalanBrokerage.lastKnownPrice[isin]) {
+      if (!lastPrice && isin && HalanBrokerage.lastKnownPrice[isin]) {
         lastPrice = HalanBrokerage.lastKnownPrice[isin];
-      } else if (lastPrice) {
+      } else if (lastPrice && isin) {
         HalanBrokerage.lastKnownPrice[isin] = lastPrice;
       }
 
@@ -4826,8 +4841,31 @@ const server = http.createServer(async (req, res) => {
             const hasBestInLiveOrBook = (yQNow && yQNow.bestBid > 0 && yQNow.bestAsk > 0) || (rawBids.length > 0 && rawAsks.length > 0);
             const bbo = hasBestInLiveOrBook ? null : await HalanBrokerage.getSharedBBO(isin, 1200, 3000).catch(() => null);
 
-            if (!rawBids.length && !rawAsks.length && isin && HalanBrokerage.depthCache[isin]) {
-              return HalanBrokerage.depthCache[isin].data;
+            if (!rawBids.length && !rawAsks.length) {
+              if (isin && HalanBrokerage.depthCache[isin]) {
+                return HalanBrokerage.depthCache[isin].data;
+              }
+              const ySumFb = (typeof YounitEngine !== 'undefined' && YounitEngine.summaryBySymbol) ? YounitEngine.summaryBySymbol.get(cleanSym) : null;
+              if (ySumFb && (ySumFb.bestBid > 0 || ySumFb.bestAsk > 0)) {
+                const sp = (ySumFb.bestBid && ySumFb.bestAsk) ? Number((ySumFb.bestAsk - ySumFb.bestBid).toFixed(2)) : 0;
+                const spPct = (ySumFb.bestBid && sp) ? Number(((sp / ySumFb.bestBid) * 100).toFixed(2)) : 0;
+                return {
+                  success: true,
+                  symbol: cleanSym,
+                  isin: isin || '',
+                  bestBid: ySumFb.bestBid || 0,
+                  bestAsk: ySumFb.bestAsk || 0,
+                  spread: sp,
+                  spreadPct: spPct,
+                  totalBidQty: ySumFb.bidVol || 0,
+                  totalAskQty: ySumFb.askVol || 0,
+                  aggBids: ySumFb.bestBid ? [{ price: ySumFb.bestBid, qty: ySumFb.bidVol || 0, count: 1, ordersCount: 1 }] : [],
+                  aggAsks: ySumFb.bestAsk ? [{ price: ySumFb.bestAsk, qty: ySumFb.askVol || 0, count: 1, ordersCount: 1 }] : [],
+                  rawBids: ySumFb.bestBid ? [{ price: ySumFb.bestBid, qty: ySumFb.bidVol || 0, orderNumber: 'BBO_BID' }] : [],
+                  rawAsks: ySumFb.bestAsk ? [{ price: ySumFb.bestAsk, qty: ySumFb.askVol || 0, orderNumber: 'BBO_ASK' }] : [],
+                  iep: ySumFb.iep ? { iepPrice: ySumFb.iep, iepVolume: ySumFb.iepVol || 0, iep: ySumFb.iep, iepVol: ySumFb.iepVol || 0 } : {}
+                };
+              }
             }
 
             rawBids.sort((a, b) => b.price - a.price);
@@ -4927,11 +4965,11 @@ const server = http.createServer(async (req, res) => {
           spreadPct,
           totalBidQty: ySum.bidVol || 0,
           totalAskQty: ySum.askVol || 0,
-          aggBids: ySum.bestBid ? [{ price: ySum.bestBid, qty: ySum.bidVol || 0, ordersCount: 1 }] : [],
-          aggAsks: ySum.bestAsk ? [{ price: ySum.bestAsk, qty: ySum.askVol || 0, ordersCount: 1 }] : [],
+          aggBids: ySum.bestBid ? [{ price: ySum.bestBid, qty: ySum.bidVol || 0, count: 1, ordersCount: 1 }] : [],
+          aggAsks: ySum.bestAsk ? [{ price: ySum.bestAsk, qty: ySum.askVol || 0, count: 1, ordersCount: 1 }] : [],
           rawBids: ySum.bestBid ? [{ price: ySum.bestBid, qty: ySum.bidVol || 0, orderNumber: 'BBO_BID' }] : [],
           rawAsks: ySum.bestAsk ? [{ price: ySum.bestAsk, qty: ySum.askVol || 0, orderNumber: 'BBO_ASK' }] : [],
-          iep: ySum.iep ? { iep: ySum.iep, iepVol: ySum.iepVol || 0 } : {}
+          iep: ySum.iep ? { iepPrice: ySum.iep, iepVolume: ySum.iepVol || 0, iep: ySum.iep, iepVol: ySum.iepVol || 0 } : {}
         };
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify(yPayload));
@@ -5156,12 +5194,12 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       const isin = await HalanBrokerage.resolveIsin(clean);
-      let fundamentals = (HalanBrokerage.fundamentalsCache[isin] && HalanBrokerage.fundamentalsCache[isin].data) || null;
+      let fundamentals = (isin && HalanBrokerage.fundamentalsCache[isin] && HalanBrokerage.fundamentalsCache[isin].data) || null;
       if (!fundamentals) {
         const searchRes = await HalanBrokerage.callTool('search_symbols', { query: clean });
         if (searchRes && searchRes.items && searchRes.items.length) {
           fundamentals = searchRes.items[0];
-          HalanBrokerage.fundamentalsCache[isin] = { data: fundamentals, cachedAt: Date.now() };
+          if (isin) HalanBrokerage.fundamentalsCache[isin] = { data: fundamentals, cachedAt: Date.now() };
         }
       }
       const cats = await HalanBrokerage.getCategories();
@@ -5851,6 +5889,8 @@ async function evaluateStockUnified(symbol, options = {}) {
       global._postArchiveGuard.completedKey = archiveKey;
       global._postArchiveGuard.lastPayload = archivePayload;
       sendJsonResponse(req, res, 200, archivePayload);
+    } catch (e) {
+      sendJsonResponse(req, res, 500, { success: false, error: e.message || 'Archive failed' });
     } finally {
       global._postArchiveGuard.inFlight = null;
     }

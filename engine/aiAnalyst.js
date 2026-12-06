@@ -772,7 +772,8 @@ const TrackRecordStore = {
       sig.lastPrice = numPrice;
       const curState = normalizeStatus(sig.lifecycleStatus || sig.status);
       const beFeePct = Number(sig.breakevenPct || 0.55);
-      const feeAwareBePrice = Number((sig.entry * (1 + beFeePct / 100)).toFixed(2));
+      const priceDec = Number(sig.entry || 0) < 2 ? 3 : 2;
+      const feeAwareBePrice = Number((sig.entry * (1 + beFeePct / 100)).toFixed(priceDec));
       const settlementType = String(sig.settlement || (sig.isT0 ? 'T0' : 'T2')).toUpperCase();
       const sameDayLocked = (settlementType === 'T1' || settlementType === 'T2') && sig.sessionDate === todayStr;
 
@@ -916,7 +917,8 @@ const TrackRecordStore = {
       const candles = candlesBySymbol[sig.symbol] || [];
       const after = candles.filter(c => (c.time * 1000) >= sig.createdAt);
       const beFeePct = Number(sig.breakevenPct || 0.55);
-      const feeAwareBe = Number((sig.entry * (1 + beFeePct / 100)).toFixed(2));
+      const priceDec = Number(sig.entry || 0) < 2 ? 3 : 2;
+      const feeAwareBe = Number((sig.entry * (1 + beFeePct / 100)).toFixed(priceDec));
       for (const c of after) {
         if (c.low <= sig.trailingSl) {
           const isBe = sig.trailingSl >= feeAwareBe;

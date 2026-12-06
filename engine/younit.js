@@ -1193,7 +1193,7 @@ const YounitEngine = {
       }
     }
 
-    if (healthy && buf.trades.length > 0) {
+    if (healthy && buf.trades.length > 0 && buf.trades.some(t => t && t.source === 'YOUNIT_LIVE')) {
       const sortedTrades = this._getSortedTrades(buf);
       return {
         source: 'YOUNIT_LIVE',

@@ -383,7 +383,7 @@ textarea:focus-visible,
 .chart-studio.fullscreen-active {
   position: fixed !important;
   inset: 0 !important;
-  z-index: 6000 !important;
+  z-index: 15000 !important;
   width: 100% !important;
   height: 100vh !important;
   border-radius: 0 !important;
@@ -1875,7 +1875,7 @@ select.ind-set-input, .ind-set-select {
 /* Modal Backdrop */
 .modal-backdrop {
   position: fixed; inset: 0; background: rgba(0, 0, 0, 0.75);
-  display: flex; align-items: center; justify-content: center; z-index: 9999;
+  display: flex; align-items: center; justify-content: center; z-index: 20000;
   backdrop-filter: blur(4px);
 }
 .modal-box {
@@ -2531,7 +2531,7 @@ select.ind-set-input, .ind-set-select {
   top: 0;
   left: 0;
   right: 0;
-  z-index: 3000;
+  z-index: 10000;
   background: rgba(2, 4, 8, 0.94);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
@@ -2674,7 +2674,7 @@ body {
     left: 0 !important;
     right: 0 !important;
     width: 100% !important;
-    z-index: 3000 !important;
+    z-index: 10000 !important;
     height: 34px !important;
     padding: 0 4px !important;
     overflow: hidden !important;
@@ -2794,7 +2794,7 @@ body {
     left: 0 !important;
     right: 0 !important;
     width: 100% !important;
-    z-index: 3000 !important;
+    z-index: 10000 !important;
     height: 34px !important;
     padding: 0 4px !important;
     overflow: hidden !important;
@@ -3351,7 +3351,7 @@ body {
   box-shadow: 0 16px 36px rgba(0, 0, 0, 0.85), 0 0 16px rgba(56, 189, 248, 0.12);
   min-width: 165px;
   padding: 4px 0;
-  z-index: 7000;
+  z-index: 20200;
   display: flex;
   flex-direction: column;
 }
@@ -3623,7 +3623,7 @@ body {
     min-width: 170px !important;
     max-height: 310px !important;
     overflow-y: auto !important;
-    z-index: 10200 !important;
+    z-index: 20200 !important;
   }
   .tv-tf-menu-item {
     padding: 10px 14px !important;
@@ -3640,7 +3640,7 @@ body {
     max-height: 80vh !important;
     box-shadow: 0 20px 50px rgba(0, 0, 0, 0.9) !important;
     border: 1px solid rgba(56, 189, 248, 0.35) !important;
-    z-index: 10200 !important;
+    z-index: 20200 !important;
   }
 }
 
@@ -4312,7 +4312,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 10050;
+  z-index: 20050;
   direction: rtl;
 }
 .tv-settings-modal-box {
@@ -5952,7 +5952,7 @@ body {
   border: 1px solid rgba(0, 240, 255, 0.35);
   border-radius: 8px;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.8), 0 0 20px rgba(0, 240, 255, 0.15);
-  z-index: 7000;
+  z-index: 20200;
   padding: 4px;
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
@@ -8150,7 +8150,7 @@ body {
   left: 0 !important;
   right: 0 !important;
   width: 100% !important;
-  z-index: 3000 !important;
+  z-index: 10000 !important;
   height: 34px !important;
   background: rgba(2, 4, 8, 0.96) !important;
   backdrop-filter: blur(18px) !important;
@@ -9136,7 +9136,7 @@ body {
       right: 10px !important;
       left: 10px !important;
       max-width: 320px !important;
-      z-index: 7000 !important;
+      z-index: 20200 !important;
     }
   }
 

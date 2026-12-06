@@ -569,11 +569,12 @@ function sendJsonResponse(req, res, statusCode, data) {
 const SelfPingManager = {
   timer: null,
   start() {
-    if (this.timer || isDryRunMode()) return;
+    const isCloudEnv = process.env.RENDER === 'true' || Boolean(process.env.RENDER_EXTERNAL_URL);
+    if (this.timer || isDryRunMode() || !isCloudEnv) return;
     const targetUrl = (process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_APP_URL || 'https://egx-vuyy.onrender.com').trim().replace(/\/+$/, '');
 
     // إرسال نبضة خفيفة بعد 10 ثوانٍ على /api/ready لتجنب تحديات HTML والحفاظ على جاهزية السيرفر
-    setTimeout(async () => {
+    const bootPingTimer = setTimeout(async () => {
       try {
         await fetch(`${targetUrl}/api/ready?_t=${Date.now()}`, {
           headers: { 'User-Agent': 'EGX-KeepAlive/2.1' },
@@ -581,6 +582,7 @@ const SelfPingManager = {
         });
       } catch (e) {}
     }, 10000);
+    if (bootPingTimer.unref) bootPingTimer.unref();
 
     // تكرار النبضة كل 4.5 دقيقة على مدار الساعة (720-744 ساعة ضمن رصيد Render المجاني) لمنع خمول السيرفر نهائياً
     this.timer = setInterval(async () => {

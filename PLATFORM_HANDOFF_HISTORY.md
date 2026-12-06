@@ -239,3 +239,24 @@
   - استخدام `IntersectionObserver` لشريط السعر العائم بالموبايل `#mobileStickyTicker` وتمكين التكبير اليدوي (`pinch-zoom`).
   - تقليص طلبات `TradingView Scanner` عندما تكون مؤشرات `TVLiveStream` طازجة عبر WebSocket، وإيقاف نبضة `/api/health` عند خفاء التبويب خارج أوقات الجلسة.
   - تفعيل بطاقة رادار التلاعب وسحب الأوامر `#spoofMeterCard` تلقائياً عند توفر بيانات تدفق حية وإخفائها بذكاء عند غيابها (`.spoof-meter-card.hidden`).
+
+---
+
+## 8. محطة المراجعة الشاملة والإصلاحات الجراحية على 4 دفعات (`02ca82f`, `689546f`, `59e3ed6`, `209edf4` — 2026-12-06)
+
+تم تنفيذ مراجعة شاملة كاملة لأكواد المنصة عبر سرب متخصص من 5 وكلاء، تلاها إصلاح جراحي متدرج على 4 دفعات محفوظة في `AUDIT_FIX_CHECKLIST.md` مع اختبارات ديناميكية قابلة لإعادة الاستخدام (`tests/dynamic_audit_regression_test.js`):
+
+- **الدفعة 1 — الأخطاء الحرجة السبعة (`02ca82f`):**
+  - استيراد `getCairoOffsetSec` في `server.js`، وتطبيع طوابع صفقات حالا لمرة واحدة بوسم `_timeNormalized` لمنع الطرح المزدوج (`engine/younit.js`, `server.js`, `public/chart-engine.js`) دون المساس بـ `HalanBrokerage.getTrades`.
+  - إضافة `frame-src 'self' https://s.tradingview.com https://*.tradingview.com;` لـ `CSP`، وترقية `NODE_VERSION: 22.14.0` في `render.yaml` و`engines.node >= 22.0.0` في `package.json` لتوافر `WebSocket` عالمياً.
+  - عزل كاش `QUANT_MEMO_CACHE` بنسخ عميق (`cloneQuantResult`)، وإصلاح انهيار `syncIntradayWicksFromTrades` عند تعديل الشمعة `n-2`، وتوحيد استدعاء `getActiveMainSeries()` و`_removePriceLineSafe` في فريم `SESSION`.
+- **الدفعة 2 — الأمان والمحركات (`689546f`):**
+  - إزالة الثقة بترويسة `Render-Proxy-TTL` المزوَّرة، ومزامنة `process.env.APP_PIN` + `Render` عند `/api/change-pin`، وإضافة بديل `fetchEgxMarketSnapshotViaWs` لنبضة `session-pulse`.
+  - فصل مستمع `LightstreamerClient` القديم، وحارس `this.lsClient !== client`، وقفل `_pendingSubPromises` في `engine/younit.js`؛ وتهدئة `Auto-Rollback` في `LearnerStore`؛ وترتيب رتب الإغلاق في `TrackRecordStore.importAll`؛ وحارس `Half-Kelly <= 0 -> 0` و`NaN` في `engine/gate1.js`؛ وتسريع فشل `401/402` و`Gemini 2.5` في `engine/aiAnalyst.js`؛ وتحديث كاش التوقيت الصيفي إلى الساعة في `engine/infra.js`.
+- **الدفعة 3 + الإصلاح الفوري (`59e3ed6`, `209edf4`):**
+  - دمج `refreshTradesTape()` بتعدد المفاتيح مع جلب الفجوات (`limit=6000`)، ورفع `hideSpoofMeterCard()` للنطاق العام وتطبيع حالة الأحرف في `selectStockForChart`، وتعبئة `#spoofTrapAlert`، ومعالجة `401/429` وإيقاف المؤقتات عند القفل.
+  - ضبط `z-index` الهرمي في `public/style.css` مع الحفاظ على `.global-pinned-top-bar { z-index: 10000 }` ومتطلبات `E2E`.
+  - تحصين `quant-worker.js` ضد استجابات السهم السابق (`clearForLoading` / إصابة الكاش) واستبعاد الشمعة الحالية من `VIP RVOL` واعتماد إغلاق الجلسة السابقة في `VIP RS`، وضبط تأطير `Ichimoku +26` على الموبايل وتحديث `OHLC` والنبضات، وتفعيل مقابض `box`/`circle`/`channel` وتصحيح `ray` ومفاتيح الإخفاء `_normVisKey`.
+- **الدفعة 4 — الدقة والاستقرار النهائي:**
+  - تمرير `halanFallbackFn` في `enrichCandlesWithHalanRealtime` وإضافة `dateStr` للشموع المُثراة وحماية `count` و`SESSION` في التصدير، وبديل `Younit` في `/api/halan/depth`، وتصحيح `outsideEgx100Stats`، وحارس `TVLiveStream` و`post-session-archive` و`null` ISIN، وإضافة `[skip render]` في `session-auditor.yml`.
+  - إرجاع `50` في `calcRSIValue` عند الثبات، ودعم `t.side` في `TWAP`/`Sweeps`، ودقة `3` خانات لأسهم القروش `< 2 ج.م` في `TrackRecordStore`، ودقة وسم `HALAN_V39`، وتقييد `SelfPingManager` ببيئة `Render`، وإصلاح سباق `openYounitModal` وكاش `vip_liquidity` و`Volume Profile` و`#tvCtxMoreMenu` و`URL.revokeObjectURL`، مع اجتياز `dynamic_audit_regression_test.js` (`5/5`) و`ui_ergonomics_audit.js` (`9/9`) و`tests/e2e/runner.js` (`275/275`) و`sloplint` (`0 FAIL`).

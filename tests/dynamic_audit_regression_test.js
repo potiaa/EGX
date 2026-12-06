@@ -476,6 +476,36 @@ async function run() {
     console.log('PASS [4]: Frontend app.js top-level hideSpoofMeterCard & selectStockForChart verified');
   }
 
+  // 5. Batch 4 Contracts: RSI flat=50, side:'BUY' TWAP/Sweeps, Younit failover source attribution
+  {
+    const { calcRSIValue, analyzeTapeMicrostructure } = require('../engine/quant');
+    const { YounitEngine } = require('../engine/younit');
+
+    const flatRsi = calcRSIValue(Array(20).fill(15.5), 14);
+    assert.strictEqual(flatRsi, 50, 'calcRSIValue must return 50 on completely flat closes');
+
+    const now = Date.now();
+    const sideOnlyTrades = [
+      { time: now - 3000, price: 10.0, qty: 6000, side: 'BUY' },
+      { time: now - 2500, price: 10.1, qty: 6000, side: 'BUY' },
+      { time: now - 2000, price: 10.2, qty: 6000, side: 'BUY' },
+      { time: now - 1500, price: 10.3, qty: 6000, side: 'BUY' }
+    ];
+    const tape = analyzeTapeMicrostructure(sideOnlyTrades);
+    assert.ok(tape.splitClusters.some(s => s.side === 'BUY'), 'analyzeTapeMicrostructure must read t.side in TWAP split detection');
+    assert.ok(tape.sweeps.some(s => s.side === 'BUY'), 'analyzeTapeMicrostructure must read t.side in multi-level sweeps');
+
+    YounitEngine.lsConnected = true;
+    YounitEngine.accessToken = 'x.y.z';
+    YounitEngine.expiresAtMs = Date.now() + 3600000;
+    YounitEngine.tradesBySymbol.clear();
+    const halanOnlyRes = await YounitEngine.getTradesWithFailover('ABUK', 'EGS38191C010', async () => ([
+      { orderNumber: 'H1', time: now, price: 50, qty: 200, source: 'HALAN_V39' }
+    ]));
+    assert.strictEqual(halanOnlyRes.source, 'HALAN_V39', 'Failover buffer without YOUNIT_LIVE ticks must report HALAN_V39 source');
+    console.log('PASS [5]: Batch 4 RSI flat=50, tape side attribution & Younit source accuracy');
+  }
+
   console.log('\n🎉 ALL DYNAMIC AUDIT REGRESSION TESTS PASSED!');
 }
 

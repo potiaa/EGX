@@ -1,9 +1,9 @@
 # حالة مزامنة المشروع والتحديثات الأخيرة (Project Sync Status)
 
 **تاريخ آخر تحديث:** 6 ديسمبر 2026  
-**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — أحدث التزام برمجي: `08c4110`)  
+**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — بعد محطة المراجعة الشاملة على 4 دفعات)  
 **المسار الفعلي المعتمد:** `C:\Users\cavo center\Desktop\REA` (ممنوع استخدام OneDrive نهائياً)  
-**المرجع التاريخي والهندسي الكامل:** [`PLATFORM_HANDOFF_HISTORY.md`](file:///C:/Users/cavo%20center/Desktop/REA/PLATFORM_HANDOFF_HISTORY.md)
+**المرجع التاريخي والهندسي الكامل:** [`PLATFORM_HANDOFF_HISTORY.md`](file:///C:/Users/cavo%20center/Desktop/REA/PLATFORM_HANDOFF_HISTORY.md) | **قائمة متابعة المراجعة:** [`AUDIT_FIX_CHECKLIST.md`](file:///C:/Users/cavo%20center/Desktop/REA/AUDIT_FIX_CHECKLIST.md)
 
 ---
 
@@ -31,9 +31,9 @@
    - معايرة `nearLimitUp` لأسهم `10%` و`20%`، وإضافة حسابات المخاطرة الصافية بعد العمولة (`0.55%`) في `calculatePositionSize`، وتوحيد إغلاق الصفقات (`TP2/SL/CLOSED`) في `StockDnaStore`.
    - عرض `الكل` افتراضياً في دفتر الأوامر والتنفيذات (`6000` أولاً ثم `150` + `Lazy Scroll`)، خط السعر الشعري الرفيع `0.75px`، التحديث الموضعي لصفوف المفضلة (`in-place`)، شريط السعر العائم بالموبايل عبر `IntersectionObserver`، تمكين التكبير اليدوي، وتفعيل رادار التلاعب `#spoofMeterCard` تلقائياً عند توفر بيانات التدفق.
 
-6. **حالة الاختبارات الآلية (`100% Pass` بعد `08c4110`):**
-   - `tests/phase1_test.js` إلى `tests/phase4_test.js`، `tests/trades_matching_test.js`، `tests/younit_hybrid_test.js`، `tests/stock_dna_upgrades_test.js`، `tests/render_stability_and_high_volume_test.js`، `tests/mobile_ohlc_touch_test.js`.
-   - `tests/pro_chart_upgrades_test.js` (`6/6`)، `tests/ui_ergonomics_audit.js` (`9/9`)، `tests/comprehensive_audit_verification.js` (جميع المحاور الـ `8`)، و`tests/e2e/runner.js` (`275/275`).
+6. **حالة الاختبارات الآلية (`100% Pass` بعد المراجعة الشاملة على 4 دفعات):**
+   - `tests/dynamic_audit_regression_test.js` (`5/5` عقود ديناميكية قابلة لإعادة الاستخدام)، `tests/ui_ergonomics_audit.js` (`9/9`)، `tests/e2e/runner.js` (`275/275`)، وفحص `Hallmark sloplint` (`0 FAIL, 0 REFLEX, 0 WARN`).
+   - الحزم المرجعية: `phase1..4`، `trades_matching_test.js`، `younit_hybrid_test.js`، `stock_dna_upgrades_test.js`، `pro_chart_upgrades_test.js` (`6/6`)، `mobile_ohlc_touch_test.js`، و`render_stability_and_high_volume_test.js`.
 
 ---
 

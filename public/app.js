@@ -4730,10 +4730,16 @@ async function reconnectYounitNow() {
       headers: getAuthHeaders({ 'Content-Type': 'application/json' })
     }, 10000).then(r => r.json());
     if (res && res.success) {
-      updateLiveStreamUI(res);
+      const mergedRes = {
+        ...(lastYounitStatus || {}),
+        ...res,
+        halanStatus: res.halanStatus || lastYounitStatus?.halanStatus,
+        renderSync: res.renderSync || lastYounitStatus?.renderSync
+      };
+      updateLiveStreamUI(mergedRes);
       if (msgEl) msgEl.innerHTML = `<span class="conn-msg-ok">${escapeHtml(res.message || 'تمت إعادة الاتصال')}</span>`;
       const box = document.getElementById('younitStatusBox');
-      if (box) box.innerHTML = renderYounitStatusHtml(res);
+      if (box) box.innerHTML = renderYounitStatusHtml(mergedRes);
     } else {
       if (msgEl) msgEl.innerHTML = `<span class="conn-msg-err">${escapeHtml(res?.message || 'تعذرت إعادة الاتصال')}</span>`;
     }
@@ -4886,10 +4892,13 @@ function renderYounitStatusHtml(st, noticeHtml = '') {
   `;
 }
 
+let _younitModalSeq = 0;
+
 async function openYounitModal(initialTab = null) {
   const modal = document.getElementById('younitTokenModal');
   const box = document.getElementById('younitStatusBox');
   if (!modal) return;
+  const mySeq = ++_younitModalSeq;
   modal.classList.remove('hidden');
   if (initialTab === 'halan' || initialTab === 'younit') {
     switchConnTab(initialTab);
@@ -4911,6 +4920,7 @@ async function openYounitModal(initialTab = null) {
   let st = null;
 
   for (let attempt = 1; attempt <= 4; attempt++) {
+    if (mySeq !== _younitModalSeq || modal.classList.contains('hidden')) return;
     let isColdStartOrNetworkErr = false;
     try {
       const res = await fetchWithTimeout(`/api/younit/status?_t=${Date.now()}`, {
@@ -4918,6 +4928,7 @@ async function openYounitModal(initialTab = null) {
         headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' }
       }, 12000);
 
+      if (mySeq !== _younitModalSeq || modal.classList.contains('hidden')) return;
       if (res && res.ok) {
         st = await res.json();
         break;
@@ -4927,6 +4938,7 @@ async function openYounitModal(initialTab = null) {
     } catch (e) {
       isColdStartOrNetworkErr = true;
     }
+    if (mySeq !== _younitModalSeq || modal.classList.contains('hidden')) return;
 
     if (attempt < 4) {
       const waitNotice = isColdStartOrNetworkErr
@@ -4941,8 +4953,11 @@ async function openYounitModal(initialTab = null) {
         }
       }
       await new Promise(r => setTimeout(r, backoffs[attempt - 1]));
+      if (mySeq !== _younitModalSeq || modal.classList.contains('hidden')) return;
     }
   }
+
+  if (mySeq !== _younitModalSeq || modal.classList.contains('hidden')) return;
 
   if (st) {
     updateLiveStreamUI(st);
@@ -4952,7 +4967,7 @@ async function openYounitModal(initialTab = null) {
   } else {
     let secondsLeft = 5;
     const renderFailureBox = () => {
-      if (!box) return;
+      if (!box || mySeq !== _younitModalSeq || modal.classList.contains('hidden')) return;
       const errorContent = `
         <div class="conn-msg-info" style="margin-bottom:6px; font-weight:700;">⏳ الخادم السحابي يستيقظ حالياً ويربط شاشات البث اللحظي...</div>
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -4969,6 +4984,11 @@ async function openYounitModal(initialTab = null) {
 
     renderFailureBox();
     younitRetryTimer = setInterval(() => {
+      if (mySeq !== _younitModalSeq || modal.classList.contains('hidden')) {
+        clearInterval(younitRetryTimer);
+        younitRetryTimer = null;
+        return;
+      }
       if (document.hidden) return;
       secondsLeft--;
       if (secondsLeft <= 0) {
@@ -4983,6 +5003,7 @@ async function openYounitModal(initialTab = null) {
 }
 
 function closeYounitModal() {
+  _younitModalSeq++;
   if (younitRetryTimer) {
     clearInterval(younitRetryTimer);
     younitRetryTimer = null;

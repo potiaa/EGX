@@ -3388,6 +3388,7 @@ const CustomChartEngine = {
   onResetIndicatorSettings() {
     const key = this.activeIndSettingKey;
     if (!key) return;
+    this._liquidityZonesCache = null;
     this.resetIndicatorSettings(key);
     this.redrawCanvas();
     this.closeIndicatorSettings();
@@ -5196,6 +5197,8 @@ const CustomChartEngine = {
   hideContextBar() {
     const bar = document.getElementById('chartDrawingContextBar');
     if (bar) bar.classList.add('hidden');
+    const moreMenu = document.getElementById('tvCtxMoreMenu');
+    if (moreMenu) moreMenu.classList.add('hidden');
     this.closeColorPicker();
   },
 
@@ -5306,6 +5309,8 @@ const CustomChartEngine = {
 
   cloneSelectedDrawing() {
     if (!this.selectedDrawing) return;
+    const moreMenu = document.getElementById('tvCtxMoreMenu');
+    if (moreMenu) moreMenu.classList.add('hidden');
     const d = this.selectedDrawing;
     this.saveStateForUndo();
     const cloned = JSON.parse(JSON.stringify(d));
@@ -6043,7 +6048,7 @@ const CustomChartEngine = {
         bubble.style.right = `${Math.max(16, Math.round((typeof window !== 'undefined' ? window.innerWidth : 1280) - (rect.right || 1260) + 78))}px`;
         bubble.style.left = 'auto';
         bubble.style.bottom = 'auto';
-        bubble.style.zIndex = '10100';
+        bubble.style.zIndex = '20100';
       };
       clampBubblePos();
       if (typeof requestAnimationFrame === 'function') {
@@ -6276,6 +6281,8 @@ const CustomChartEngine = {
         else break;
       }
     }
+    const priceScaleW = (typeof window !== 'undefined' && window.innerWidth <= 768) ? 62 : 75;
+    const maxPlotW = Math.max(40, w - priceScaleW);
     const maxBarW = Math.min(180, w * 0.28);
 
     ctx.save();
@@ -6300,7 +6307,7 @@ const CustomChartEngine = {
         ctx.fillStyle = 'rgba(148, 163, 184, 0.14)';
       }
 
-      ctx.fillRect(w - barW - 65, barY, barW, barH);
+      ctx.fillRect(maxPlotW - barW, barY, barW, barH);
 
       // خط مستوى الـ POC الممتد بعرض الشارت
       if (isPoc) {
@@ -6309,25 +6316,25 @@ const CustomChartEngine = {
         ctx.setLineDash([4, 4]);
         ctx.beginPath();
         ctx.moveTo(0, barY + barH / 2);
-        ctx.lineTo(w - 65, barY + barH / 2);
+        ctx.lineTo(maxPlotW, barY + barH / 2);
         ctx.stroke();
 
         ctx.font = 'bold 10px Inter, sans-serif';
         ctx.fillStyle = '#fbbf24';
-        ctx.fillText(`POC: ${(binBottomPrice + step * 0.5).toFixed(2)}`, w - 150, barY - 2);
+        ctx.fillText(`POC: ${(binBottomPrice + step * 0.5).toFixed(2)}`, Math.max(6, maxPlotW - 85), barY - 2);
       } else if (i === vahIdx || i === valIdx) {
         ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
         ctx.lineWidth = 1;
         ctx.setLineDash([3, 5]);
         const lineY = i === vahIdx ? barY : (barY + barH);
         ctx.beginPath();
-        ctx.moveTo(Math.max(0, w - maxBarW - 95), lineY);
-        ctx.lineTo(w - 65, lineY);
+        ctx.moveTo(Math.max(0, maxPlotW - maxBarW - 30), lineY);
+        ctx.lineTo(maxPlotW, lineY);
         ctx.stroke();
         ctx.font = '600 9px Inter, sans-serif';
         ctx.fillStyle = 'rgba(125, 211, 252, 0.85)';
         const lbl = i === vahIdx ? `VAH ${binTopPrice.toFixed(2)}` : `VAL ${binBottomPrice.toFixed(2)}`;
-        ctx.fillText(lbl, w - maxBarW - 92, i === vahIdx ? (lineY - 2) : (lineY + 9));
+        ctx.fillText(lbl, Math.max(6, maxPlotW - maxBarW - 27), i === vahIdx ? (lineY - 2) : (lineY + 9));
       }
     }
     ctx.restore();
@@ -6429,10 +6436,12 @@ const CustomChartEngine = {
         }
 
         // تحميل كملف PNG
+        const snapUrl = URL.createObjectURL(blob);
         const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
+        a.href = snapUrl;
         a.download = `EGX_PRO_${this.currentSymbol}_${Date.now()}.png`;
         a.click();
+        setTimeout(() => { try { URL.revokeObjectURL(snapUrl); } catch (_) {} }, 3000);
 
         if (typeof showToast === 'function') {
           showToast('📸 تم التقاط وحفظ لقطة الشارت ونسخها للحافظة بنجاح!');
@@ -6749,6 +6758,7 @@ const CustomChartEngine = {
 
   setQuantOverlayData(analysis) {
     this.quantOverlayData = analysis || null;
+    this._liquidityZonesCache = null;
     this.updateIndicatorsLegend();
     this.redrawCanvas();
   },
@@ -7051,7 +7061,8 @@ const CustomChartEngine = {
     const mitigationMode = String(cfg.mitigationMode || 'Wick');
     const sideMode = String(cfg.sideMode || 'Both');
 
-    const cacheKey = `${this.currentSymbol || ''}|${this.activeInterval || ''}|${n}|${last.time}|${last.high}|${last.low}|${last.close}|${last.volume}|${reqLen}|${maxZones}|${zoneMult}|${mitigationMode}|${sideMode}`;
+    const liveBuyCacheTag = this.quantOverlayData?.tape?.buyPct ?? 'n';
+    const cacheKey = `${this.currentSymbol || ''}|${this.activeInterval || ''}|${n}|${last.time}|${last.high}|${last.low}|${last.close}|${last.volume}|${reqLen}|${maxZones}|${zoneMult}|${mitigationMode}|${sideMode}|${liveBuyCacheTag}`;
     if (this._liquidityZonesCache && this._liquidityZonesCache.key === cacheKey) {
       return this._liquidityZonesCache.zones;
     }
@@ -7256,13 +7267,13 @@ const CustomChartEngine = {
       let x2 = timeScale.logicalToCoordinate(z.endIdx);
       if (x2 == null) x2 = timeScale.timeToCoordinate(z.endTime);
       if (x1 == null || x2 == null) continue;
+      if (x2 < 4 || x1 > maxPlotX - 4) continue;
 
       const deltaW = isMobile ? 48 : 66;
       const maxEnd = Math.max(24, maxPlotX - (cfg.showDeltaBox !== false ? (deltaW + 6) : 4));
       const boxLeft = Math.max(2, Math.min(x1, maxEnd - 12));
       const boxRight = Math.max(boxLeft + 10, Math.min(x2, maxEnd));
       const boxW = boxRight - boxLeft;
-      if (boxRight <= 6 || boxLeft >= maxPlotX - 8) continue;
 
       ctx.save();
       ctx.direction = 'ltr';

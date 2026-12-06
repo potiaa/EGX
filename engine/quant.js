@@ -32,21 +32,22 @@ function calcEMAValues(closes, period) {
 }
 
 function calcRSIValue(closes, period = 14) {
-  if (!closes || closes.length <= period) return null;
+  const cleanCloses = Array.isArray(closes) ? closes.map(Number).filter(Number.isFinite) : [];
+  if (cleanCloses.length <= period) return null;
   let gains = 0, losses = 0;
   for (let i = 1; i <= period; i++) {
-    const d = closes[i] - closes[i - 1];
+    const d = cleanCloses[i] - cleanCloses[i - 1];
     if (d >= 0) gains += d;
     else losses -= d;
   }
   let avgGain = gains / period;
   let avgLoss = losses / period;
-  for (let i = period + 1; i < closes.length; i++) {
-    const d = closes[i] - closes[i - 1];
+  for (let i = period + 1; i < cleanCloses.length; i++) {
+    const d = cleanCloses[i] - cleanCloses[i - 1];
     avgGain = (avgGain * (period - 1) + (d >= 0 ? d : 0)) / period;
     avgLoss = (avgLoss * (period - 1) + (d < 0 ? -d : 0)) / period;
   }
-  if (avgLoss === 0) return 100;
+  if (avgLoss === 0) return avgGain === 0 ? 50 : 100;
   const rs = avgGain / avgLoss;
   return Number((100 - 100 / (1 + rs)).toFixed(2));
 }
@@ -356,7 +357,7 @@ function analyzeTapeMicrostructure(trades = []) {
   let cluster = null;
   for (const t of chrono) {
     const tMs = Number(t.time || 0);
-    const isBuy = String(t.type || '').toUpperCase() === 'BUY';
+    const isBuy = String(t.type || t.side || '').toUpperCase() === 'BUY';
     const q = Number(t.qty || 0);
     const p = Number(t.price || 0);
     if (cluster && cluster.isBuy === isBuy && Math.abs(tMs - cluster.lastTime) <= 12000) {
@@ -396,7 +397,7 @@ function analyzeTapeMicrostructure(trades = []) {
     const startT = chrono[i];
     const startMs = Number(startT.time || 0);
     if (sweeps.length && startMs - sweeps[sweeps.length - 1].endMs <= 3500) continue;
-    const side = String(startT.type || '').toUpperCase();
+    const side = String(startT.type || startT.side || '').toUpperCase();
     const lvls = new Set([Number(startT.price || 0)]);
     let qtySum = Number(startT.qty || 0);
     let valSum = Number(startT.price || 0) * qtySum;
@@ -405,7 +406,7 @@ function analyzeTapeMicrostructure(trades = []) {
       const curT = chrono[j];
       const curMs = Number(curT.time || 0);
       if (curMs - startMs > 3500) break;
-      if (String(curT.type || '').toUpperCase() !== side) break;
+      if (String(curT.type || curT.side || '').toUpperCase() !== side) break;
       lvls.add(Number(curT.price || 0));
       const q = Number(curT.qty || 0);
       qtySum += q;

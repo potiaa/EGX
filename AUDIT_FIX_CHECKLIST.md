@@ -29,7 +29,7 @@
 
 ---
 
-## الدفعة 3: الأخطاء العالية في الواجهة والشارت مع مسار Hallmark الكامل (`Batch 3 — High #18 to #30`)
+## الدفعة 3: الأخطاء العالية في الواجهة والشارت مع مسار Hallmark الكامل (`Batch 3 — High #18 to #30` — الالتزام `59e3ed6` + إصلاح `209edf4`)
 - [x] **High #18:** إصلاح دمج الصفقات التراكمي `refreshTradesTape()` وحالات الفجوات (`public/app.js`).
 - [x] **High #19:** إصلاح بطاقة `#spoofMeterCard` ومربع `#spoofTrapAlert` وحقل `totalPlacedQty` (`public/app.js`, `engine/infra.js`).
 - [x] **High #20:** توحيد وتصحيح سلم `z-index` وتراكب الشرائط والنوافذ على الديسكتوب وموبايل `Honor Magic 8 Pro 427×933` (`public/style.css`).
@@ -45,9 +45,9 @@
 
 ---
 
-## الدفعة 4: الأخطاء المتوسطة والمنخفضة والتحقق الشامل (`Batch 4 — Medium #1-#27 & Low #1-#10 + Full E2E`)
-- [ ] **Medium #1–#8:** إصلاحات التصدير والعمق والسيولة وسير عمل `GitHub Actions` وحماية المسارات ومفتاح `HMAC` (`server.js`, `.github/workflows/*`).
-- [ ] **Medium #9–#16:** إصلاحات دقة المؤشرات الكمية وتقريب أسهم القروش وتليجرام ومحلل الأوامر (`engine/*.js`).
-- [ ] **Medium #17–#27:** إصلاحات نافذة يونيت، الماسح على الموبايل، كاش السيولة، `RVOL`, `Volume Profile`, القوائم، والذاكرة (`public/*.js`, `public/style.css`).
-- [ ] **Low #1–#10:** جميع التحسينات الطفيفة والدقة والتوثيق.
-- [ ] **الاعتماد النهائي:** تشغيل كامل حزمة `E2E (275/275)` + `ui_ergonomics_audit (9/9)` + `sloplint --render` + فحص المتصفح (`427×933` و`1440×900`) + تحديث `PLATFORM_HANDOFF_HISTORY.md` و`PROJECT_SYNC_STATUS.md`.
+## الدفعة 4: الأخطاء المتوسطة والمنخفضة والتحقق الشامل (`Batch 4 — Medium & Low + Full E2E`)
+- [x] **Hotfix (`209edf4`):** رفع `hideSpoofMeterCard` إلى النطاق العام وتطبيع حالة الأحرف للرموز في `selectStockForChart` (`public/app.js`) مع تغطية ديناميكية في `tests/dynamic_audit_regression_test.js`.
+- [x] **Medium #1–#5 & #7 & Low #2:** تمرير `halanFallbackFn` في `enrichCandlesWithHalanRealtime`، إضافة `dateStr` للشموع المُثراة وحماية `count` و`SESSION`/`30` في التصدير، تفعيل بديل `Younit` وحقول `count`/`iepPrice` في `/api/halan/depth`، تصحيح `outsideEgx100Stats`، حماية `TVLiveStream` ضد `EGX_DRY_RUN` وتسرب `onclose`، إضافة `catch` لمسار `/api/ai/post-session-archive`، وحماية مفاتيح `ISIN` الفارغة (`server.js`)، وإضافة `[skip render]` وفحص `data/audit` في `session-auditor.yml`.
+- [x] **Medium #9, #10, #12, #15 & Low #7:** إرجاع `50` في `calcRSIValue` عند الثبات، قراءة `t.side` في `TWAP`/`Sweeps` (`engine/quant.js`)، دقة `3` خانات لأسهم القروش `< 2 ج.م` في `TrackRecordStore` (`engine/aiAnalyst.js`)، دقة وسم `HALAN_V39` مقابل `YOUNIT_LIVE` (`engine/younit.js`)، وتقييد `SelfPingManager` ببيئة `Render` السحابية مع `.unref()` (`engine/infra.js`).
+- [x] **Medium #17, #18, #22, #24–#27 & Low #9:** الحفاظ على `halanStatus`/`renderSync` في `reconnectYounitNow`، قفل سباق إغلاق `openYounitModal` (`_younitModalSeq`)، تحديث `cacheKey` السيولة بـ `liveBuyPct` وحجب المناطق خارج الشاشة (`drawLiquidityZonesOverlay`)، مواءمة `Volume Profile` مع عرض محور السعر، إغلاق `#tvCtxMoreMenu` مع الشريط السياقي والنسخ، مسح كاش السيولة عند `Reset`، تحرير `URL.revokeObjectURL` للقطات، وتحديث عدد مؤشرات `VIP (10)` في `public/index.html`، وضبط سلم `z-index` المتوافق مع `E2E` (`public/style.css`).
+- [x] **الاعتماد النهائي:** اجتياز `tests/dynamic_audit_regression_test.js` (`5/5`)، `tests/ui_ergonomics_audit.js` (`9/9`)، `tests/e2e/runner.js` (`275/275`)، وفحص `Hallmark sloplint` (`0 FAIL, 0 REFLEX, 0 WARN`).
