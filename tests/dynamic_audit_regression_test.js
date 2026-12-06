@@ -889,6 +889,137 @@ async function run() {
     console.log('PASS [7]: Younit UTC->Cairo timing, Mobile tooltip dismiss/BiDi & Live Alpha Scanner dnaSummary');
   }
 
+  // 8. Regression Guards: Evening Snapshot Ordering Bug (+86400s), Ticket Tie-Break, Younit onTrade Push, Penny-Stock Depth Precision & SSE Endpoint
+  {
+    const http = require('http');
+    const { spawn, execSync } = require('child_process');
+    const { YounitEngine, parseYounitTradeTimestampMs, compareTradesDesc } = require('../engine/younit');
+    const { fastCairoParts } = require('../engine/infra');
+
+    // A. Critical Evening Regression (23:45 Cairo = 21:45 UTC): morning trades MUST NOT jump to +86400000 (tomorrow)
+    const lateNightNowMs = Date.UTC(2026, 11, 6, 21, 45, 0); // 2026-12-06 23:45:00 Cairo
+    const tMorning1 = parseYounitTradeTimestampMs('082615', lateNightNowMs); // 10:26:15 Cairo
+    const tMorning2 = parseYounitTradeTimestampMs('083923', lateNightNowMs); // 10:39:23 Cairo
+    const tAfternoon1 = parseYounitTradeTimestampMs('120920', lateNightNowMs); // 14:09:20 Cairo
+    const tAfternoon2 = parseYounitTradeTimestampMs('122958', lateNightNowMs); // 14:29:58 Cairo
+
+    assert.strictEqual(fastCairoParts(tMorning1).dateStr, '2026-12-06', 'Morning trade parsed at 23:45 Cairo must stay on 2026-12-06');
+    assert.strictEqual(fastCairoParts(tAfternoon2).dateStr, '2026-12-06', 'Afternoon trade parsed at 23:45 Cairo must stay on 2026-12-06');
+    assert.ok(tMorning1 < tMorning2 && tMorning2 < tAfternoon1 && tAfternoon1 < tAfternoon2, 'Chronological timestamps must remain strictly ascending');
+
+    // B. Ticket tie-break & compareTradesDesc + onEndOfSnapshot + onTrade listener
+    YounitEngine.tradesBySymbol.delete('ORDER_TEST');
+    const pushedTrades = [];
+    const unsubTrade = YounitEngine.onTrade((sym, trade) => {
+      if (sym === 'ORDER_TEST') pushedTrades.push(trade.orderNumber);
+    });
+
+    const ingestMock = (ticket, hhmmss, price, qty, tx) => YounitEngine.handleTradeUpdate('ORDER_TEST', {
+      getValue: (k) => ({
+        command: 'ADD',
+        m_TicketNumber: ticket,
+        m_TradePrice: String(price),
+        m_TradeVolume: String(qty),
+        m_LastUpdated: hhmmss,
+        TransactionType: tx
+      }[k] || '')
+    });
+
+    // Deliberately ingest out of order across snapshot
+    ingestMock('30025', '082615', 125.98, 30, 'S');
+    ingestMock('77361', '094421', 125.67, 66, 'B');
+    ingestMock('77364', '094421', 125.70, 43, 'B');
+    ingestMock('155059', '120920', 124.80, 1046, 'B');
+    ingestMock('39070', '083923', 125.90, 55, 'B');
+    ingestMock('77362', '094421', 125.67, 8, 'B');
+
+    const buf = YounitEngine.tradesBySymbol.get('ORDER_TEST');
+    assert.ok(buf, 'ORDER_TEST buffer must exist');
+    buf.snapshotComplete = true;
+    const sortedSnap = YounitEngine._getSortedTrades(buf);
+    assert.deepStrictEqual(
+      sortedSnap.map(t => t.orderNumber),
+      ['155059', '77364', '77362', '77361', '39070', '30025'],
+      'Snapshot must sort strictly descending by time then numeric ticket ID'
+    );
+
+    // Real-time incremental push after snapshot must emit via onTrade and land at index 0
+    ingestMock('165258', '122958', 126.10, 500, 'B');
+    unsubTrade();
+    const afterLive = YounitEngine._getSortedTrades(buf);
+    assert.strictEqual(afterLive[0].orderNumber, '165258', 'Newest live trade must land at index 0');
+    assert.ok(pushedTrades.includes('165258'), 'YounitEngine.onTrade must push newly ingested trade immediately');
+    assert.strictEqual(afterLive[0].tick, 1, 'Uptick vs previous chronological trade (124.80 -> 126.10) must compute tick=+1');
+    YounitEngine.tradesBySymbol.delete('ORDER_TEST');
+
+    // C. Client mergeAndSortTradesClient + formatPriceDecimalsClient penny-stock 3 decimals
+    const appSrc = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+    const cSandbox = {
+      console, Math, Date, Number, String, Boolean, Array, Object, Map, Set, JSON, Intl, URL, AbortController,
+      setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {},
+      localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+      sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+      fetch: async () => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => ({}) }),
+      document: { hidden: false, getElementById: () => null, querySelectorAll: () => [], querySelector: () => null, addEventListener() {}, createElement: () => ({ classList: { add(){}, remove(){}, toggle(){}, contains:()=>false }, style: {}, setAttribute(){} }) },
+      window: { innerWidth: 427, innerHeight: 933, addEventListener() {}, IntersectionObserver: null }
+    };
+    cSandbox.globalThis = cSandbox;
+    vm.createContext(cSandbox);
+    vm.runInContext(appSrc + '\nthis.__g8 = { mergeAndSortTradesClient, formatPriceDecimalsClient, compareTradesDescClient };', cSandbox);
+    assert.strictEqual(cSandbox.__g8.formatPriceDecimalsClient(0.453), '0.453', 'Penny stock (< 2 EGP) must display 3 decimal places in UI');
+    assert.strictEqual(cSandbox.__g8.formatPriceDecimalsClient(125.9), '125.90', 'Standard stock (>= 2 EGP) must display 2 decimal places');
+    const mergedClient = cSandbox.__g8.mergeAndSortTradesClient(
+      [{ orderNumber: '10', time: 2000, price: 10, qty: 5, type: 'BUY' }],
+      [
+        { orderNumber: '10', time: 2000, price: 10, qty: 5, type: 'BUY' },
+        { orderNumber: '12', time: 2000, price: 10.1, qty: 7, type: 'BUY' },
+        { orderNumber: '05', time: 1000, price: 9.9, qty: 3, type: 'SELL' }
+      ],
+      6000
+    );
+    assert.deepStrictEqual(Array.from(mergedClient, x => x.orderNumber), ['12', '10', '05'], 'Client mergeAndSortTradesClient must deduplicate and preserve descending order');
+
+    // D. Isolated HTTP Server SSE endpoint (/api/realtime/stream) contract check
+    const SSE_PORT = 3617;
+    const srv = spawn(process.execPath, ['server.js'], {
+      cwd: ROOT,
+      env: { ...process.env, PORT: String(SSE_PORT), EGX_DATA_DIR: TMP_DIR, EGX_DRY_RUN: '1', NO_OPEN_BROWSER: '1', APP_PIN: '2210' }
+    });
+    const fetchRaw = (urlPath) => new Promise((resolve, reject) => {
+      const r = http.get(`http://127.0.0.1:${SSE_PORT}${urlPath}`, (res) => {
+        let d = '';
+        res.on('data', c => d += c);
+        res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: d }));
+      });
+      r.on('error', reject);
+      r.setTimeout(10000, () => r.destroy(new Error(`Timeout on ${urlPath}`)));
+    });
+    try {
+      let ready = false;
+      for (let w = 0; w < 40; w++) {
+        try {
+          const p = await fetchRaw('/api/health');
+          if (p.status === 200) { ready = true; break; }
+        } catch (_) {}
+        await new Promise(r => setTimeout(r, 200));
+      }
+      assert.ok(ready, 'Isolated server for Group 8 SSE test must start');
+      const sseRes = await fetchRaw('/api/realtime/stream?symbol=COMI');
+      assert.strictEqual(sseRes.status, 200, '/api/realtime/stream must return HTTP 200');
+      assert.ok(String(sseRes.headers['content-type'] || '').includes('text/event-stream'), 'SSE endpoint must advertise text/event-stream');
+      assert.ok(sseRes.body.includes('event: ready') && sseRes.body.includes('"symbol":"COMI"'), 'SSE stream must emit initial ready frame with symbol');
+    } finally {
+      try {
+        if (process.platform === 'win32' && srv.pid) execSync(`taskkill /F /T /PID ${srv.pid}`, { stdio: 'ignore' });
+        else srv.kill('SIGKILL');
+      } catch (_) {
+        try { srv.kill(); } catch (__) {}
+      }
+    }
+
+    console.log('PASS [8]: Evening UTC trade ordering, ticket tie-break, onTrade SSE push & penny depth precision');
+  }
+
   console.log('\n🎉 ALL DYNAMIC AUDIT REGRESSION TESTS PASSED!');
 }
 

@@ -164,8 +164,10 @@
     - **السبب:** يُحظر تحميل كامل ملفات `data/historical/*.json` (`~40 MB` خام و`349,205+` شمعة) في الذاكرة دفعة واحدة؛ يجب الإبقاء على `MAX_CACHE_ENTRIES = 25` ودمج الأرشيف بالحي (`mergeWithLiveCandles`) قبل `enrichCandlesWithHalanRealtime`.
 14. **هرمية `z-index` للشريط المثبت العلوي (`.global-pinned-top-bar` في `public/style.css`):**
     - **السبب:** اختبار `E2E` (`tests/e2e/tier3_combinations.test.js`) يتحقق من احتواء `.global-pinned-top-bar` على `z-index: 10000`، لذلك يجب الإبقاء عليه عند `10000` وإبقاء ملء الشاشة (`15000`) والنوافذ (`20000`/`20050`) وفقاعات التنبيه (`20100`) وشاشة القفل (`999999`) أعلاه هرمياً.
-15. **معاملة طابع `m_LastUpdated` القادم من `Younit Lightstreamer` كـ `UTC` دائماً (`engine/younit.js`):**
-    - **السبب:** بث `PROXY_MarketBeat` يرسل `m_LastUpdated` (بصيغة `HHMMSS` أو `HH:MM:SS`) بتوقيت **`UTC`** (مثلاً `122958` يعني `12:29:58 UTC` = `14:29:58` بتوقيت القاهرة شتاءً). طرح إزاحة القاهرة منه يسبب تأخر سجل التنفيذات ساعتين بالكامل ويفسد حساب `ageMs` ومؤشر سرعة التنفيذ وذيول الشموع! يجب تمريره دائماً عبر `parseYounitTradeTimestampMs()` لتحويله كـ `UTC` ثم عرضه بـ `fastCairoParts()`.
+15. **معاملة طابع `m_LastUpdated` القادم من `Younit Lightstreamer` كـ `UTC` دون إضافة `+86400s` لصفقات الصباح (`engine/younit.js`):**
+    - **السبب:** بث `PROXY_MarketBeat` يرسل `m_LastUpdated` (بصيغة `HHMMSS` أو `HH:MM:SS`) بتوقيت **`UTC`** (مثلاً `122958` يعني `12:29:58 UTC` = `14:29:58` بتوقيت القاهرة شتاءً). إضافة `+86400000` (يوم إضافي) مساءً تجعل صفقات الصباح تقفز ليوم الغد فوق صفقات الإغلاق وتخرّب الترتيب! يجب الاعتماد على يوم القاهرة المرجعي في `parseYounitTradeTimestampMs()` وطرح يوم فقط إذا تجاوز الزمن المستقبلي (`> nowMs + 5m`)، مع استخدام `compareTradesDesc` (الزمن أولاً ثم رقم التذكرة `orderNumber` رقمياً) وانتظار `onEndOfSnapshot`.
+16. **عدم لمس الخوارزميات الثلاث المحمية حرفياً داخل `HalanBrokerage` (`server.js:1736-2848`):**
+    - **السبب:** دوال `calculateIEP` و`aggregateOrders` و`getTrades` محمية حرفياً في الاختبارات؛ أي تطوير أو مطابقة لقمة الدفتر مع `Younit BBO` أو قناة البث اللحظي `/api/realtime/stream` يتم عبر دوال مستقلة خارج الكتلة المحمية (`reconcileDepthPayload` و`fetchAndBuildAccurateDepth` و`RealtimeSymbolHub`).
 
 ---
 
@@ -173,7 +175,7 @@
 
 قبل اعتبار أي تعديل ناجحاً، يجب تشغيل الأوامر التالية معزولةً (`EGX_DRY_RUN=1` و`EGX_DATA_DIR` مؤقت) من المسار `C:\Users\cavo center\Desktop\REA` والتأكد من نجاحها بنسبة `100%`:
 
-1. **الاختبار الديناميكي الشامل القابل لإعادة الاستخدام (`7/7`):**
+1. **الاختبار الديناميكي الشامل القابل لإعادة الاستخدام (`8/8`):**
    - `node tests/dynamic_audit_regression_test.js`
 2. **فحص الصياغة وترقيات الشارت والموبايل والسيولة (`6/6`):**
    - `node -c server.js && node -c public/app.js && node -c public/chart-engine.js`
@@ -286,4 +288,14 @@
   - **إصلاح وتسريع ماسح الفرص الحية `/api/ai/alpha-scanner` (`server.js`, `public/app.js`, `public/index.html`, `public/style.css`):** تفعيل القراءة اليومية السريعة `preferLocalDaily` من `HistoricalStore` (`0ms`) مع التحديث اللحظي، وتقليص انتظار فريم `15m` بمهلة `intradayTimeoutMs: 4200`، وإضافة كاش `Single-Flight` (`_alphaScannerCache`) مع دعم `?force=1` وتصحيح تفكيك `dna: evalDna` لتعبئة `dnaSummary` وإضافة `nameAr`، إلى جانب حارس منع التكرار `_isRefreshingAlphaScanner` ومهلة `22000ms` وعزل `dir="ltr"` للأقواس وتنسيق نافذة الماسح على الموبايل وفق معايير `Hallmark`.
   - **إصلاح مربع بيانات القطاع `#sectorHeatmapTooltip` واتجاه النصوص (`public/app.js`):** منع ظهور التلميح العائم على شاشات/أحداث اللمس (`isTouchHeatmapInteraction`) وإخفاؤه تلقائياً عند التمرير (`scroll`) أو اللمس (`touchstart`) أو `Escape` أو `selectSector` أو `selectStockForChart` أو `scrollToMobileSection`، وعزل الأرقام والنسب عن `ج.م` بـ `<span dir="ltr">` لمنع انقلاب الأقواس.
   - **إصلاحات الفحص الاستباقي للموبايل والواجهة (`public/app.js`, `public/index.html`):** مزامنة تبويب شريط الموبايل السفلي مع `selectStockForChart` والتمرير اليدوي، وصياغة مختصرة غير مبتورة لحالة السوق على شاشة الموبايل (`Honor Magic 8 Pro 427×933`)، ورفع مهلات ومصادقة `refreshQuantAnalysis` (`14000ms`) و`openStockDnaModal` (`15000ms`) و`sendCopilotMessage` (`25000ms` + فحص `401/429`)، وتحديث كسر الكاش إلى `?v=26.1`.
-  - **التحقق الشامل:** إضافة `Group [7]` في `tests/dynamic_audit_regression_test.js` واجتياز `7/7` ديناميكياً، و`trades_matching_test.js`، و`younit_hybrid_test.js`، و`stream_resilience_sim_test.js`، و`ui_ergonomics_audit.js` (`9/9`)، و`tests/e2e/runner.js` (`275/275`)، وفحص `Hallmark sloplint` (`0 FAIL, 0 REFLEX, 0 WARN`).
+  - **التحقق الشامل:** إضافة `Group [7]` في `tests/dynamic_audit_regression_test.js` واجتياز `7/7` ديناميكياً، و`trades_matching_test.js`، و`younit_hybrid_test.js`، و`stream_resilience_sim_test.js`، و`ui_ergonomics_audit.js` (`9/9`)، و`tests/e2e/runner.js` (`275/275`)، وفحص `Hallmark sloplint` (`0 FAIL, 0 REFLEX, 0 WARN`) (الالتزام `6cf3a5d`).
+- **محطة البث اللحظي الفوري (`0ms SSE`)، الترتيب الحتمي للتنفيذات، وأقصى سرعة ودقة لعمق السوق (2026-12-06):**
+  - **كشف الأسباب الجذرية لخلل الترتيب والبطء:**
+    1) كانت `parseYounitTradeTimestampMs` تضيف `+86400000` (غداً) للصفقات الصباحية عند تشغيلها مساءً (`> 12h`), مما يقفز بصفقات `10:26–10:39` صباحاً أعلى من `14:09` ظهراً!
+    2) كانت `getTradesWithFailover` تعيد أول `25` تذكرة مبعثرة قبل انتهاء `onEndOfSnapshot` لـ `Lightstreamer COMMAND`.
+    3) كانت الواجهة تعتمد استطلاعاً متأخراً (`4s` للصفقات و`2.5s` للدفتر مع تأخير `120ms` عند تبديل السهم، و`.toFixed(2)` لأسهم القروش).
+  - **الإصلاحات المنفذة (`engine/younit.js`, `server.js`, `public/app.js`, `public/style.css`, `public/index.html`):**
+    - اعتماد يوم القاهرة المرجعي وإلغاء قفزة `+86400s` في `parseYounitTradeTimestampMs`، وإضافة `compareTradesDesc` (الزمن ثم رقم التذكرة رقمياً) ومتابعة `onEndOfSnapshot` مع كاش `_mutationSeq` ومعايرة إشارة `tick` زمنياً في `_getSortedTrades`.
+    - إضافة قناة البث الفوري [`/api/realtime/stream`](server.js) (`SSE` + `YounitEngine.onTrade/onSummary` + `RealtimeSymbolHub` + مُدفّئ عمق السوق التلقائي `1.2s`)، ومحرك مطابقة قمة الدفتر `reconcileDepthPayload` مع `Younit BBO` ودقة `3` خانات لأسهم `< 2 ج.م` دون لمس حرف واحد من الدوال الثلاث المحمية (`calculateIEP`, `aggregateOrders`, `getTrades`).
+    - ربط الواجهة بـ `EventSource` لحظي (`0ms`)، ودالة `mergeAndSortTradesClient`، والتحميل ذي المرحلتين (`250` ثم `6000` بالخلفية) وإلغاء تأخير `120ms` وعرض عدد الأوامر `(count)` في الدفتر وكسر الكاش `?v=26.2`.
+  - **التحقق الشامل:** إضافة `Group [8]` واجتياز `dynamic_audit_regression_test.js` (`8/8`)، و`trades_matching_test.js`، و`younit_hybrid_test.js`، و`stream_resilience_sim_test.js`، و`ui_ergonomics_audit.js` (`9/9`)، و`tests/e2e/runner.js` (`275/275`)، وتطابق الدوال الثلاث المحمية حرفاً بحرف (`calculateIEP`/`aggregateOrders`/`getTrades`)، وفحص `Hallmark sloplint` (`0 FAIL, 0 REFLEX, 0 WARN`).

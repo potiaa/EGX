@@ -11143,4 +11143,12 @@ html body .alpha-row.is-active-stock::before {
   }
 }
 
+.depth-ord-cnt {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--ink-muted, var(--text-muted));
+  opacity: 0.9;
+  margin-right: 3px;
+}
+
 

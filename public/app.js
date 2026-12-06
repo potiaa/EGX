@@ -27,6 +27,190 @@ function formatPriceDecimalsClient(p) {
   return num.toFixed(num < 2 ? 3 : 2);
 }
 
+function compareTradesDescClient(a, b) {
+  if (!a && !b) return 0;
+  if (!a) return 1;
+  if (!b) return -1;
+  const timeDiff = (Number(b.time) || 0) - (Number(a.time) || 0);
+  if (timeDiff !== 0) return timeDiff;
+  const numA = Number(String(a.orderNumber || a.ticket || '').replace(/\D/g, '')) || 0;
+  const numB = Number(String(b.orderNumber || b.ticket || '').replace(/\D/g, '')) || 0;
+  if (numB !== numA) return numB - numA;
+  return String(b.orderNumber || b.ticket || '').localeCompare(String(a.orderNumber || a.ticket || ''));
+}
+
+function mergeAndSortTradesClient(primaryList = [], secondaryList = [], maxItems = 6000) {
+  const mkKey = (t) => t ? `${t.orderNumber || ''}_${t.time}_${t.price}_${t.qty}_${t.type}` : '';
+  const merged = [];
+  const seen = new Set();
+  for (const src of [primaryList, secondaryList]) {
+    if (!Array.isArray(src)) continue;
+    for (let i = 0; i < src.length; i++) {
+      const t = src[i];
+      if (!t || Number(t.price || 0) <= 0 || Number(t.qty || 0) <= 0) continue;
+      const k = mkKey(t);
+      if (k && seen.has(k)) continue;
+      if (k) seen.add(k);
+      merged.push(t);
+    }
+  }
+  merged.sort(compareTradesDescClient);
+  if (merged.length > maxItems) merged.length = maxItems;
+  return merged;
+}
+
+let activeSymbolEventSource = null;
+let activeStreamSymbol = '';
+let isSymbolSseConnected = false;
+
+function disconnectSymbolRealtimeStream() {
+  if (activeSymbolEventSource) {
+    try { activeSymbolEventSource.close(); } catch (e) {}
+    activeSymbolEventSource = null;
+  }
+  activeStreamSymbol = '';
+  isSymbolSseConnected = false;
+}
+
+function applyIncomingRealtimeQuote(sym, q) {
+  if (!q || !sym) return;
+  const activeClean = (currentChartSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+  if (sym.toUpperCase() !== activeClean) return;
+  const livePrice = Number(q.price || 0);
+  if (livePrice <= 0) return;
+
+  const isIdx = isIndexSymbol(sym);
+  const priceEl = document.getElementById('proPanelPrice');
+  const mstPrice = document.getElementById('mstPrice');
+  const chgEl = document.getElementById('proPanelChange');
+  const mstChg = document.getElementById('mstChange');
+
+  if (priceEl && !isIdx) {
+    const prevP = prevLivePriceMap.get(sym);
+    if (prevP != null && prevP > 0 && Math.abs(livePrice - prevP) >= 0.001) {
+      const flashCls = livePrice > prevP ? 'tick-flash-up' : 'tick-flash-down';
+      priceEl.classList.remove('tick-flash-up', 'tick-flash-down');
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => priceEl.classList.add(flashCls));
+      setTimeout(() => priceEl.classList.remove(flashCls), 360);
+    }
+    prevLivePriceMap.set(sym, livePrice);
+    priceEl.innerText = `${formatPriceDecimalsClient(livePrice)} ج.م`;
+  }
+  if (mstPrice && !isIdx) mstPrice.innerText = `${formatPriceDecimalsClient(livePrice)} ج.م`;
+
+  if (q.changePct != null && !isNaN(Number(q.changePct))) {
+    const chgPct = Number(Number(q.changePct).toFixed(2));
+    currentStockChangePct = chgPct;
+    const sign = chgPct >= 0 ? '+' : '';
+    const cls = chgPct >= 0 ? 'up' : 'down';
+    if (chgEl) { chgEl.className = 'pro-sym-change ' + cls; chgEl.innerText = `${sign}${chgPct.toFixed(2)}%`; }
+    if (mstChg) { mstChg.className = 'mst-change ' + cls; mstChg.innerText = `${sign}${chgPct.toFixed(2)}%`; }
+  }
+
+  if (typeof CustomChartEngine !== 'undefined' && typeof CustomChartEngine.updateLiveTick === 'function') {
+    CustomChartEngine.updateLiveTick(livePrice, q.volume || 0, null, null, sym);
+  }
+  if (!isIdx && typeof checkTargetAlerts === 'function') checkTargetAlerts(sym, livePrice);
+}
+
+function connectSymbolRealtimeStream(sym) {
+  const cleanSym = String(sym || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+  if (!cleanSym || isIndexSymbol(cleanSym) || isPlatformLocked || typeof EventSource === 'undefined') {
+    disconnectSymbolRealtimeStream();
+    return;
+  }
+  if (activeSymbolEventSource && activeStreamSymbol === cleanSym && activeSymbolEventSource.readyState !== 2) {
+    return;
+  }
+  disconnectSymbolRealtimeStream();
+  activeStreamSymbol = cleanSym;
+
+  try {
+    const es = new EventSource(`/api/realtime/stream?symbol=${encodeURIComponent(cleanSym)}`);
+    activeSymbolEventSource = es;
+
+    es.addEventListener('ready', () => {
+      if (activeSymbolEventSource === es) isSymbolSseConnected = true;
+    });
+
+    es.addEventListener('trade', (ev) => {
+      if (activeSymbolEventSource !== es || isPlatformLocked) return;
+      try {
+        const msg = JSON.parse(ev.data || '{}');
+        const msgSym = String(msg.symbol || '').toUpperCase();
+        const activeClean = (currentChartSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+        if (!msg.trade || msgSym !== activeClean) return;
+        isSymbolSseConnected = true;
+
+        const merged = mergeAndSortTradesClient([msg.trade], lastTradesList, 6000);
+        lastTradesSymbol = activeClean;
+        lastTradesList = merged;
+        getClientSymbolCache(activeClean).trades = merged;
+        lastTradesTotalCount = Math.max(Number(msg.totalTrades || 0), merged.length);
+        renderTradesTape(merged, msg.streamSource || 'YOUNIT_LIVE', null, lastTradesTotalCount, { isStale: false, source: 'YOUNIT_LIVE', status: 'LIVE' });
+        updateLivePaceBadge(merged);
+        applyIncomingRealtimeQuote(activeClean, { price: msg.trade.price });
+        if (typeof CustomChartEngine !== 'undefined' && typeof CustomChartEngine.syncIntradayWicksFromTrades === 'function') {
+          CustomChartEngine.syncIntradayWicksFromTrades([msg.trade], activeClean, 'YOUNIT_LIVE');
+        }
+      } catch (_) {}
+    });
+
+    es.addEventListener('trades_snapshot', (ev) => {
+      if (activeSymbolEventSource !== es || isPlatformLocked) return;
+      try {
+        const msg = JSON.parse(ev.data || '{}');
+        const msgSym = String(msg.symbol || '').toUpperCase();
+        const activeClean = (currentChartSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+        if (!Array.isArray(msg.trades) || msgSym !== activeClean) return;
+        const merged = mergeAndSortTradesClient(msg.trades, lastTradesList, 6000);
+        lastTradesSymbol = activeClean;
+        lastTradesList = merged;
+        getClientSymbolCache(activeClean).trades = merged;
+        lastTradesTotalCount = Math.max(Number(msg.totalTrades || 0), merged.length);
+        renderTradesTape(merged, msg.streamSource || 'YOUNIT_LIVE', null, lastTradesTotalCount, { isStale: false, source: 'YOUNIT_LIVE', status: 'LIVE' });
+        updateLivePaceBadge(merged);
+      } catch (_) {}
+    });
+
+    es.addEventListener('depth', (ev) => {
+      if (activeSymbolEventSource !== es || isPlatformLocked) return;
+      try {
+        const depth = JSON.parse(ev.data || '{}');
+        const msgSym = String(depth.symbol || '').toUpperCase();
+        const activeClean = (currentChartSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+        if (msgSym !== activeClean) return;
+        isSymbolSseConnected = true;
+        lastDepthData = depth;
+        getClientSymbolCache(activeClean).depth = depth;
+        renderDepthBook(depth);
+        renderAuctionIEP(depth);
+        detectOrderFlowChanges(depth, activeClean);
+      } catch (_) {}
+    });
+
+    es.addEventListener('quote', (ev) => {
+      if (activeSymbolEventSource !== es || isPlatformLocked) return;
+      try {
+        const q = JSON.parse(ev.data || '{}');
+        const msgSym = String(q.symbol || '').toUpperCase();
+        const activeClean = (currentChartSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+        if (msgSym !== activeClean) return;
+        isSymbolSseConnected = true;
+        applyIncomingRealtimeQuote(activeClean, q);
+      } catch (_) {}
+    });
+
+    es.onerror = () => {
+      if (activeSymbolEventSource === es) {
+        isSymbolSseConnected = false;
+      }
+    };
+  } catch (_) {
+    isSymbolSseConnected = false;
+  }
+}
+
 function getMergedWatchlistStock(rawSym) {
   const clean = cleanSymbol(rawSym);
   if (!clean) return null;
@@ -506,6 +690,7 @@ async function submitGatePin() {
 
 function lockPlatformNow() {
   isPlatformLocked = true;
+  disconnectSymbolRealtimeStream();
   setAuthToken('', false);
   const gateEl = document.getElementById('mandatoryPinGate');
   if (gateEl) {
@@ -570,13 +755,21 @@ function startApplication() {
   refreshLivePriceAndTick();
   setInterval(() => { if (shouldRunSmartPoll('livePrice', 60000)) refreshLivePriceAndTick(); }, 1500);
 
-  // 2. تحديث عمق السوق ودفتر الأوامر كل 2.5 ثانية
+  // 2. تحديث عمق السوق ودفتر الأوامر (فائق السرعة أثناء الخمول أو عند انقطاع البث الفوري)
+  connectSymbolRealtimeStream(currentChartSymbol);
   refreshDepthBook();
-  setInterval(() => { if (shouldRunSmartPoll('depth', 60000)) refreshDepthBook(); }, 2500);
+  setInterval(() => {
+    if (!shouldRunSmartPoll('depth', 60000)) return;
+    if (!isSymbolSseConnected || !lastDepthData) refreshDepthBook();
+  }, 1500);
 
-  // 3. تحديث شريط الصفقات المنفذة كل 4 ثوانٍ
+  // 3. تحديث شريط الصفقات المنفذة (فوري عبر SSE + مطابقة دورية مضمونة)
   refreshTradesTape();
-  setInterval(() => { if (shouldRunSmartPoll('tape', 60000)) refreshTradesTape(); }, 4000);
+  setInterval(() => {
+    if (!shouldRunSmartPoll('tape', 60000)) return;
+    const lastPollAge = Date.now() - (window._lastTradesHttpAt || 0);
+    if (!isSymbolSseConnected || lastPollAge >= 5000 || !lastTradesList.length) refreshTradesTape();
+  }, 1500);
 
   // 4. التحديث اللحظي الفوري لأسعار قائمة المراقبة المفضلة كل 3 ثوانٍ
   pollWatchlistQuotes();
@@ -598,6 +791,7 @@ function startApplication() {
       CustomChartEngine.clearChartError();
       loadCustomChartCandles(true);
     }
+    connectSymbolRealtimeStream(currentChartSymbol);
     refreshLivePriceAndTick();
     refreshDepthBook();
     refreshTradesTape();
@@ -607,6 +801,7 @@ function startApplication() {
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && !isPlatformLocked) {
       updateMarketStatusDisplay();
+      connectSymbolRealtimeStream(currentChartSymbol);
       if (typeof CustomChartEngine !== 'undefined' && CustomChartEngine.isErrorState) {
         CustomChartEngine.clearChartError();
         loadCustomChartCandles(false);
@@ -614,6 +809,8 @@ function startApplication() {
       refreshLivePriceAndTick();
       refreshDepthBook();
       refreshTradesTape();
+    } else if (document.hidden && !isEgxLivePollingWindow()) {
+      disconnectSymbolRealtimeStream();
     }
   });
 
@@ -1616,11 +1813,12 @@ function selectStockForChart(symbol) {
       chgEl.className = 'pro-sym-change ' + (chg >= 0 ? 'up' : 'down');
       chgEl.innerText = `${sign}${chg.toFixed(2)}%`;
     }
+    disconnectSymbolRealtimeStream();
     clearIndexDepthAndTrades();
   } else {
     const stockObj = allStocks.find(s => cleanSymbol(s.cleanSymbol || s.symbol) === cleanSym);
     if (stockObj && priceEl && chgEl) {
-      priceEl.innerText = (stockObj.price || 0).toFixed(2) + ' ج.م';
+      priceEl.innerText = formatPriceDecimalsClient(stockObj.price || 0) + ' ج.م';
       const sign = stockObj.change >= 0 ? '+' : '';
       chgEl.className = 'pro-sym-change ' + (stockObj.change >= 0 ? 'up' : 'down');
       chgEl.innerText = `${sign}${(stockObj.change || 0).toFixed(2)}%`;
@@ -1680,10 +1878,17 @@ function selectStockForChart(symbol) {
   }
   const capturedSeq = symbolSwitchSeq;
   if (_secondaryPanelTimer) clearTimeout(_secondaryPanelTimer);
-  _secondaryPanelTimer = setTimeout(() => {
-    _secondaryPanelTimer = null;
-    if (capturedSeq === symbolSwitchSeq) refreshProTradingData();
-  }, 120);
+  _secondaryPanelTimer = null;
+  if (capturedSeq === symbolSwitchSeq) {
+    connectSymbolRealtimeStream(cleanSym);
+    refreshLivePriceAndTick();
+    refreshDepthBook();
+    refreshTradesTape();
+    _secondaryPanelTimer = setTimeout(() => {
+      _secondaryPanelTimer = null;
+      if (capturedSeq === symbolSwitchSeq) refreshQuantAnalysis();
+    }, 60);
+  }
 
   // الانتقال مباشرة إلى الشارت نفسه بدلاً من الجزء العلوي فوق الشارت
   const targetChart = document.getElementById('customChartWrapper') || document.getElementById('chartStudioContainer');
@@ -3260,7 +3465,7 @@ async function refreshLivePriceAndTick() {
       } else {
         priceEl.innerText = isIdx 
           ? `${livePrice.toLocaleString('ar-EG', { maximumFractionDigits: 1 })} نقطة` 
-          : `${livePrice.toFixed(2)} ج.م`;
+          : `${formatPriceDecimalsClient(livePrice)} ج.م`;
       }
     }
     updateLivePaceBadge();
@@ -3283,7 +3488,7 @@ async function refreshLivePriceAndTick() {
       } else {
         mstPrice.innerText = isIdx 
           ? `${livePrice.toLocaleString('ar-EG', { maximumFractionDigits: 1 })} نقطة` 
-          : `${livePrice.toFixed(2)} ج.م`;
+          : `${formatPriceDecimalsClient(livePrice)} ج.م`;
       }
     }
     if (mstChg) {
@@ -3448,7 +3653,7 @@ async function refreshDepthBook() {
   }
 }
 
-// 3. تحديث سجل الصفقات المنفذة الحية كل 4 ثوانٍ في مسار مستقل (سحب كامل أول مرة ثم دمج تزايدي فائق الخفة)
+// 3. تحديث سجل الصفقات المنفذة الحية بتحميل مرحلي فوري وترتيب زمني حتمي مضمون
 async function refreshTradesTape() {
   const sym = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
   if (isIndexSymbol(sym)) {
@@ -3460,51 +3665,18 @@ async function refreshTradesTape() {
   const reqSeq = symbolSwitchSeq;
   const hasExistingForSym = (lastTradesSymbol === sym && lastTradesList.length > 0);
   try {
-    const reqLimit = hasExistingForSym ? 150 : 6000;
-    const res = await fetchWithTimeout(`/api/halan/trades?symbol=${encodeURIComponent(sym)}&limit=${reqLimit}`, { signal: getSymbolSignal() }, 20000).then(r => r.json()).catch(() => null);
+    window._lastTradesHttpAt = Date.now();
+    // عند فتح السهم لأول مرة نطلب 250 صفقة لعرض فوري لحظي ثم نسحب الباقي في الخلفية إن وجد
+    const reqLimit = hasExistingForSym ? 150 : 250;
+    const res = await fetchWithTimeout(`/api/halan/trades?symbol=${encodeURIComponent(sym)}&limit=${reqLimit}`, { signal: getSymbolSignal() }, 15000).then(r => r.json()).catch(() => null);
     const activeClean = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
     if (sym !== activeClean || reqSeq !== symbolSwitchSeq) return;
     if (res && res.symbol && res.symbol.toUpperCase() !== activeClean.toUpperCase()) return;
     if (res && res.success && Array.isArray(res.trades)) {
-      let mergedTrades = res.trades;
-      let needsGapBackfill = false;
-      if (hasExistingForSym && res.trades.length > 0 && lastTradesList.length > 0) {
-        const mkKey = (t) => t ? `${t.orderNumber || ''}_${t.time}_${t.price}_${t.qty}_${t.type}` : '';
-        const existingKeyCounts = new Map();
-        const headCheckLimit = Math.min(lastTradesList.length, 300);
-        for (let i = 0; i < headCheckLimit; i++) {
-          const hk = mkKey(lastTradesList[i]);
-          if (hk) existingKeyCounts.set(hk, (existingKeyCounts.get(hk) || 0) + 1);
-        }
-        const incomingNew = [];
-        let foundOverlap = false;
-        for (let i = 0; i < res.trades.length; i++) {
-          const item = res.trades[i];
-          const k = mkKey(item);
-          const remCount = k ? (existingKeyCounts.get(k) || 0) : 0;
-          if (remCount > 0) {
-            foundOverlap = true;
-            break;
-          }
-          incomingNew.push(item);
-        }
-        if (res.trades.length >= 150 && !foundOverlap) {
-          needsGapBackfill = true;
-        }
-        mergedTrades = incomingNew.length > 0
-          ? incomingNew.concat(lastTradesList).slice(0, 6000)
-          : lastTradesList;
-      } else if (hasExistingForSym && res.trades.length === 0) {
-        mergedTrades = lastTradesList;
-      }
-      if (needsGapBackfill) {
-        const fullRes = await fetchWithTimeout(`/api/halan/trades?symbol=${encodeURIComponent(sym)}&limit=6000`, { signal: getSymbolSignal() }, 20000)
-          .then(r => r.json())
-          .catch(() => null);
-        if (fullRes && fullRes.success && Array.isArray(fullRes.trades) && fullRes.trades.length > 0 && sym === currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim() && reqSeq === symbolSwitchSeq) {
-          mergedTrades = fullRes.trades;
-        }
-      }
+      let mergedTrades = hasExistingForSym
+        ? mergeAndSortTradesClient(res.trades, lastTradesList, 6000)
+        : mergeAndSortTradesClient(res.trades, [], 6000);
+
       lastTradesSymbol = sym;
       getClientSymbolCache(sym).trades = mergedTrades;
       lastTradesTotalCount = Math.max(Number(res.totalTrades || 0), mergedTrades.length);
@@ -3513,6 +3685,26 @@ async function refreshTradesTape() {
       updateLivePaceBadge(mergedTrades);
       if (res.trades.length > 0 && typeof CustomChartEngine !== 'undefined' && typeof CustomChartEngine.syncIntradayWicksFromTrades === 'function') {
         CustomChartEngine.syncIntradayWicksFromTrades(res.trades, sym, res.streamSource);
+      }
+
+      const needsBackfill = Boolean(
+        res.hasMore ||
+        (Number(res.totalTrades || 0) > mergedTrades.length && mergedTrades.length < 6000 && (!hasExistingForSym || res.trades.length >= 150))
+      );
+      if (needsBackfill) {
+        fetchWithTimeout(`/api/halan/trades?symbol=${encodeURIComponent(sym)}&limit=6000`, { signal: getSymbolSignal() }, 20000)
+          .then(r => r.json())
+          .then((fullRes) => {
+            if (!fullRes || !fullRes.success || !Array.isArray(fullRes.trades) || !fullRes.trades.length) return;
+            const curClean = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
+            if (sym !== curClean || reqSeq !== symbolSwitchSeq) return;
+            const fullMerged = mergeAndSortTradesClient(lastTradesList, fullRes.trades, 6000);
+            lastTradesList = fullMerged;
+            getClientSymbolCache(sym).trades = fullMerged;
+            lastTradesTotalCount = Math.max(Number(fullRes.totalTrades || 0), fullMerged.length);
+            renderTradesTape(fullMerged, fullRes.streamSource || res.streamSource, fullRes.fallbackReason, lastTradesTotalCount, fullRes.dataFreshness);
+          })
+          .catch(() => {});
       }
     } else if (!lastTradesList.length) {
       const _tb = document.getElementById('tradesGridBody');
@@ -3682,8 +3874,9 @@ function renderDepthBook(data) {
 
   const safeSpread = Number(data.spread || 0);
   const safeSpreadPct = Number(data.spreadPct || 0);
+  const refSpreadDec = (Number(data.pricePrecision || 0) === 3 || (Number(data.bestBid || 0) > 0 && Number(data.bestBid) < 2) || (Number(data.bestAsk || 0) > 0 && Number(data.bestAsk) < 2)) ? 3 : 2;
   if (spreadEl) {
-    spreadEl.innerText = `فارق: ${safeSpread.toFixed(2)} (${safeSpreadPct.toFixed(2)}%)`;
+    spreadEl.innerText = `فارق: ${safeSpread.toFixed(refSpreadDec)} (${safeSpreadPct.toFixed(2)}%)`;
   }
 
   const totBid = Number(data.totalBidQty || 0);
@@ -3785,10 +3978,10 @@ function renderDepthBook(data) {
     return;
   }
 
-  // بصمة ذكية لمنع إعادة رسم DOM لدفتر الأوامر إذا لم تتغير الأسعار أو الكميات (منع الوميض والتذبذب)
+  // بصمة ذكية لمنع إعادة رسم DOM لدفتر الأوامر إذا لم تتغير الأسعار أو الكميات أو عدد الأوامر
   const depthSig = `full_${totBid}_${totAsk}_` +
-    bids.map(b => `${b.price}:${b.qty}`).join(',') + '|' +
-    asks.map(a => `${a.price}:${a.qty}`).join(',');
+    bids.map(b => `${b.price}:${b.qty}:${b.count || 1}`).join(',') + '|' +
+    asks.map(a => `${a.price}:${a.qty}:${a.count || 1}`).join(',');
   if (depthSig === lastRenderedDepthSig) {
     return;
   }
@@ -3816,13 +4009,15 @@ function renderDepthBook(data) {
     const isMaxBidWall = Boolean(b && rowCount > 1 && Number(b.qty) === maxBidQty && maxBidQty > 0);
     const isMaxAskWall = Boolean(a && rowCount > 1 && Number(a.qty) === maxAskQty && maxAskQty > 0);
 
-    const bidQty = b ? Number(b.qty).toLocaleString() : '';
-    const bidPrice = b ? Number(b.price).toFixed(2) : '';
+    const bidQty = b ? Number(b.qty).toLocaleString('en-US') : '';
+    const bidCnt = (b && Number(b.count || 0) > 1) ? ` <span class="depth-ord-cnt" dir="ltr">(${Number(b.count)})</span>` : '';
+    const bidPrice = b ? formatPriceDecimalsClient(b.price) : '';
     const bidWidth = b ? Math.round((b.qty / maxQty) * 100) : 0;
     const bidWallBadge = isMaxBidWall ? `<span class="wall-badge wall-bid-badge" title="أكبر حائط طلب (دعم دفتر الأوامر)">🛡️</span>` : '';
 
-    const askPrice = a ? Number(a.price).toFixed(2) : '';
-    const askQty = a ? Number(a.qty).toLocaleString() : '';
+    const askPrice = a ? formatPriceDecimalsClient(a.price) : '';
+    const askQty = a ? Number(a.qty).toLocaleString('en-US') : '';
+    const askCnt = (a && Number(a.count || 0) > 1) ? ` <span class="depth-ord-cnt" dir="ltr">(${Number(a.count)})</span>` : '';
     const askWidth = a ? Math.round((a.qty / maxQty) * 100) : 0;
     const askWallBadge = isMaxAskWall ? `<span class="wall-badge wall-ask-badge" title="أكبر حائط عرض (مقاومة دفتر الأوامر)">🧱</span>` : '';
 
@@ -3830,13 +4025,13 @@ function renderDepthBook(data) {
       <tr class="${isMaxBidWall ? 'row-max-bid-wall ' : ''}${isMaxAskWall ? 'row-max-ask-wall' : ''}">
         <td class="${isMaxBidWall ? 'td-wall-bid' : ''}" style="position:relative;">
           <div class="depth-bar-bid-bg ${isMaxBidWall ? 'bar-wall-bid' : ''}" style="width:${bidWidth}%;"></div>
-          <span class="depth-cell-text" style="color:${isMaxBidWall ? '#34d399' : 'var(--text-muted)'}; font-weight:${isMaxBidWall ? '800' : '600'};">${bidWallBadge}${bidQty}</span>
+          <span class="depth-cell-text" style="color:${isMaxBidWall ? 'var(--green)' : 'var(--text-muted)'}; font-weight:${isMaxBidWall ? '800' : '600'};">${bidWallBadge}${bidQty}${bidCnt}</span>
         </td>
-        <td class="depth-row-td-bid ${isMaxBidWall ? 'td-wall-bid-price' : ''}"><span class="depth-cell-text">${bidPrice}</span></td>
-        <td class="depth-row-td-ask ${isMaxAskWall ? 'td-wall-ask-price' : ''}"><span class="depth-cell-text">${askPrice}</span></td>
+        <td class="depth-row-td-bid ${isMaxBidWall ? 'td-wall-bid-price' : ''}"><span class="depth-cell-text" dir="ltr">${bidPrice}</span></td>
+        <td class="depth-row-td-ask ${isMaxAskWall ? 'td-wall-ask-price' : ''}"><span class="depth-cell-text" dir="ltr">${askPrice}</span></td>
         <td class="${isMaxAskWall ? 'td-wall-ask' : ''}" style="position:relative;">
           <div class="depth-bar-ask-bg ${isMaxAskWall ? 'bar-wall-ask' : ''}" style="width:${askWidth}%;"></div>
-          <span class="depth-cell-text" style="color:${isMaxAskWall ? '#f87171' : 'var(--text-muted)'}; font-weight:${isMaxAskWall ? '800' : '600'};">${askQty}${askWallBadge}</span>
+          <span class="depth-cell-text" style="color:${isMaxAskWall ? 'var(--red)' : 'var(--text-muted)'}; font-weight:${isMaxAskWall ? '800' : '600'};">${askQty}${askCnt}${askWallBadge}</span>
         </td>
       </tr>
     `;
@@ -3928,7 +4123,7 @@ function renderTradesTape(trades, streamSource = null, fallbackReason = null, to
     return;
   }
 
-  lastTradesList = trades;
+  lastTradesList = trades.length > 1 ? [...trades].sort(compareTradesDescClient) : trades;
   const displayTotal = Math.max(Number(totalCountOverride || 0), lastTradesList.length);
   if (countBadge) {
     countBadge.innerText = Number(displayTotal).toLocaleString('en-US');
@@ -4097,7 +4292,7 @@ function renderAuctionIEP(depthData) {
 
   const iepP = Number(iep.iepPrice || 0);
   priceEls.forEach(el => {
-    el.innerText = iepP > 0 ? iepP.toFixed(2) + ' ج.م' : '--';
+    el.innerText = iepP > 0 ? formatPriceDecimalsClient(iepP) + ' ج.م' : '--';
   });
 
   const cleanSym = (depthData.symbol || currentChartSymbol || '').replace(/^EGX:/i, '').trim().toUpperCase();
