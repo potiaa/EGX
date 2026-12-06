@@ -1,9 +1,10 @@
 # حالة مزامنة المشروع والتحديثات الأخيرة (Project Sync Status)
 
 **تاريخ آخر تحديث:** 6 ديسمبر 2026  
-**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — بعد محطة المراجعة الشاملة على 4 دفعات)  
+**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — التزام الكود والبيانات `9dab44c` + تحديثات التوثيق)  
 **المسار الفعلي المعتمد:** `C:\Users\cavo center\Desktop\REA` (ممنوع استخدام OneDrive نهائياً)  
-**المرجع التاريخي والهندسي الكامل:** [`PLATFORM_HANDOFF_HISTORY.md`](file:///C:/Users/cavo%20center/Desktop/REA/PLATFORM_HANDOFF_HISTORY.md) | **قائمة متابعة المراجعة:** [`AUDIT_FIX_CHECKLIST.md`](file:///C:/Users/cavo%20center/Desktop/REA/AUDIT_FIX_CHECKLIST.md)
+**مجلد النسخ الاحتياطية اليدوية:** `C:\Users\cavo center\Desktop\REA_Backups`  
+**المرجع التاريخي والهندسي الكامل:** [`PLATFORM_HANDOFF_HISTORY.md`](file:///C:/Users/cavo%20center/Desktop/REA/PLATFORM_HANDOFF_HISTORY.md) | **قواعد الاستمرارية:** [`AGENTS.md`](file:///C:/Users/cavo%20center/Desktop/REA/AGENTS.md) | **قائمة متابعة المراجعة:** [`AUDIT_FIX_CHECKLIST.md`](file:///C:/Users/cavo%20center/Desktop/REA/AUDIT_FIX_CHECKLIST.md)
 
 ---
 
@@ -43,3 +44,10 @@
 
 ## 2. أين يبدأ أي وكيل ذكي في محادثة جديدة؟
 - يجب قراءة [`PLATFORM_HANDOFF_HISTORY.md`](file:///C:/Users/cavo%20center/Desktop/REA/PLATFORM_HANDOFF_HISTORY.md) و[`AGENTS.md`](file:///C:/Users/cavo%20center/Desktop/REA/AGENTS.md) و[`PROJECT_SYNC_STATUS.md`](file:///C:/Users/cavo%20center/Desktop/REA/PROJECT_SYNC_STATUS.md) أولاً قبل أي تعديل لمعرفة أسباب التصميم الحالية وتجنب أي تراجع (`Anti-Regression`).
+- **قاعدة الاستمرارية الإلزامية:** بعد كل تعديل أو إصلاح أو ميزة أو تغذية بيانات مهمة، يتم توثيق السبب الجذري والملفات المعدلة وأرقام الالتزامات والاختبارات مباشرة في هذه الملفات الثلاثة لتبدأ أي محادثة جديدة من نفس النقطة دون أي فقد للسياق.
+
+## 3. أوامر التشغيل والصيانة السريعة
+- **تحديث البيانات التاريخية وبصمة السهم تدريجياً:** `node scripts/sync_historical_and_dna.js --mode=all --resume`
+- **الاختبار الديناميكي الشامل:** `node tests/dynamic_audit_regression_test.js` (`6/6`)
+- **اختبار تجربة المستخدم:** `node tests/ui_ergonomics_audit.js` (`9/9`)
+- **الاختبار الشامل للمنصة:** `node tests/e2e/runner.js` (`275/275`)

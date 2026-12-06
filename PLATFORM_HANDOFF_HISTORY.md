@@ -154,13 +154,26 @@
 9. **توحيد قراءة السلسلة النشطة (`getActiveMainSeries`) عند استخدام فريم `SESSION`:**
    - في وضع `SESSION` تكون `candleSeries` مخفية (`visible: false`) و`sessionLineSeries` ظاهرة؛ لذلك يجب أن تستخدم دوال الإحداثيات (`priceToCoordinate`/`coordinateToPrice`) ورسم المؤشرات `this.getActiveMainSeries()` وليس `this.candleSeries` مباشرةً.
 
+10. **بقاء `hideSpoofMeterCard()` في النطاق العام وتطبيع الرمز في `selectStockForChart` (`public/app.js`):**
+    - **السبب:** نقل `hideSpoofMeterCard` خطأً داخل دالة محلية يسبب `ReferenceError` يوقف تحميل بيانات أي سهم! يجب بقاؤها في النطاق العام (`top-level scope`) مع تطبيع حالة الأحرف العليا للرمز داخل `selectStockForChart`.
+11. **بنية كائن `fastCairoParts()` (`engine/infra.js`):**
+    - **السبب:** الدالة تُرجع خاصية الدقائق باسم `fp.mi` (وليس `fp.mm`). أي قراءة مستقبلاً لـ `fp.mm` تعيد `undefined` وتكسر حسابات نطاق الافتتاح في `engine/stockDna.js`.
+12. **عزل كاش `QUANT_MEMO_CACHE` ومفتاح `dnaSig` (`engine/quant.js`):**
+    - **السبب:** يجب استخدام `cloneQuantResult` عند القراءة والكتابة في الكاش لمنع تعديل الكائنات في الذاكرة بالمرجع، وربط `dnaSig` بالحقول الفعلية (`avgSessionVolume`, `morningShakeoutRatePct`, `preCloseSurgeRatePct`, `vwapRespectPct`, `lastSessionDate`).
+13. **سقف ذاكرة `HistoricalStore` (`LRU <= 25`) لحماية `Render 512MB RAM`:**
+    - **السبب:** يُحظر تحميل كامل ملفات `data/historical/*.json` (`~40 MB` خام و`349,205+` شمعة) في الذاكرة دفعة واحدة؛ يجب الإبقاء على `MAX_CACHE_ENTRIES = 25` ودمج الأرشيف بالحي (`mergeWithLiveCandles`) قبل `enrichCandlesWithHalanRealtime`.
+14. **هرمية `z-index` للشريط المثبت العلوي (`.global-pinned-top-bar` في `public/style.css`):**
+    - **السبب:** اختبار `E2E` (`tests/e2e/tier3_combinations.test.js`) يتحقق من احتواء `.global-pinned-top-bar` على `z-index: 10000`، لذلك يجب الإبقاء عليه عند `10000` وإبقاء ملء الشاشة (`15000`) والنوافذ (`20000`/`20050`) وفقاعات التنبيه (`20100`) وشاشة القفل (`999999`) أعلاه هرمياً.
+
 ---
 
 ## 4. حزم الاختبار والتحقق الإلزامية قبل أي رفع (Verification Suite)
 
 قبل اعتبار أي تعديل ناجحاً، يجب تشغيل الأوامر التالية معزولةً (`EGX_DRY_RUN=1` و`EGX_DATA_DIR` مؤقت) من المسار `C:\Users\cavo center\Desktop\REA` والتأكد من نجاحها بنسبة `100%`:
 
-1. **فحص الصياغة وترقيات الشارت والموبايل والسيولة (`6/6`):**
+1. **الاختبار الديناميكي الشامل القابل لإعادة الاستخدام (`6/6`):**
+   - `node tests/dynamic_audit_regression_test.js`
+2. **فحص الصياغة وترقيات الشارت والموبايل والسيولة (`6/6`):**
    - `node -c server.js && node -c public/app.js && node -c public/chart-engine.js`
    - `node tests/pro_chart_upgrades_test.js`
    - `node tests/mobile_ohlc_touch_test.js`
@@ -265,4 +278,4 @@
   - **مخزن البيانات التاريخية المؤقت (`engine/historicalStore.js`):** وحدة جديدة بذاكرة محدودة (`LRU <= 25` ملفاً لحماية `Render 512MB RAM`) تقوم بالدمج اللحظي (`mergeWithLiveCandles`) والتحديث التراكمي (`upsertDailyCandles`)، وتم ربطها مباشرة بـ `/api/candles` و`evaluateStockUnified` و`/api/ai/stock-dna` و`/api/ai/post-session-archive`.
   - **بصمة السهم متعددة الفريمات (`engine/stockDna.js`):** ترقية `buildFromCandles` لاستخلاص مقاييس `D` + `15m` + `5m` في ملف `data/stock_dna.json` المضغوط (`470.8 KB` فقط) شاملة: `lastSessionDate`، `dataTimeframes`، `avgSessionVolume`، `avgDailyValueEgp`، `dailyAtrPct`، `vwapRespectPct`، `avg5mRangePct`، `opening15mBreakoutWinPct`، `bestScalp5mWindows`، و`volumeCurveByHour` (لـ `309` أسهماً: `242` سهماً نشطاً بكامل الفريمات `D+15m+5m` و`222` سهماً محدّثة حتى `2026-12-03`، مع `totalWithAvgVol = 304` و`totalWithVwapRespect = 227`).
   - **الاستهلاك الفعلي الكامل في المحركات والرادار:** إصلاح بصمة التخزين المؤقت `dnaSig`، ومعايرة `RVOL` زمنياً عبر `volumeCurveByHour`، وإضافة عوامل `vwapRespectPct` ونوافذ الاندفاع `15m/5m` واندفاع الإغلاق في `engine/quant.js` مع إخراج `dnaSignals`، ودعم رادار الفرص `/api/ai/alpha-scanner` بأعلى الأسهم سيولةً (`getTopLiquidSymbols`) مع `dnaSummary`، وتحديث `engine/aiAnalyst.js` ونافذة البصمة في `public/app.js`، وإضافة السكربت التدريجي القابل للاستكمال `scripts/sync_historical_and_dna.js`.
-  - **التحقق الشامل:** اجتياز `dynamic_audit_regression_test.js` (`6/6` عقود ديناميكية)، و`ui_ergonomics_audit.js` (`9/9`)، و`tests/e2e/runner.js` (`275/275`)، وفحص `Hallmark sloplint` (`0 FAIL, 0 REFLEX, 0 WARN`).
+  - **التحقق الشامل والالتزامات والنسخة الاحتياطية (`a6645a1`, `9dab44c` — 2026-12-06):** اجتياز `dynamic_audit_regression_test.js` (`6/6` عقود ديناميكية)، و`ui_ergonomics_audit.js` (`9/9`)، و`tests/e2e/runner.js` (`275/275`)، وفحص `Hallmark sloplint` (`0 FAIL, 0 REFLEX, 0 WARN`)، مع أخذ نسخة احتياطية يدوية كاملة ومعتمدة في `C:\Users\cavo center\Desktop\REA_Backups`.
