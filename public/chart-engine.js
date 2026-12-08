@@ -6771,8 +6771,16 @@ const CustomChartEngine = {
 
   setTradeSetupOverlay(setup) {
     this._lastTradeSetup = setup || null;
+    const isBeLocked = Boolean(
+      setup && (
+        setup.tp1Reached ||
+        setup.lifecycleStatus === 'TP1' ||
+        (Number(setup.trailingSl || 0) >= Number(setup.entry || 0) - 1e-6 && Number(setup.trailingSl || 0) > Number(setup.sl || 0))
+      )
+    );
+    const effSl = setup ? Number(setup.trailingSl || setup.sl || 0) : 0;
     const newSig = (setup && this.showTradeSetupOverlay)
-      ? `${this.currentSymbol}_${setup.entry}_${setup.tp1}_${setup.tp2}_${setup.sl}_${setup.netTp1Pct}_${setup.rrRatio}_${setup.riskPct}`
+      ? `${this.currentSymbol}_${setup.signalTime || 0}_${setup.entry}_${setup.tp1}_${setup.tp2}_${effSl}_${setup.lifecycleStatus || ''}_${setup.tp1Reached ? 1 : 0}_${setup.tp2Reached ? 1 : 0}_${setup.netTp1Pct}_${setup.rrRatio}_${setup.riskPct}`
       : 'NONE';
     this.activeTradeSetup = setup || null;
     if (newSig === this._lastTradeOverlaySig && this.tradePriceLines && this.tradePriceLines.length > 0) {
@@ -6790,10 +6798,10 @@ const CustomChartEngine = {
     if (activeSeries && setup && this.showTradeSetupOverlay) {
       // إظهار بطاقات الأسعار على المحور الأيمن فقط بدون مد خطوط لليسار (الرسم يتم على الكانفاس مرتبطاً بشمعة التوصية)
       const specs = [
-        { price: setup.entry, color: '#38bdf8', title: `ENTRY`, style: 0 },
-        { price: setup.tp1, color: '#10b981', title: `TP1`, style: 2 },
-        { price: setup.tp2, color: '#22c55e', title: `TP2`, style: 2 },
-        { price: setup.sl, color: '#ef4444', title: `SL`, style: 2 }
+        { price: setup.entry, color: '#38bdf8', title: 'ENTRY', style: 0 },
+        { price: setup.tp1, color: '#10b981', title: 'TP1', style: 2 },
+        { price: setup.tp2, color: '#22c55e', title: 'TP2', style: 2 },
+        { price: effSl, color: isBeLocked ? '#f59e0b' : '#ef4444', title: isBeLocked ? 'BE' : 'SL', style: 2 }
       ];
       specs.forEach(sp => {
         if (sp.price > 0) {
@@ -6823,28 +6831,54 @@ const CustomChartEngine = {
     const maxPlotX = Math.max(40, w - priceScaleW);
     const timeScale = this.mainChart.timeScale();
 
-    // A. رسم الصفقة بخطوط أفقية نظيفة غير حاجبة للشموع (بدون مربعات أو خلفيات مظللة)
+    // A. رسم الصفقة المدمج: بداية دقيقة عند شمعة التوصية + تلاشي ذكي فوق الشموع + مدرج العائد/المخاطرة بالهامش الأيمن
     if (this.activeTradeSetup && this.showTradeSetupOverlay && this.candlesData && this.candlesData.length > 0) {
       const st = this.activeTradeSetup;
+      const isTp1Done = Boolean(st.tp1Reached || st.lifecycleStatus === 'TP1' || st.tp2Reached || st.lifecycleStatus === 'TP2');
+      const isTp2Done = Boolean(st.tp2Reached || st.lifecycleStatus === 'TP2');
+      const isBeLocked = Boolean(
+        isTp1Done ||
+        (Number(st.trailingSl || 0) >= Number(st.entry || 0) - 1e-6 && Number(st.trailingSl || 0) > Number(st.sl || 0))
+      );
+      const effSlPrice = Number(st.trailingSl || st.sl || 0);
+
       const yEntry = activeSeries.priceToCoordinate(Number(st.entry));
       const yTp1 = activeSeries.priceToCoordinate(Number(st.tp1));
-      const yTp2 = st.tp2 > 0 ? activeSeries.priceToCoordinate(Number(st.tp2)) : yTp1;
-      const ySl = activeSeries.priceToCoordinate(Number(st.sl));
+      const yTp2 = st.tp2 > 0 ? activeSeries.priceToCoordinate(Number(st.tp2)) : null;
+      const ySl = effSlPrice > 0 ? activeSeries.priceToCoordinate(effSlPrice) : null;
 
-      // تحديد الشمعة التي انطلقت عندها التوصية لبدء خطوط الصفقة منها حتى حافة محور السعر
-      let startLogical = Math.max(0, this.candlesData.length - 9);
-      if (st.signalTime && st.signalTime > 0) {
-        let bestIdx = -1;
-        let minDiff = Infinity;
-        for (let i = Math.max(0, this.candlesData.length - 40); i < this.candlesData.length; i++) {
-          const cTime = Number(this.candlesData[i].time || 0);
-          const diff = Math.abs(cTime - Number(st.signalTime));
-          if (diff < minDiff) {
-            minDiff = diff;
-            bestIdx = i;
+      // تثبيت البداية الدقيقة على شمعة صدور التوصية عبر كامل البيانات المتاحة
+      const nBars = this.candlesData.length;
+      const effectiveSignalSec = Number(st.signalTime || (st.createdAt ? Math.floor(Number(st.createdAt) / 1000) : 0));
+      let startLogical = nBars - 1;
+      if (effectiveSignalSec > 0) {
+        const tfUpper = String(this.activeInterval || 'D').toUpperCase();
+        const isDailyOrWeekly = tfUpper === 'D' || tfUpper === '1D' || tfUpper === 'W' || tfUpper === '1W';
+        const firstT = Number(this.candlesData[0].time || 0);
+        if (effectiveSignalSec < firstT) {
+          startLogical = 0;
+        } else {
+          let matchedIdx = -1;
+          if (isDailyOrWeekly) {
+            const sigDateCairo = new Date(effectiveSignalSec * 1000 + 7200000).toISOString().slice(0, 10);
+            for (let i = nBars - 1; i >= 0; i--) {
+              const barDateCairo = new Date(Number(this.candlesData[i].time || 0) * 1000 + 7200000).toISOString().slice(0, 10);
+              if (barDateCairo === sigDateCairo) {
+                matchedIdx = i;
+                break;
+              }
+            }
           }
+          if (matchedIdx === -1) {
+            for (let i = nBars - 1; i >= 0; i--) {
+              if (Number(this.candlesData[i].time || 0) <= effectiveSignalSec) {
+                matchedIdx = i;
+                break;
+              }
+            }
+          }
+          if (matchedIdx >= 0) startLogical = matchedIdx;
         }
-        if (bestIdx >= 0) startLogical = bestIdx;
       }
 
       let rawX1 = timeScale.logicalToCoordinate(startLogical);
@@ -6854,7 +6888,26 @@ const CustomChartEngine = {
 
       if (rawX1 != null && rawX1 < maxPlotX - 12) {
         const lineStartX = Math.max(2, Math.min(rawX1, maxPlotX - 24));
-        const lineEndX = maxPlotX;
+        const lastIdx = nBars - 1;
+        let lastCandleX = timeScale.logicalToCoordinate(lastIdx);
+        if (lastCandleX == null && this.candlesData[lastIdx]) {
+          lastCandleX = timeScale.timeToCoordinate(this.candlesData[lastIdx].time);
+        }
+        let barStep = 8;
+        if (lastIdx > 0 && lastCandleX != null) {
+          const prevX = timeScale.logicalToCoordinate(lastIdx - 1);
+          if (prevX != null && Number.isFinite(lastCandleX - prevX) && Math.abs(lastCandleX - prevX) >= 2) {
+            barStep = Math.abs(lastCandleX - prevX);
+          }
+        }
+        const candleZoneEndX = lastCandleX != null
+          ? Math.max(lineStartX, Math.min(maxPlotX, lastCandleX + Math.max(4, barStep * 0.45)))
+          : lineStartX;
+
+        const marginSpace = maxPlotX - Math.max(lineStartX, candleZoneEndX);
+        const hasMarginGauge = Boolean(marginSpace >= (isMobile ? 28 : 42) && yEntry != null && Number.isFinite(yEntry));
+        const gaugeX = hasMarginGauge ? (maxPlotX - (isMobile ? 7 : 9)) : maxPlotX;
+        const lineEndX = gaugeX;
         const lineSpan = lineEndX - lineStartX;
 
         if (lineSpan >= 18) {
@@ -6863,9 +6916,76 @@ const CustomChartEngine = {
           ctx.rect(0, 0, maxPlotX, h);
           ctx.clip();
 
+          const hexToRgba = (hex, alpha) => {
+            const cleanHex = String(hex || '#38bdf8').replace('#', '');
+            if (cleanHex.length !== 6) return `rgba(56, 189, 248, ${alpha})`;
+            const r = parseInt(cleanHex.slice(0, 2), 16) || 0;
+            const g = parseInt(cleanHex.slice(2, 4), 16) || 0;
+            const b = parseInt(cleanHex.slice(4, 6), 16) || 0;
+            return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+          };
+
           const fmtTradePrice = (p) => {
             const n = Number(p || 0);
             return n > 0 ? n.toFixed(n < 2 ? 3 : 2) : '--';
+          };
+
+          // 1. منارة الانطلاق أسفل ذيل شمعة التوصية وشعاع عمودي خفيف نحو نقطة الدخول
+          const sigCandle = this.candlesData[startLogical];
+          const sigLowCoord = sigCandle && Number(sigCandle.low || 0) > 0
+            ? activeSeries.priceToCoordinate(Number(sigCandle.low))
+            : null;
+          if (rawX1 >= 4 && rawX1 <= maxPlotX - 6 && yEntry != null && Number.isFinite(yEntry)) {
+            const baseCandleY = (sigLowCoord != null && Number.isFinite(sigLowCoord))
+              ? Math.max(sigLowCoord, yEntry)
+              : yEntry;
+            const beaconY = Math.min(h - 10, Math.max(14, baseCandleY + 11));
+            const triX = Math.round(rawX1) + 0.5;
+            ctx.save();
+            if (beaconY - 6 > yEntry + 2 && yEntry >= 2 && beaconY <= h - 2) {
+              const stemGrad = ctx.createLinearGradient(triX, beaconY - 6, triX, yEntry);
+              stemGrad.addColorStop(0, 'rgba(16, 185, 129, 0.55)');
+              stemGrad.addColorStop(1, 'rgba(56, 189, 248, 0.14)');
+              ctx.strokeStyle = stemGrad;
+              ctx.lineWidth = 1;
+              ctx.setLineDash([2, 2]);
+              ctx.beginPath();
+              ctx.moveTo(triX, beaconY - 6);
+              ctx.lineTo(triX, yEntry);
+              ctx.stroke();
+            }
+            ctx.setLineDash([]);
+            ctx.fillStyle = '#10b981';
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.9)';
+            ctx.lineWidth = 0.8;
+            ctx.beginPath();
+            ctx.moveTo(triX, beaconY - 6);
+            ctx.lineTo(triX - 4.5, beaconY + 1);
+            ctx.lineTo(triX + 4.5, beaconY + 1);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          // 2. خطوط المستويات بتلاشي ذكي فوق الشموع (24%) ثم سطوع كامل بالهامش الفارغ يمينها
+          const buildSmartFadeStroke = (snapY, hexColor) => {
+            if (lineSpan < 16) return hexColor;
+            const grad = ctx.createLinearGradient(lineStartX, snapY, lineEndX, snapY);
+            if (candleZoneEndX > lineStartX + 24 && lineEndX > candleZoneEndX + 14) {
+              const sFadeIn = Math.max(0.05, Math.min(0.45, 18 / lineSpan));
+              const sCandleEnd = Math.max(sFadeIn + 0.02, Math.min(0.82, ((candleZoneEndX - lineStartX) + 8) / lineSpan));
+              const sBright = Math.max(sCandleEnd + 0.02, Math.min(0.95, ((candleZoneEndX - lineStartX) + 26) / lineSpan));
+              grad.addColorStop(0, hexToRgba(hexColor, 0.90));
+              grad.addColorStop(sFadeIn, hexToRgba(hexColor, 0.24));
+              grad.addColorStop(sCandleEnd, hexToRgba(hexColor, 0.26));
+              grad.addColorStop(sBright, hexToRgba(hexColor, 0.92));
+              grad.addColorStop(1, hexToRgba(hexColor, 1.0));
+            } else {
+              grad.addColorStop(0, hexToRgba(hexColor, 0.85));
+              grad.addColorStop(1, hexToRgba(hexColor, 1.0));
+            }
+            return grad;
           };
 
           const usedLabelYs = [];
@@ -6877,11 +6997,12 @@ const CustomChartEngine = {
             return true;
           };
 
-          const drawTradeLevelLine = (yVal, color, lineW, dashArr, labelText, placeBelow = false) => {
+          const labelX = hasMarginGauge ? (gaugeX - 8) : (lineEndX - 6);
+          const drawTradeLevelLine = (yVal, hexColor, lineW, dashArr, labelText, placeBelow = false) => {
             if (yVal == null || !Number.isFinite(yVal) || yVal < 4 || yVal > h - 4) return;
             const snapY = Math.round(yVal) + 0.5;
             ctx.save();
-            ctx.strokeStyle = color;
+            ctx.strokeStyle = buildSmartFadeStroke(snapY, hexColor);
             ctx.lineWidth = lineW;
             ctx.setLineDash(dashArr);
             ctx.beginPath();
@@ -6897,31 +7018,86 @@ const CustomChartEngine = {
                 ctx.textAlign = 'right';
                 ctx.direction = 'ltr';
                 ctx.textBaseline = placeBelow ? 'top' : 'bottom';
-                const labelX = lineEndX - 6;
                 const labelY = placeBelow ? (snapY + 4) : (snapY - 4);
                 ctx.lineJoin = 'round';
                 ctx.lineWidth = 3;
                 ctx.strokeStyle = 'rgba(2, 4, 8, 0.92)';
                 ctx.strokeText(labelText, labelX, labelY);
-                ctx.fillStyle = color;
+                ctx.fillStyle = hexColor;
                 ctx.fillText(labelText, labelX, labelY);
               }
             }
             ctx.restore();
           };
 
+          // 3. المدرج الرأسي للعائد والمخاطرة في الهامش الأيمن فقط (بدون أي مربعات أو تغطية للشموع)
+          if (hasMarginGauge) {
+            const gX = Math.round(gaugeX) + 0.5;
+            const clampY = (y) => Math.max(4, Math.min(h - 4, y));
+            const yTopTarget = (yTp2 != null && Number.isFinite(yTp2)) ? yTp2 : yTp1;
+            ctx.save();
+            ctx.lineCap = 'butt';
+            ctx.setLineDash([]);
+            if (yTopTarget != null && Number.isFinite(yTopTarget) && yTopTarget < yEntry - 2) {
+              ctx.strokeStyle = 'rgba(16, 185, 129, 0.88)';
+              ctx.lineWidth = 3.5;
+              ctx.beginPath();
+              ctx.moveTo(gX, clampY(yTopTarget));
+              ctx.lineTo(gX, clampY(yEntry));
+              ctx.stroke();
+
+              ctx.lineWidth = 1.2;
+              [yTopTarget, yTp1].forEach(yt => {
+                if (yt != null && Number.isFinite(yt) && yt >= 4 && yt <= h - 4) {
+                  const sy = Math.round(yt) + 0.5;
+                  ctx.beginPath();
+                  ctx.moveTo(gX - 4, sy);
+                  ctx.lineTo(gX + 2, sy);
+                  ctx.stroke();
+                }
+              });
+            }
+            if (ySl != null && Number.isFinite(ySl) && Math.abs(ySl - yEntry) > 2) {
+              ctx.strokeStyle = isBeLocked ? 'rgba(245, 158, 11, 0.92)' : 'rgba(239, 68, 68, 0.88)';
+              ctx.lineWidth = 3.5;
+              ctx.beginPath();
+              ctx.moveTo(gX, clampY(yEntry));
+              ctx.lineTo(gX, clampY(ySl));
+              ctx.stroke();
+
+              const sySl = Math.round(clampY(ySl)) + 0.5;
+              ctx.lineWidth = 1.2;
+              ctx.beginPath();
+              ctx.moveTo(gX - 4, sySl);
+              ctx.lineTo(gX + 2, sySl);
+              ctx.stroke();
+            }
+            const syEn = Math.round(clampY(yEntry)) + 0.5;
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(gX - 5, syEn);
+            ctx.lineTo(gX + 3, syEn);
+            ctx.stroke();
+            ctx.restore();
+          }
+
           const entryRr = st.rrRatio != null && Number(st.rrRatio) > 0
             ? (isMobile ? ` (${st.rrRatio}x)` : `  R:R 1:${st.rrRatio}`)
             : '';
           const entryLabel = `ENTRY ${fmtTradePrice(st.entry)}${entryRr}`;
-          const tp1Label = st.netTp1Pct != null ? `TP1 ${fmtTradePrice(st.tp1)} (+${st.netTp1Pct}%)` : `TP1 ${fmtTradePrice(st.tp1)}`;
-          const slLabel = st.riskPct != null ? `SL ${fmtTradePrice(st.sl)} (-${st.riskPct}%)` : `SL ${fmtTradePrice(st.sl)}`;
-          const tp2Label = st.tp2 > 0 ? `TP2 ${fmtTradePrice(st.tp2)}` : '';
+          const tp1Base = st.netTp1Pct != null ? `TP1 ${fmtTradePrice(st.tp1)} (+${st.netTp1Pct}%)` : `TP1 ${fmtTradePrice(st.tp1)}`;
+          const tp1Label = isTp1Done ? `${tp1Base} ✓` : tp1Base;
+          const slLabel = isBeLocked
+            ? `SL→BE ${fmtTradePrice(effSlPrice)}`
+            : (st.riskPct != null ? `SL ${fmtTradePrice(effSlPrice)} (-${st.riskPct}%)` : `SL ${fmtTradePrice(effSlPrice)}`);
+          const tp2Base = st.tp2 > 0 ? `TP2 ${fmtTradePrice(st.tp2)}` : '';
+          const tp2Label = (tp2Base && isTp2Done) ? `${tp2Base} ✓` : tp2Base;
 
-          // أولوية تسمية الخطوط لمنع تداخل النصوص: ENTRY ثم TP1 ثم SL ثم TP2
+          // أولوية تسمية الخطوط لمنع تداخل النصوص: ENTRY ثم TP1 ثم SL/BE ثم TP2
           drawTradeLevelLine(yEntry, '#38bdf8', 1.25, [], entryLabel, false);
           drawTradeLevelLine(yTp1, '#10b981', 1.1, [5, 3], tp1Label, false);
-          drawTradeLevelLine(ySl, '#ef4444', 1.1, [5, 3], slLabel, true);
+          drawTradeLevelLine(ySl, isBeLocked ? '#f59e0b' : '#ef4444', 1.1, [5, 3], slLabel, true);
           if (st.tp2 > 0) {
             drawTradeLevelLine(yTp2, '#22c55e', 1.0, [3, 3], tp2Label, false);
           }

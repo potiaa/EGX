@@ -371,22 +371,36 @@ async function run() {
     assert.ok(r.to >= candles.length - 1, 'Mobile Ichimoku logical range must frame latest real candles');
     assert.ok(r.to <= candles.length + 15, 'Mobile Ichimoku logical range must not push real candles off-screen for +26 future bars');
 
-    // Clean line-only trade setup overlay: zero fillRect/strokeRect boxes over candles + aligned labels
+    // Hybrid trade setup overlay: signal candle origin + smart fade gradients + margin R:R gauge + zero fillRect/strokeRect boxes
     engine.activeIndicators = {};
     engine.quantOverlayData = null;
-    engine.setData(candles, false, 'D', 'COMI');
-    engine.setTradeSetupOverlay({ entry: 25.25, tp1: 29.92, tp2: 34.50, sl: 20.72, netTp1Pct: 18.5, rrRatio: 2.1, riskPct: 17.94 });
+    engine.setData(candles, false, '5', 'COMI');
+    engine.setTradeSetupOverlay({
+      signalTime: candles[45].time,
+      entry: 25.25,
+      tp1: 29.92,
+      tp2: 34.50,
+      sl: 20.72,
+      netTp1Pct: 18.5,
+      rrRatio: 2.1,
+      riskPct: 17.94
+    });
     let tradeFillRects = 0;
     let tradeStrokeRects = 0;
     let tradeMoveTos = 0;
+    let gradCalls = 0;
     let sawRightAlign = false;
+    const moveXs = [];
     const renderedLabels = [];
     const tradeSpyCtx = new Proxy({
       measureText: (t) => ({ width: String(t || '').length * 6 }),
-      createLinearGradient: () => ({ addColorStop() { } }),
+      createLinearGradient: () => {
+        gradCalls++;
+        return { addColorStop() { } };
+      },
       fillRect: () => { tradeFillRects++; },
       strokeRect: () => { tradeStrokeRects++; },
-      moveTo: () => { tradeMoveTos++; },
+      moveTo: (x) => { tradeMoveTos++; moveXs.push(Number(x)); },
       fillText: (txt) => {
         if (tradeSpyCtx.textAlign === 'right') sawRightAlign = true;
         renderedLabels.push(String(txt));
@@ -397,11 +411,35 @@ async function run() {
     engine.drawVipOverlays(tradeSpyCtx, 900, 420);
     assert.strictEqual(tradeFillRects, 0, 'Trade setup overlay must NOT draw filled boxes covering candles');
     assert.strictEqual(tradeStrokeRects, 0, 'Trade setup overlay must NOT draw bordered boxes covering candles');
-    assert.ok(tradeMoveTos >= 4, 'Trade setup overlay must draw horizontal level lines (ENTRY, TP1, SL, TP2)');
+    assert.ok(tradeMoveTos >= 8, 'Hybrid trade overlay must draw level lines plus margin R:R vertical caliper gauge');
+    assert.ok(gradCalls >= 4, 'Hybrid trade overlay must use smart-fade linear gradients across level lines');
+    assert.ok(moveXs.some(x => Math.abs(x - 450) <= 2), 'Trade overlay lines must start at signal candle X coordinate (candles[45] => 450)');
+    assert.ok(moveXs.some(x => x >= 810), 'Margin R:R caliper gauge must render inside empty right margin near axis');
     assert.strictEqual(sawRightAlign, true, 'Trade level inline labels must explicitly set textAlign="right"');
     assert.ok(renderedLabels.some(l => l.includes('ENTRY')), 'Trade overlay must render ENTRY line label');
     assert.ok(renderedLabels.some(l => l.includes('TP1')), 'Trade overlay must render TP1 line label');
     assert.ok(renderedLabels.some(l => l.includes('SL')), 'Trade overlay must render SL line label');
+
+    // Verify TP1 / BE locked live state updates axis price line color to #f59e0b and labels to ✓ / SL→BE
+    renderedLabels.length = 0;
+    engine.setTradeSetupOverlay({
+      signalTime: candles[45].time,
+      entry: 25.25,
+      tp1: 29.92,
+      tp2: 34.50,
+      sl: 20.72,
+      trailingSl: 25.25,
+      lifecycleStatus: 'TP1',
+      tp1Reached: true,
+      netTp1Pct: 18.5,
+      rrRatio: 2.1,
+      riskPct: 17.94
+    });
+    const beAxisLine = candleSeries._priceLines.find(pl => pl.title === 'BE');
+    assert.ok(beAxisLine && beAxisLine.color === '#f59e0b', 'TP1/BE state must update axis stop price line title=BE and color=#f59e0b');
+    engine.drawVipOverlays(tradeSpyCtx, 900, 420);
+    assert.ok(renderedLabels.some(l => l.includes('TP1') && l.includes('✓')), 'TP1 reached state must display checkmark badge on TP1');
+    assert.ok(renderedLabels.some(l => l.includes('SL→BE')), 'BE locked state must display SL→BE label');
 
     // Execute quant-worker.js in Worker sandbox to verify RVOL exclusion + RS prior close
     const workerSrc = fs.readFileSync(path.join(ROOT, 'public', 'quant-worker.js'), 'utf8');
@@ -1248,6 +1286,9 @@ async function run() {
     const qElapsedMs = Date.now() - qStart;
     assert.ok(qRes && qRes.tape && Number.isFinite(qRes.tape.cvd), 'runQuantAnalysis must analyze 6,000 trades cleanly');
     assert.ok(qElapsedMs < 500, `runQuantAnalysis on 6,000 trades must run < 500ms (took ${qElapsedMs}ms)`);
+    if (qRes.tradeSetup && qRes.tradeSetup.signalTime) {
+      assert.strictEqual(qRes.tradeSetup.signalTime, dummyCandles[dummyCandles.length - 1].time, 'Quant tradeSetup.signalTime must anchor to latest signal candle');
+    }
     YounitEngine.tradesBySymbol.delete('MPCO_SIM');
 
     // D. Server calculateIEP(aggBids, aggAsks) mathematical equivalence to rawBids/rawAsks on 1,500-order book

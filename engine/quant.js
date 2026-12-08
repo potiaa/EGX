@@ -931,7 +931,7 @@ function runQuantAnalysis({
       }
 
       const activeCandles = (candlesIntraday && candlesIntraday.length >= 3) ? candlesIntraday : (candlesDaily || []);
-      const sigIdx = activeCandles.length ? Math.max(0, activeCandles.length - 8) : -1;
+      const sigIdx = activeCandles.length ? activeCandles.length - 1 : -1;
       const signalTime = sigIdx >= 0 && activeCandles[sigIdx] ? Number(activeCandles[sigIdx].time || 0) : 0;
 
       tradeSetup = {
