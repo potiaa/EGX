@@ -1,7 +1,7 @@
 # حالة مزامنة المشروع والتحديثات الأخيرة (Project Sync Status)
 
 **تاريخ آخر تحديث:** 8 ديسمبر 2026  
-**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — محدث بإخفاء رادار التلاعب وتوسيع سطور الأوامر `?v=26.5` ورسم الصفقة الخطي النظيف `?v=26.4` ومنع التجمّد `f7f6409`)  
+**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — محدث بإصلاح عمق السوق الكامل للأسهم الجديدة `?v=26.6` وإخفاء رادار التلاعب `?v=26.5` ورسم الصفقة الخطي النظيف `?v=26.4` ومنع التجمّد `f7f6409`)  
 **المسار الفعلي المعتمد:** `C:\Users\cavo center\Desktop\REA` (ممنوع استخدام OneDrive نهائياً)  
 **مجلد النسخ الاحتياطية اليدوية:** `C:\Users\cavo center\Desktop\REA_Backups` (آخر نسخة: `REA_Backup_2026-12-07_f7f6409.zip`)  
 **المرجع التاريخي والهندسي الكامل:** [`PLATFORM_HANDOFF_HISTORY.md`](file:///C:/Users/cavo%20center/Desktop/REA/PLATFORM_HANDOFF_HISTORY.md) | **قواعد الاستمرارية:** [`AGENTS.md`](file:///C:/Users/cavo%20center/Desktop/REA/AGENTS.md) | **ملف الإعداد العام:** [`GEMINI.md`](file:///C:/Users/cavo%20center/Desktop/REA/GEMINI.md) | **قائمة متابعة المراجعة:** [`AUDIT_FIX_CHECKLIST.md`](file:///C:/Users/cavo%20center/Desktop/REA/AUDIT_FIX_CHECKLIST.md)
@@ -39,6 +39,7 @@
    - منع التجمّد في الأسهم عالية السيولة وتخفيف الحمل على `Render`: عزل لقطة `Lightstreamer COMMAND` (`update.isSnapshot()`) بتجميع `O(1)` ومنع عاصفة الـ `10,000` حدث مع تثبيت الحد الصارم `<= 6000` وإطلاق `onSnapshot` مرة واحدة، وتجميع رشقات `SSE` (`trades_batch 40ms`) + إطار الرسم `requestAnimationFrame`، واستبدال اشتراكات الـ `Watchlist` الكاملة بـ `subscribeMarketQuotes` الخفيف، وترحيل `orderFlowOnly` بالخلفية (`2500ms`)، وتسريع `analyzeTapeMicrostructure` وحساب `IEP` من `aggBids/aggAsks` و`HistoricalStore` الفوري في `/api/candles` وتوزيع مقابس الشبكة (`?v=26.3`).
    - تحويل رسم الصفقة على الشارت (`drawVipOverlays` في `public/chart-engine.js`) إلى خطوط أفقية نظيفة (`ENTRY`, `TP1`, `TP2`, `SL`) بدون مربعات أو خلفيات مظللة تغطي الشموع (`?v=26.4`).
    - إخفاء شريط `#spoofMeterCard` من بطاقة عمق السوق وتوسيع `.depth-table-wrapper` لتعويض مساحته بسطور أوامر إضافية على الكمبيوتر (`flex: 1 1 auto`) والموبايل `Honor Magic 8 Pro` (`310px` / `max-height: 235px`, `?v=26.5`).
+   - إصلاح ظهور أفضل أمر فقط (`BBO`) في الأسهم الجديدة: رفع مهلة `get_active_orders` إلى `9000ms`، وتخفيف `_depthWarmTimer` (`3000ms` للعملاء النشطين فقط)، ووسم `isBboOnly: true` مع منع تخزينه بالكاش والترقية التلقائية لدفتر الأوامر الكامل (`?v=26.6`).
 
 7. **حالة الاختبارات والاعتماد الآلي (`100% Pass`):**
    - `tests/dynamic_audit_regression_test.js` (`9/9` عقود ديناميكية قابلة لإعادة الاستخدام)، `tests/ui_ergonomics_audit.js` (`9/9`)، `tests/e2e/runner.js` (`275/275`).

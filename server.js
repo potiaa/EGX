@@ -1701,9 +1701,9 @@ const HalanBrokerage = {
       }
     }
     const dKeys = Object.keys(this.depthCache);
-    if (dKeys.length > 12) {
+    if (dKeys.length > 25) {
       dKeys.sort((a, b) => (this.depthCache[a]?.cachedAt || 0) - (this.depthCache[b]?.cachedAt || 0));
-      for (const k of dKeys.slice(0, dKeys.length - 12)) {
+      for (const k of dKeys.slice(0, dKeys.length - 25)) {
         delete this.depthCache[k];
       }
     }
@@ -3172,19 +3172,32 @@ async function fetchAndBuildAccurateDepth(cleanSym, isin) {
         ? YounitEngine.getLiveQuote(cleanSym)
         : null;
       const hasLiveBboPre = Boolean(yQPre && yQPre.bestBid > 0 && yQPre.bestAsk > 0);
-      const [orderBook, bboFallback] = await Promise.all([
-        HalanBrokerage.callTool('get_active_orders', { isin }, 4500).catch(() => null),
+      const tCallStart = Date.now();
+      let [orderBook, bboFallback] = await Promise.all([
+        HalanBrokerage.callTool('get_active_orders', { isin }, 9000).catch(() => null),
         hasLiveBboPre ? Promise.resolve(null) : HalanBrokerage.getSharedBBO(isin, 1000, 2600).catch(() => null)
       ]);
-      const rawBids = (orderBook && orderBook.bids) ? [...orderBook.bids] : [];
-      const rawAsks = (orderBook && orderBook.asks) ? [...orderBook.asks] : [];
+      const callElapsed = Date.now() - tCallStart;
+      let rawBids = (orderBook && orderBook.bids) ? [...orderBook.bids] : [];
+      let rawAsks = (orderBook && orderBook.asks) ? [...orderBook.asks] : [];
+
+      // إعادة محاولة سريعة إذا فشل الاتصال الأول عابراً في أقل من 3 ثوانٍ دون بلوغ المهلة
+      if (!rawBids.length && !rawAsks.length && callElapsed < 3000 && !isDryRunMode() && HalanBrokerage.getToken()) {
+        await new Promise(r => setTimeout(r, 250));
+        const retryOb = await HalanBrokerage.callTool('get_active_orders', { isin }, 6500).catch(() => null);
+        if (retryOb) {
+          if (retryOb.bids) rawBids = [...retryOb.bids];
+          if (retryOb.asks) rawAsks = [...retryOb.asks];
+        }
+      }
+
       const yQNow = (typeof YounitEngine !== 'undefined' && typeof YounitEngine.getLiveQuote === 'function')
         ? YounitEngine.getLiveQuote(cleanSym)
         : null;
       const bbo = (yQNow && yQNow.bestBid > 0 && yQNow.bestAsk > 0) ? null : bboFallback;
 
       if (!rawBids.length && !rawAsks.length) {
-        if (isin && HalanBrokerage.depthCache[isin]?.data) {
+        if (isin && HalanBrokerage.depthCache[isin]?.data && !HalanBrokerage.depthCache[isin].data.isBboOnly) {
           return reconcileDepthPayload(HalanBrokerage.depthCache[isin].data, cleanSym);
         }
         const ySumFb = (typeof YounitEngine !== 'undefined' && YounitEngine.summaryBySymbol)
@@ -3195,6 +3208,7 @@ async function fetchAndBuildAccurateDepth(cleanSym, isin) {
             success: true,
             symbol: cleanSym,
             isin: isin || '',
+            isBboOnly: true,
             bestBid: ySumFb.bestBid || 0,
             bestAsk: ySumFb.bestAsk || 0,
             totalBidQty: ySumFb.bidVol || 0,
@@ -3204,6 +3218,23 @@ async function fetchAndBuildAccurateDepth(cleanSym, isin) {
             rawBids: ySumFb.bestBid ? [{ price: ySumFb.bestBid, qty: ySumFb.bidVol || 0, orderNumber: 'BBO_BID' }] : [],
             rawAsks: ySumFb.bestAsk ? [{ price: ySumFb.bestAsk, qty: ySumFb.askVol || 0, orderNumber: 'BBO_ASK' }] : [],
             iep: ySumFb.iep ? { iepPrice: ySumFb.iep, iepVolume: ySumFb.iepVol || 0, iep: ySumFb.iep, iepVol: ySumFb.iepVol || 0 } : {}
+          }, cleanSym);
+        }
+        if (bbo && (bbo.hasBid || bbo.hasAsk)) {
+          return reconcileDepthPayload({
+            success: true,
+            symbol: cleanSym,
+            isin: isin || '',
+            isBboOnly: true,
+            bestBid: bbo.bestBid || 0,
+            bestAsk: bbo.bestAsk || 0,
+            totalBidQty: bbo.bidVol || 0,
+            totalAskQty: bbo.askVol || 0,
+            aggBids: bbo.bestBid ? [{ price: bbo.bestBid, qty: bbo.bidVol || 0, count: 1 }] : [],
+            aggAsks: bbo.bestAsk ? [{ price: bbo.bestAsk, qty: bbo.askVol || 0, count: 1 }] : [],
+            rawBids: bbo.bestBid ? [{ price: bbo.bestBid, qty: bbo.bidVol || 0, orderNumber: 'BBO_BID' }] : [],
+            rawAsks: bbo.bestAsk ? [{ price: bbo.bestAsk, qty: bbo.askVol || 0, orderNumber: 'BBO_ASK' }] : [],
+            iep: {}
           }, cleanSym);
         }
       }
@@ -3220,10 +3251,11 @@ async function fetchAndBuildAccurateDepth(cleanSym, isin) {
       const bestAsk = (yQNow && yQNow.bestAsk > 0) ? yQNow.bestAsk : ((bbo && bbo.hasAsk) ? bbo.bestAsk : (aggAsks[0] ? aggAsks[0].price : 0));
       const iep = HalanBrokerage.calculateIEP(aggBids, aggAsks, bestBid || bestAsk);
 
-      let built = reconcileDepthPayload({
+      const built = reconcileDepthPayload({
         success: true,
         symbol: cleanSym,
         isin,
+        isBboOnly: false,
         bestBid,
         bestAsk,
         totalBidQty,
@@ -3381,7 +3413,7 @@ const RealtimeSymbolHub = {
           serverTime: now
         });
         const prevBg = this.lastQuoteDepthBgAt.get(sym) || 0;
-        if (isEgxMarketActiveNow(now) && !isDryRunMode() && (now - prevBg >= 900)) {
+        if (isEgxMarketActiveNow(now) && !isDryRunMode() && (now - prevBg >= 3000)) {
           this.lastQuoteDepthBgAt.set(sym, now);
           const meta = this.activeDepthSymbols.get(sym);
           if (meta && meta.isin) {
@@ -3406,29 +3438,33 @@ const RealtimeSymbolHub = {
       if (isDryRunMode() || !isEgxMarketActiveNow()) return;
       const now = Date.now();
       let warmed = 0;
-      for (const [sym, info] of this.activeDepthSymbols.entries()) {
-        const hasClient = this.hasClients(sym);
-        if (!hasClient && (now - info.lastActiveAt > 15000)) {
+      const entries = Array.from(this.activeDepthSymbols.entries());
+      // التنظيف أولاً ثم تدفئة الأسهم ذات العملاء المتصلين حالياً فقط بأحدث أولوية لمنع إزاحتها بأسهم قديمة مغلقة
+      for (const [sym, info] of entries) {
+        if (!this.hasClients(sym) && (now - info.lastActiveAt > 10000)) {
           this.activeDepthSymbols.delete(sym);
-          continue;
-        }
-        if (warmed >= 2) break;
-        if (info.isin) {
-          warmed += 1;
-          this.refreshAndPushDepth(sym, info.isin).catch(() => {});
         }
       }
-    }, 1200);
+      for (let i = entries.length - 1; i >= 0; i--) {
+        const [sym, info] = entries[i];
+        if (!this.hasClients(sym) || !info || !info.isin) continue;
+        warmed += 1;
+        this.refreshAndPushDepth(sym, info.isin).catch(() => {});
+        if (warmed >= 2) break;
+      }
+    }, 3000);
     if (this._depthWarmTimer.unref) this._depthWarmTimer.unref();
   },
 
   markActiveSymbol(sym, isin) {
     if (!sym) return;
-    const prev = this.activeDepthSymbols.get(sym) || { isin: null, lastActiveAt: 0, lastDepthSig: '' };
+    const prev = this.activeDepthSymbols.get(sym) || { isin: null, lastActiveAt: 0, lastDepthSig: '', hasFullDepth: false };
+    this.activeDepthSymbols.delete(sym);
     this.activeDepthSymbols.set(sym, {
       isin: isin || prev.isin || null,
       lastActiveAt: Date.now(),
-      lastDepthSig: prev.lastDepthSig || ''
+      lastDepthSig: prev.lastDepthSig || '',
+      hasFullDepth: Boolean(prev.hasFullDepth)
     });
     if (this.activeDepthSymbols.size > 15) {
       const oldest = this.activeDepthSymbols.keys().next().value;
@@ -3502,11 +3538,15 @@ const RealtimeSymbolHub = {
     if (!isin || !HalanBrokerage.getToken()) return null;
     const depth = await fetchAndBuildAccurateDepth(sym, isin).catch(() => null);
     if (!depth) return null;
+    const info = this.activeDepthSymbols.get(sym);
+    if (depth.isBboOnly && ((info && info.hasFullDepth) || (HalanBrokerage.depthCache[isin]?.data && !HalanBrokerage.depthCache[isin].data.isBboOnly))) {
+      return HalanBrokerage.depthCache[isin]?.data || depth;
+    }
+    if (!depth.isBboOnly && info) info.hasFullDepth = true;
     if (this.hasClients(sym)) {
       const topBid = depth.aggBids?.[0] ? `${depth.aggBids[0].price}:${depth.aggBids[0].qty}` : '';
       const topAsk = depth.aggAsks?.[0] ? `${depth.aggAsks[0].price}:${depth.aggAsks[0].qty}` : '';
-      const sig = `${depth.totalBidQty}_${depth.totalAskQty}_${depth.bestBid}_${depth.bestAsk}_${depth.aggBids?.length || 0}_${depth.aggAsks?.length || 0}_${topBid}_${topAsk}`;
-      const info = this.activeDepthSymbols.get(sym);
+      const sig = `${depth.isBboOnly ? 'BBO' : 'FULL'}_${depth.totalBidQty}_${depth.totalAskQty}_${depth.bestBid}_${depth.bestAsk}_${depth.aggBids?.length || 0}_${depth.aggAsks?.length || 0}_${topBid}_${topAsk}`;
       if (!info || info.lastDepthSig !== sig) {
         if (info) info.lastDepthSig = sig;
         this.broadcast(sym, 'depth', {
@@ -3515,7 +3555,7 @@ const RealtimeSymbolHub = {
             receivedAt: Date.now(),
             ageMs: 0,
             isStale: false,
-            source: 'HALAN_DEPTH_STREAM',
+            source: depth.isBboOnly ? 'YOUNIT_BBO_FALLBACK' : 'HALAN_DEPTH_STREAM',
             status: isEgxMarketActiveNow() ? 'LIVE' : 'CLOSED_SNAPSHOT'
           }
         });
@@ -5402,9 +5442,9 @@ const server = http.createServer(async (req, res) => {
       RealtimeSymbolHub.markActiveSymbol(cleanSym, isin);
       const nowMs = Date.now();
       const marketActiveNow = isEgxMarketActiveNow(nowMs);
-      const maxSvrTtlMs = marketActiveNow ? 1200 : 45000;
+      const maxSvrTtlMs = marketActiveNow ? 2500 : 45000;
       const cachedDepthEntry = isin ? HalanBrokerage.depthCache[isin] : null;
-      if (cachedDepthEntry && cachedDepthEntry.data && (nowMs - cachedDepthEntry.cachedAt < maxSvrTtlMs)) {
+      if (cachedDepthEntry && cachedDepthEntry.data && !cachedDepthEntry.data.isBboOnly && (nowMs - cachedDepthEntry.cachedAt < maxSvrTtlMs)) {
         const fastData = reconcileDepthPayload({ ...cachedDepthEntry.data }, cleanSym);
         const ramFast = SessionRamStore.stocks.get(cleanSym);
         if (ramFast && ramFast.orderFlow) fastData.orderFlow = ramFast.orderFlow;
@@ -5416,7 +5456,7 @@ const server = http.createServer(async (req, res) => {
           source: 'HALAN_DEPTH_FAST',
           status: marketActiveNow ? 'LIVE' : 'CLOSED_SNAPSHOT'
         };
-        if (marketActiveNow && fastAgeMs >= 750 && !isDryRunMode()) {
+        if (marketActiveNow && fastAgeMs >= 1800 && !isDryRunMode()) {
           RealtimeSymbolHub.refreshAndPushDepth(cleanSym, isin).catch(() => {});
         }
         sendJsonResponse(req, res, 200, fastData);
@@ -5433,7 +5473,7 @@ const server = http.createServer(async (req, res) => {
           receivedAt: Date.now(),
           ageMs: depthAgeMs,
           isStale: depthIsStale,
-          source: 'HALAN_DEPTH',
+          source: payload?.isBboOnly ? 'YOUNIT_BBO_FALLBACK' : 'HALAN_DEPTH',
           status: depthIsStale ? 'STALE' : (marketActiveNow ? 'LIVE' : 'CLOSED_SNAPSHOT')
         }
       });
@@ -5462,6 +5502,7 @@ const server = http.createServer(async (req, res) => {
           success: true,
           symbol: cleanSym,
           isin: isin || '',
+          isBboOnly: true,
           bestBid: ySum.bestBid || 0,
           bestAsk: ySum.bestAsk || 0,
           spread,
@@ -5472,7 +5513,14 @@ const server = http.createServer(async (req, res) => {
           aggAsks: ySum.bestAsk ? [{ price: ySum.bestAsk, qty: ySum.askVol || 0, count: 1, ordersCount: 1 }] : [],
           rawBids: ySum.bestBid ? [{ price: ySum.bestBid, qty: ySum.bidVol || 0, orderNumber: 'BBO_BID' }] : [],
           rawAsks: ySum.bestAsk ? [{ price: ySum.bestAsk, qty: ySum.askVol || 0, orderNumber: 'BBO_ASK' }] : [],
-          iep: ySum.iep ? { iepPrice: ySum.iep, iepVolume: ySum.iepVol || 0, iep: ySum.iep, iepVol: ySum.iepVol || 0 } : {}
+          iep: ySum.iep ? { iepPrice: ySum.iep, iepVolume: ySum.iepVol || 0, iep: ySum.iep, iepVol: ySum.iepVol || 0 } : {},
+          dataFreshness: {
+            receivedAt: Date.now(),
+            ageMs: 0,
+            isStale: false,
+            source: 'YOUNIT_BBO_FALLBACK',
+            status: isEgxMarketActiveNow() ? 'LIVE' : 'CLOSED_SNAPSHOT'
+          }
         };
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify(yPayload));

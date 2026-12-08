@@ -456,7 +456,7 @@ async function run() {
       querySelectorAll() { return []; },
       querySelector() { return null; }
     });
-    ['spoofMeterCard', 'spoofFillVal', 'spoofPullVal', 'spoofFillBar', 'spoofPullBar', 'spoofTrapAlert', 'aiSignalText', 'aiGradeBadge', 'tradesGridBody', 'tradesBadgeCount', 'depthGridBody', 'totalBidsCount', 'totalAsksCount', 'depthSpreadLabel', 'powerBidBar', 'powerAskBar', 'proPaceBadge'].forEach(id => domNodes.set(id, mkDomNode(id)));
+    ['spoofMeterCard', 'spoofFillVal', 'spoofPullVal', 'spoofFillBar', 'spoofPullBar', 'spoofTrapAlert', 'aiSignalText', 'aiGradeBadge', 'tradesGridBody', 'tradesBadgeCount', 'depthGridBody', 'depthLevelsBadge', 'totalBidsCount', 'totalAsksCount', 'depthSpreadLabel', 'powerBidBar', 'powerAskBar', 'proPaceBadge'].forEach(id => domNodes.set(id, mkDomNode(id)));
 
     const fetchUrls = [];
     const appSandbox = {
@@ -499,24 +499,47 @@ async function run() {
     };
     appSandbox.globalThis = appSandbox;
     vm.createContext(appSandbox);
-    vm.runInContext(appSrc + '\nthis.__testExports = { hideSpoofMeterCard, clearIndexDepthAndTrades, selectStockForChart, renderDepthBook, setAllStocks: (arr) => { allStocks = arr; } };', appSandbox);
+    vm.runInContext(appSrc + '\nthis.__testExports = { hideSpoofMeterCard, clearIndexDepthAndTrades, selectStockForChart, renderDepthBook, isFullDepthPayloadClient, setAllStocks: (arr) => { allStocks = arr; } };', appSandbox);
     assert.strictEqual(typeof appSandbox.__testExports.hideSpoofMeterCard, 'function', 'hideSpoofMeterCard must be a top-level function');
     appSandbox.__testExports.setAllStocks([{ symbol: 'ETEL', cleanSymbol: 'ETEL', price: 38.5, change: 1.5, open: 38, high: 39, low: 37.9, volume: 100000 }]);
     appSandbox.__testExports.hideSpoofMeterCard();
     appSandbox.__testExports.clearIndexDepthAndTrades();
-    appSandbox.__testExports.renderDepthBook({
+    const bboOnlyPayload = {
       symbol: 'ETEL',
+      isBboOnly: true,
       bestBid: 38.5,
       bestAsk: 38.6,
       totalBidQty: 10000,
       totalAskQty: 8000,
       orderFlow: { fillRatePct: 99, spoofIndexPct: 1, matchedQty: 9900, withdrawnQty: 100, totalEvents: 50 },
-      aggBids: [{ price: 38.5, qty: 10000, count: 2 }],
-      aggAsks: [{ price: 38.6, qty: 8000, count: 1 }]
-    });
+      aggBids: [{ price: 38.5, qty: 10000, count: 1 }],
+      aggAsks: [{ price: 38.6, qty: 8000, count: 1 }],
+      rawBids: [{ price: 38.5, qty: 10000, orderNumber: 'BBO_BID' }],
+      rawAsks: [{ price: 38.6, qty: 8000, orderNumber: 'BBO_ASK' }]
+    };
+    assert.strictEqual(appSandbox.__testExports.isFullDepthPayloadClient(bboOnlyPayload), false, '1-row BBO fallback must NOT be classified as full depth');
+    appSandbox.__testExports.renderDepthBook(bboOnlyPayload);
+    assert.strictEqual(domNodes.get('depthLevelsBadge').innerText, 'أفضل سعر (جاري تحميل العمق...)', 'BBO fallback preview must clearly indicate depth is still loading');
     const spoofCardNode = domNodes.get('spoofMeterCard');
     assert.strictEqual(spoofCardNode.classList.contains('hidden'), true, 'spoofMeterCard must remain hidden in depth book even when orderFlow exists');
     assert.strictEqual(spoofCardNode.getAttribute('aria-hidden'), 'true', 'spoofMeterCard aria-hidden must remain true');
+    const fullBookPayload = {
+      symbol: 'ETEL',
+      isBboOnly: false,
+      bestBid: 38.5,
+      bestAsk: 38.6,
+      totalBidQty: 15000,
+      totalAskQty: 12000,
+      aggBids: [{ price: 38.5, qty: 10000, count: 2 }, { price: 38.45, qty: 5000, count: 1 }],
+      aggAsks: [{ price: 38.6, qty: 8000, count: 1 }, { price: 38.65, qty: 4000, count: 2 }]
+    };
+    assert.strictEqual(appSandbox.__testExports.isFullDepthPayloadClient(fullBookPayload), true, 'Multi-level order book must be classified as full depth');
+    appSandbox.__testExports.renderDepthBook(fullBookPayload);
+    assert.strictEqual(domNodes.get('depthLevelsBadge').innerText, 'الكل (2)', 'Full order book must display total levels count');
+
+    const svrDepthSrc = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+    assert.ok(svrDepthSrc.includes("callTool('get_active_orders', { isin }, 9000)"), 'fetchAndBuildAccurateDepth must allow 9000ms for full Halan order book');
+    assert.ok(svrDepthSrc.includes('isBboOnly: true') && svrDepthSrc.includes('!this.hasClients(sym)'), 'Server must tag BBO-only fallback and prioritize active SSE clients in _depthWarmTimer');
     appSandbox.__testExports.selectStockForChart('egx:etel');
     assert.strictEqual(storageMap.get('egx_last_symbol'), 'ETEL', 'selectStockForChart must normalize and store selected stock symbol');
     assert.ok(fetchUrls.some(u => u.includes('/api/candles') && u.includes('ETEL')), 'selectStockForChart must trigger candles fetch for selected stock');

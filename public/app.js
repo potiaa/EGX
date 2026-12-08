@@ -147,6 +147,20 @@ let _streamFlushTimer = null;
 let _streamFlushIsRaf = false;
 let _tradesBackfillTimer = null;
 let _tradesBackfillInFlightSym = '';
+let _depthRetryTimer = null;
+let _depthRetryCount = 0;
+
+function isFullDepthPayloadClient(d) {
+  if (!d || d.isBboOnly) return false;
+  const aggB = d.aggBids || d.bids || [];
+  const aggA = d.aggAsks || d.asks || [];
+  if (aggB.length > 1 || aggA.length > 1) return true;
+  const rawB0 = d.rawBids && d.rawBids[0];
+  const rawA0 = d.rawAsks && d.rawAsks[0];
+  if (rawB0 && rawB0.orderNumber && rawB0.orderNumber !== 'BBO_BID') return true;
+  if (rawA0 && rawA0.orderNumber && rawA0.orderNumber !== 'BBO_ASK') return true;
+  return false;
+}
 
 function clearPendingStreamFlushClient() {
   if (_streamFlushTimer != null) {
@@ -369,8 +383,14 @@ function connectSymbolRealtimeStream(sym) {
         const activeClean = (currentChartSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
         if (msgSym !== activeClean) return;
         isSymbolSseConnected = true;
+        // لا نسمح للقطة أفضل سعر أحادية (BBO فقط) بالكتابة فوق دفتر أوامر كامل متاح بالفعل أو بحفظها في الكاش
+        if (depth.isBboOnly && isFullDepthPayloadClient(lastDepthData) && String(lastDepthData.symbol || '').toUpperCase() === activeClean) {
+          return;
+        }
         lastDepthData = depth;
-        getClientSymbolCache(activeClean).depth = depth;
+        if (!depth.isBboOnly) {
+          getClientSymbolCache(activeClean).depth = depth;
+        }
         renderDepthBook(depth);
         renderAuctionIEP(depth);
         detectOrderFlowChanges(depth, activeClean);
@@ -555,6 +575,11 @@ function resetSymbolRequests() {
     _tradesBackfillTimer = null;
   }
   _tradesBackfillInFlightSym = '';
+  if (_depthRetryTimer) {
+    clearTimeout(_depthRetryTimer);
+    _depthRetryTimer = null;
+  }
+  _depthRetryCount = 0;
   if (_tfPrefetchTimer) {
     clearTimeout(_tfPrefetchTimer);
     _tfPrefetchTimer = null;
@@ -954,7 +979,7 @@ function startApplication() {
   refreshDepthBook();
   setInterval(() => {
     if (!shouldRunSmartPoll('depth', 60000)) return;
-    if (!isSymbolSseConnected || !lastDepthData) refreshDepthBook();
+    if (!isSymbolSseConnected || !lastDepthData || lastDepthData.isBboOnly) refreshDepthBook();
   }, 1500);
 
   // 3. تحديث شريط الصفقات المنفذة (فوري عبر SSE + مطابقة دورية مضمونة)
@@ -3815,7 +3840,7 @@ function clearIndexDepthAndTrades() {
   tagEls.forEach(el => { el.innerText = 'حسابي لحظي للمؤشر'; });
 }
 
-// 2. تحديث دفتر الأوامر وعمق السوق (Depth) كل 2.5 ثانية في مسار مستقل مع حماية ضد التداخل والتذبذب
+// 2. تحديث دفتر الأوامر وعمق السوق (Depth) بموثوقية كاملة والترقية التلقائية من أفضل سعر إلى كامل المستويات
 async function refreshDepthBook() {
   const sym = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
   if (isIndexSymbol(sym)) {
@@ -3826,16 +3851,34 @@ async function refreshDepthBook() {
   isFetchingDepth = true;
   const reqSeq = symbolSwitchSeq;
   try {
-    const res = await fetchWithTimeout(`/api/halan/depth?symbol=${encodeURIComponent(sym)}`, { signal: getSymbolSignal() }, 6000).then(r => r.json()).catch(() => null);
+    const res = await fetchWithTimeout(`/api/halan/depth?symbol=${encodeURIComponent(sym)}`, { signal: getSymbolSignal() }, 11000).then(r => r.json()).catch(() => null);
     const activeClean = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
     if (sym !== activeClean || reqSeq !== symbolSwitchSeq) return;
     if (res && res.symbol && res.symbol.toUpperCase() !== activeClean.toUpperCase()) return;
     if (res && (res.success || res.aggBids || res.aggAsks)) {
+      const hasFullAlready = Boolean(isFullDepthPayloadClient(lastDepthData) && String(lastDepthData.symbol || '').toUpperCase() === activeClean.toUpperCase());
+      if (res.isBboOnly && hasFullAlready) {
+        return;
+      }
       lastDepthData = res;
-      getClientSymbolCache(sym).depth = res;
+      if (!res.isBboOnly) {
+        _depthRetryCount = 0;
+        getClientSymbolCache(sym).depth = res;
+      }
       renderDepthBook(res);
       renderAuctionIEP(res);
       detectOrderFlowChanges(res, sym);
+      if (res.isBboOnly && _depthRetryCount < 2) {
+        _depthRetryCount += 1;
+        if (_depthRetryTimer) clearTimeout(_depthRetryTimer);
+        _depthRetryTimer = setTimeout(() => {
+          _depthRetryTimer = null;
+          const nowSym = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
+          if (nowSym === sym && reqSeq === symbolSwitchSeq && (!lastDepthData || lastDepthData.isBboOnly)) {
+            refreshDepthBook();
+          }
+        }, 1500);
+      }
     } else {
       const tbody = document.getElementById('depthGridBody');
       if (tbody && (!lastDepthData || !lastDepthData.aggBids?.length)) {
@@ -4155,7 +4198,9 @@ function renderDepthBook(data) {
   const rowCount = Math.max(bids.length, asks.length);
   const depthBadgeEl = document.getElementById('depthLevelsBadge');
   if (depthBadgeEl) {
-    depthBadgeEl.innerText = rowCount > 0 ? `الكل (${rowCount})` : 'الكل';
+    depthBadgeEl.innerText = data.isBboOnly
+      ? 'أفضل سعر (جاري تحميل العمق...)'
+      : (rowCount > 0 ? `الكل (${rowCount})` : 'الكل');
   }
   if (rowCount === 0) {
     if (tbody) tbody.innerHTML = '<tr><td colspan="4" class="empty-depth">لا توجد أوامر نشطة حالياً</td></tr>';
