@@ -6180,7 +6180,7 @@ body {
   background: rgba(15, 23, 42, 0.5) !important;
   border: 1px solid rgba(255, 255, 255, 0.06) !important;
   border-radius: 6px !important;
-  display: flex !important;
+  display: none !important;
   flex-direction: column !important;
   gap: 4px !important;
 }
@@ -11149,6 +11149,38 @@ html body .alpha-row.is-active-stock::before {
   color: var(--ink-muted, var(--text-muted));
   opacity: 0.9;
   margin-right: 3px;
+}
+
+/* Reclaim #spoofMeterCard vertical space for extra Order Book rows on Desktop & Mobile */
+#spoofMeterCard,
+.spoof-meter-card {
+  display: none !important;
+}
+
+@media (min-width: 769px) {
+  html body .depth-main-card .depth-table-wrapper {
+    flex: 1 1 auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow-y: auto !important;
+  }
+}
+
+@media (max-width: 768px) {
+  html body .trading-subcol.trading-depth-col {
+    height: 310px !important;
+    min-height: 310px !important;
+    max-height: 310px !important;
+  }
+
+  html body .depth-main-card .depth-table-wrapper {
+    flex: 1 1 auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: 235px !important;
+    overflow-y: auto !important;
+  }
 }
 
 

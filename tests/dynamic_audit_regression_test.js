@@ -448,7 +448,9 @@ async function run() {
         toggle(c, f) { if (f) this._s.add(c); else this._s.delete(c); },
         contains(c) { return this._s.has(c); }
       },
-      setAttribute() {},
+      _attrs: new Map(),
+      setAttribute(k, v) { this._attrs.set(k, String(v)); },
+      getAttribute(k) { return this._attrs.has(k) ? this._attrs.get(k) : null; },
       scrollIntoView() {},
       addEventListener() {},
       querySelectorAll() { return []; },
@@ -497,11 +499,24 @@ async function run() {
     };
     appSandbox.globalThis = appSandbox;
     vm.createContext(appSandbox);
-    vm.runInContext(appSrc + '\nthis.__testExports = { hideSpoofMeterCard, clearIndexDepthAndTrades, selectStockForChart, setAllStocks: (arr) => { allStocks = arr; } };', appSandbox);
+    vm.runInContext(appSrc + '\nthis.__testExports = { hideSpoofMeterCard, clearIndexDepthAndTrades, selectStockForChart, renderDepthBook, setAllStocks: (arr) => { allStocks = arr; } };', appSandbox);
     assert.strictEqual(typeof appSandbox.__testExports.hideSpoofMeterCard, 'function', 'hideSpoofMeterCard must be a top-level function');
     appSandbox.__testExports.setAllStocks([{ symbol: 'ETEL', cleanSymbol: 'ETEL', price: 38.5, change: 1.5, open: 38, high: 39, low: 37.9, volume: 100000 }]);
     appSandbox.__testExports.hideSpoofMeterCard();
     appSandbox.__testExports.clearIndexDepthAndTrades();
+    appSandbox.__testExports.renderDepthBook({
+      symbol: 'ETEL',
+      bestBid: 38.5,
+      bestAsk: 38.6,
+      totalBidQty: 10000,
+      totalAskQty: 8000,
+      orderFlow: { fillRatePct: 99, spoofIndexPct: 1, matchedQty: 9900, withdrawnQty: 100, totalEvents: 50 },
+      aggBids: [{ price: 38.5, qty: 10000, count: 2 }],
+      aggAsks: [{ price: 38.6, qty: 8000, count: 1 }]
+    });
+    const spoofCardNode = domNodes.get('spoofMeterCard');
+    assert.strictEqual(spoofCardNode.classList.contains('hidden'), true, 'spoofMeterCard must remain hidden in depth book even when orderFlow exists');
+    assert.strictEqual(spoofCardNode.getAttribute('aria-hidden'), 'true', 'spoofMeterCard aria-hidden must remain true');
     appSandbox.__testExports.selectStockForChart('egx:etel');
     assert.strictEqual(storageMap.get('egx_last_symbol'), 'ETEL', 'selectStockForChart must normalize and store selected stock symbol');
     assert.ok(fetchUrls.some(u => u.includes('/api/candles') && u.includes('ETEL')), 'selectStockForChart must trigger candles fetch for selected stock');
@@ -746,7 +761,9 @@ async function run() {
         contains(c) { return this._s.has(c); }
       },
       getBoundingClientRect: () => ({ width: 260, height: 150, top: 100, left: 40, bottom: 250 }),
-      setAttribute() {},
+      _attrs: new Map(),
+      setAttribute(k, v) { this._attrs.set(k, String(v)); },
+      getAttribute(k) { return this._attrs.has(k) ? this._attrs.get(k) : null; },
       getAttribute() { return ''; },
       scrollIntoView() {},
       addEventListener() {},

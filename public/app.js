@@ -4089,7 +4089,7 @@ function renderDepthBook(data) {
   if (totalBidsEl) totalBidsEl.innerText = totBid.toLocaleString();
   if (totalAsksEl) totalAsksEl.innerText = totAsk.toLocaleString();
 
-  // Feature 4: تحديث وتفعيل رادار التلاعب ونسبة التنفيذ الحقيقي تلقائياً عند توفر تدفق الأوامر
+  // Feature 4: إبقاء شريط رادار التلاعب مخفياً في بطاقة عمق السوق لتعويض مساحته بسطور أوامر إضافية مع تحديث القيم بالخلفية
   const spoofCardEl = document.getElementById('spoofMeterCard');
   const fillValEl = document.getElementById('spoofFillVal');
   const pullValEl = document.getElementById('spoofPullVal');
@@ -4097,19 +4097,14 @@ function renderDepthBook(data) {
   const pullBarEl = document.getElementById('spoofPullBar');
   const trapAlertEl = document.getElementById('spoofTrapAlert');
 
+  if (spoofCardEl) {
+    spoofCardEl.classList.add('hidden');
+    spoofCardEl.setAttribute('aria-hidden', 'true');
+  }
   if (fillValEl && pullValEl && fillBarEl && pullBarEl) {
     const of = data.orderFlow;
     const hasFlow = Boolean(of && ((Number(of.matchedQty || 0) + Number(of.withdrawnQty || 0)) > 0 || Number(of.totalPlacedQty || 0) > 0 || Number(of.totalEvents || 0) > 0));
     const hasBook = totBid > 0 || totAsk > 0;
-    if (spoofCardEl) {
-      if (hasFlow) {
-        spoofCardEl.classList.remove('hidden');
-        spoofCardEl.setAttribute('aria-hidden', 'false');
-      } else {
-        spoofCardEl.classList.add('hidden');
-        spoofCardEl.setAttribute('aria-hidden', 'true');
-      }
-    }
     if (!hasFlow && !hasBook) {
       fillValEl.innerText = '--';
       pullValEl.innerText = '--';
