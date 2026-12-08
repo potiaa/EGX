@@ -371,6 +371,38 @@ async function run() {
     assert.ok(r.to >= candles.length - 1, 'Mobile Ichimoku logical range must frame latest real candles');
     assert.ok(r.to <= candles.length + 15, 'Mobile Ichimoku logical range must not push real candles off-screen for +26 future bars');
 
+    // Clean line-only trade setup overlay: zero fillRect/strokeRect boxes over candles + aligned labels
+    engine.activeIndicators = {};
+    engine.quantOverlayData = null;
+    engine.setData(candles, false, 'D', 'COMI');
+    engine.setTradeSetupOverlay({ entry: 25.25, tp1: 29.92, tp2: 34.50, sl: 20.72, netTp1Pct: 18.5, rrRatio: 2.1, riskPct: 17.94 });
+    let tradeFillRects = 0;
+    let tradeStrokeRects = 0;
+    let tradeMoveTos = 0;
+    let sawRightAlign = false;
+    const renderedLabels = [];
+    const tradeSpyCtx = new Proxy({
+      measureText: (t) => ({ width: String(t || '').length * 6 }),
+      createLinearGradient: () => ({ addColorStop() {} }),
+      fillRect: () => { tradeFillRects++; },
+      strokeRect: () => { tradeStrokeRects++; },
+      moveTo: () => { tradeMoveTos++; },
+      fillText: (txt) => {
+        if (tradeSpyCtx.textAlign === 'right') sawRightAlign = true;
+        renderedLabels.push(String(txt));
+      }
+    }, {
+      get(target, prop) { return (prop in target) ? target[prop] : () => {}; }
+    });
+    engine.drawVipOverlays(tradeSpyCtx, 900, 420);
+    assert.strictEqual(tradeFillRects, 0, 'Trade setup overlay must NOT draw filled boxes covering candles');
+    assert.strictEqual(tradeStrokeRects, 0, 'Trade setup overlay must NOT draw bordered boxes covering candles');
+    assert.ok(tradeMoveTos >= 4, 'Trade setup overlay must draw horizontal level lines (ENTRY, TP1, SL, TP2)');
+    assert.strictEqual(sawRightAlign, true, 'Trade level inline labels must explicitly set textAlign="right"');
+    assert.ok(renderedLabels.some(l => l.includes('ENTRY')), 'Trade overlay must render ENTRY line label');
+    assert.ok(renderedLabels.some(l => l.includes('TP1')), 'Trade overlay must render TP1 line label');
+    assert.ok(renderedLabels.some(l => l.includes('SL')), 'Trade overlay must render SL line label');
+
     // Execute quant-worker.js in Worker sandbox to verify RVOL exclusion + RS prior close
     const workerSrc = fs.readFileSync(path.join(ROOT, 'public', 'quant-worker.js'), 'utf8');
     const wPosted = [];
@@ -907,49 +939,56 @@ async function run() {
     assert.strictEqual(fastCairoParts(tAfternoon2).dateStr, '2026-12-06', 'Afternoon trade parsed at 23:45 Cairo must stay on 2026-12-06');
     assert.ok(tMorning1 < tMorning2 && tMorning2 < tAfternoon1 && tAfternoon1 < tAfternoon2, 'Chronological timestamps must remain strictly ascending');
 
-    // B. Ticket tie-break & compareTradesDesc + onEndOfSnapshot + onTrade listener
+    // B. Ticket tie-break & compareTradesDesc + onEndOfSnapshot + onTrade listener (clock pinned to post-close 21:00 UTC so intraday strings are valid 24/7)
     YounitEngine.tradesBySymbol.delete('ORDER_TEST');
     const pushedTrades = [];
     const unsubTrade = YounitEngine.onTrade((sym, trade) => {
       if (sym === 'ORDER_TEST') pushedTrades.push(trade.orderNumber);
     });
 
-    const ingestMock = (ticket, hhmmss, price, qty, tx) => YounitEngine.handleTradeUpdate('ORDER_TEST', {
-      getValue: (k) => ({
-        command: 'ADD',
-        m_TicketNumber: ticket,
-        m_TradePrice: String(price),
-        m_TradeVolume: String(qty),
-        m_LastUpdated: hhmmss,
-        TransactionType: tx
-      }[k] || '')
-    });
+    const realDateNowB = Date.now;
+    Date.now = () => Date.UTC(2026, 11, 8, 21, 0, 0);
+    try {
+      const ingestMock = (ticket, hhmmss, price, qty, tx) => YounitEngine.handleTradeUpdate('ORDER_TEST', {
+        getValue: (k) => ({
+          command: 'ADD',
+          m_TicketNumber: ticket,
+          m_TradePrice: String(price),
+          m_TradeVolume: String(qty),
+          m_LastUpdated: hhmmss,
+          TransactionType: tx
+        }[k] || '')
+      });
 
-    // Deliberately ingest out of order across snapshot
-    ingestMock('30025', '082615', 125.98, 30, 'S');
-    ingestMock('77361', '094421', 125.67, 66, 'B');
-    ingestMock('77364', '094421', 125.70, 43, 'B');
-    ingestMock('155059', '120920', 124.80, 1046, 'B');
-    ingestMock('39070', '083923', 125.90, 55, 'B');
-    ingestMock('77362', '094421', 125.67, 8, 'B');
+      // Deliberately ingest out of order across snapshot
+      ingestMock('30025', '082615', 125.98, 30, 'S');
+      ingestMock('77361', '094421', 125.67, 66, 'B');
+      ingestMock('77364', '094421', 125.70, 43, 'B');
+      ingestMock('155059', '120920', 124.80, 1046, 'B');
+      ingestMock('39070', '083923', 125.90, 55, 'B');
+      ingestMock('77362', '094421', 125.67, 8, 'B');
 
-    const buf = YounitEngine.tradesBySymbol.get('ORDER_TEST');
-    assert.ok(buf, 'ORDER_TEST buffer must exist');
-    buf.snapshotComplete = true;
-    const sortedSnap = YounitEngine._getSortedTrades(buf);
-    assert.deepStrictEqual(
-      sortedSnap.map(t => t.orderNumber),
-      ['155059', '77364', '77362', '77361', '39070', '30025'],
-      'Snapshot must sort strictly descending by time then numeric ticket ID'
-    );
+      const buf = YounitEngine.tradesBySymbol.get('ORDER_TEST');
+      assert.ok(buf, 'ORDER_TEST buffer must exist');
+      buf.snapshotComplete = true;
+      const sortedSnap = YounitEngine._getSortedTrades(buf);
+      assert.deepStrictEqual(
+        sortedSnap.map(t => t.orderNumber),
+        ['155059', '77364', '77362', '77361', '39070', '30025'],
+        'Snapshot must sort strictly descending by time then numeric ticket ID'
+      );
 
-    // Real-time incremental push after snapshot must emit via onTrade and land at index 0
-    ingestMock('165258', '122958', 126.10, 500, 'B');
-    unsubTrade();
-    const afterLive = YounitEngine._getSortedTrades(buf);
-    assert.strictEqual(afterLive[0].orderNumber, '165258', 'Newest live trade must land at index 0');
-    assert.ok(pushedTrades.includes('165258'), 'YounitEngine.onTrade must push newly ingested trade immediately');
-    assert.strictEqual(afterLive[0].tick, 1, 'Uptick vs previous chronological trade (124.80 -> 126.10) must compute tick=+1');
+      // Real-time incremental push after snapshot must emit via onTrade and land at index 0
+      ingestMock('165258', '122958', 126.10, 500, 'B');
+      unsubTrade();
+      const afterLive = YounitEngine._getSortedTrades(buf);
+      assert.strictEqual(afterLive[0].orderNumber, '165258', 'Newest live trade must land at index 0');
+      assert.ok(pushedTrades.includes('165258'), 'YounitEngine.onTrade must push newly ingested trade immediately');
+      assert.strictEqual(afterLive[0].tick, 1, 'Uptick vs previous chronological trade (124.80 -> 126.10) must compute tick=+1');
+    } finally {
+      unsubTrade();
+      Date.now = realDateNowB;
+    }
     YounitEngine.tradesBySymbol.delete('ORDER_TEST');
 
     // C. Client mergeAndSortTradesClient + formatPriceDecimalsClient penny-stock 3 decimals
@@ -1025,63 +1064,73 @@ async function run() {
     const { YounitEngine } = require(path.join(ROOT, 'engine', 'younit'));
     const { runQuantAnalysis } = require(path.join(ROOT, 'engine', 'quant'));
 
-    // A. Simulate 10,000-trade unordered Lightstreamer snapshot (e.g. MPCO 116.1M volume)
+    // A. Simulate 10,000-trade unordered Lightstreamer snapshot (e.g. MPCO 116.1M volume) — pinned post-close clock
     YounitEngine.tradesBySymbol.delete('MPCO_SIM');
     let liveTradeEmits = 0;
     let snapEmits = 0;
     const unsubTrade = YounitEngine.onTrade((sym) => { if (sym === 'MPCO_SIM') liveTradeEmits++; });
     const unsubSnap = YounitEngine.onSnapshot((sym) => { if (sym === 'MPCO_SIM') snapEmits++; });
 
-    const tStart = Date.now();
-    for (let i = 0; i < 10000; i++) {
-      // Pseudo-shuffled across 10:00:00 (08:00:00 UTC) -> 14:29:59 (12:29:59 UTC)
-      const seq = (i * 7919) % 10000;
-      const totSec = 8 * 3600 + Math.floor((seq / 10000) * 16199);
-      const hh = String(Math.floor(totSec / 3600)).padStart(2, '0');
-      const mm = String(Math.floor((totSec % 3600) / 60)).padStart(2, '0');
-      const ss = String(totSec % 60).padStart(2, '0');
+    const realDateNow9 = Date.now;
+    const tStart = realDateNow9();
+    let elapsedSnapMs = 0;
+    let simBuf = null;
+    Date.now = () => Date.UTC(2026, 11, 8, 21, 0, 0);
+    try {
+      for (let i = 0; i < 10000; i++) {
+        // Pseudo-shuffled across 10:00:00 (08:00:00 UTC) -> 14:29:59 (12:29:59 UTC)
+        const seq = (i * 7919) % 10000;
+        const totSec = 8 * 3600 + Math.floor((seq / 10000) * 16199);
+        const hh = String(Math.floor(totSec / 3600)).padStart(2, '0');
+        const mm = String(Math.floor((totSec % 3600) / 60)).padStart(2, '0');
+        const ss = String(totSec % 60).padStart(2, '0');
+        YounitEngine.handleTradeUpdate('MPCO_SIM', {
+          isSnapshot: () => true,
+          getValue: (k) => ({
+            command: 'ADD',
+            m_TicketNumber: String(100000 + seq),
+            m_TradePrice: seq % 2 === 0 ? '2.08' : '2.07',
+            m_TradeVolume: String(1000 + (seq % 500)),
+            m_LastUpdated: `${hh}${mm}${ss}`,
+            TransactionType: seq % 2 === 0 ? 'B' : 'S'
+          }[k] || '')
+        });
+      }
+      assert.strictEqual(liveTradeEmits, 0, 'Snapshot ingestion must emit 0 per-trade onTrade SSE storms');
+
+      simBuf = YounitEngine.tradesBySymbol.get('MPCO_SIM');
+      assert.ok(simBuf, 'MPCO_SIM buffer must be created');
+      assert.strictEqual(simBuf.totalTradesCount, 10000, 'Must retain exact 10,000 totalTradesCount');
+      assert.ok(simBuf.trades.length <= YounitEngine.MAX_TRADES_BUFFER, 'Buffer must stay strictly <= MAX_TRADES_BUFFER even mid-snapshot');
+      YounitEngine._finalizeSnapshot('MPCO_SIM');
+      const sortedTop = YounitEngine._getSortedTrades(simBuf);
+      elapsedSnapMs = realDateNow9() - tStart;
+      assert.strictEqual(snapEmits, 1, 'onEndOfSnapshot must emit snapshot event once');
+      assert.strictEqual(simBuf.trades.length, 6000, 'Snapshot must retain newest 6,000 trades after finalizing');
+      assert.strictEqual(sortedTop[0].orderNumber, '109999', 'Newest afternoon ticket (109999) must not be dropped during snapshot staging');
+      assert.ok(elapsedSnapMs < 1000, `10,000-trade snapshot staging + sort must complete well under 1s (took ${elapsedSnapMs}ms)`);
+
+      // B. Subsequent continuous live trade (isSnapshot=false) must emit immediately via O(1) path
       YounitEngine.handleTradeUpdate('MPCO_SIM', {
-        isSnapshot: () => true,
+        isSnapshot: () => false,
         getValue: (k) => ({
           command: 'ADD',
-          m_TicketNumber: String(100000 + seq),
-          m_TradePrice: seq % 2 === 0 ? '2.08' : '2.07',
-          m_TradeVolume: String(1000 + (seq % 500)),
-          m_LastUpdated: `${hh}${mm}${ss}`,
-          TransactionType: seq % 2 === 0 ? 'B' : 'S'
+          m_TicketNumber: '200001',
+          m_TradePrice: '2.09',
+          m_TradeVolume: '5000',
+          m_LastUpdated: '123000',
+          TransactionType: 'B'
         }[k] || '')
       });
+      unsubTrade();
+      unsubSnap();
+      assert.strictEqual(liveTradeEmits, 1, 'Post-snapshot live trade must trigger onTrade immediately');
+      assert.strictEqual(simBuf.trades[0].orderNumber, '200001', 'Live O(1) trade must insert at index 0');
+    } finally {
+      unsubTrade();
+      unsubSnap();
+      Date.now = realDateNow9;
     }
-    assert.strictEqual(liveTradeEmits, 0, 'Snapshot ingestion must emit 0 per-trade onTrade SSE storms');
-
-    const simBuf = YounitEngine.tradesBySymbol.get('MPCO_SIM');
-    assert.ok(simBuf, 'MPCO_SIM buffer must be created');
-    assert.strictEqual(simBuf.totalTradesCount, 10000, 'Must retain exact 10,000 totalTradesCount');
-    assert.ok(simBuf.trades.length <= YounitEngine.MAX_TRADES_BUFFER, 'Buffer must stay strictly <= MAX_TRADES_BUFFER even mid-snapshot');
-    YounitEngine._finalizeSnapshot('MPCO_SIM');
-    const sortedTop = YounitEngine._getSortedTrades(simBuf);
-    const elapsedSnapMs = Date.now() - tStart;
-    assert.strictEqual(snapEmits, 1, 'onEndOfSnapshot must emit snapshot event once');
-    assert.strictEqual(simBuf.trades.length, 6000, 'Snapshot must retain newest 6,000 trades after finalizing');
-    assert.strictEqual(sortedTop[0].orderNumber, '109999', 'Newest afternoon ticket (109999) must not be dropped during snapshot staging');
-    assert.ok(elapsedSnapMs < 1000, `10,000-trade snapshot staging + sort must complete well under 1s (took ${elapsedSnapMs}ms)`);
-
-    // B. Subsequent continuous live trade (isSnapshot=false) must emit immediately via O(1) path
-    YounitEngine.handleTradeUpdate('MPCO_SIM', {
-      isSnapshot: () => false,
-      getValue: (k) => ({
-        command: 'ADD',
-        m_TicketNumber: '200001',
-        m_TradePrice: '2.09',
-        m_TradeVolume: '5000',
-        m_LastUpdated: '123000',
-        TransactionType: 'B'
-      }[k] || '')
-    });
-    unsubTrade();
-    unsubSnap();
-    assert.strictEqual(liveTradeEmits, 1, 'Post-snapshot live trade must trigger onTrade immediately');
-    assert.strictEqual(simBuf.trades[0].orderNumber, '200001', 'Live O(1) trade must insert at index 0');
 
     // C. Quant tape microstructure equivalence & speed on 6,000 trades
     const qStart = Date.now();

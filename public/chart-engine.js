@@ -6823,7 +6823,7 @@ const CustomChartEngine = {
     const maxPlotX = Math.max(40, w - priceScaleW);
     const timeScale = this.mainChart.timeScale();
 
-    // A. رسم الصفقة بأسلوب TradingView Long Position مرتبطاً بشمعة التوصية ومتحركاً مع الشموع 100%
+    // A. رسم الصفقة بخطوط أفقية نظيفة غير حاجبة للشموع (بدون مربعات أو خلفيات مظللة)
     if (this.activeTradeSetup && this.showTradeSetupOverlay && this.candlesData && this.candlesData.length > 0) {
       const st = this.activeTradeSetup;
       const yEntry = activeSeries.priceToCoordinate(Number(st.entry));
@@ -6831,7 +6831,7 @@ const CustomChartEngine = {
       const yTp2 = st.tp2 > 0 ? activeSeries.priceToCoordinate(Number(st.tp2)) : yTp1;
       const ySl = activeSeries.priceToCoordinate(Number(st.sl));
 
-      // تحديد الشمعة التي انطلقت عندها التوصية لربط بداية الصندوق والخطوط بها
+      // تحديد الشمعة التي انطلقت عندها التوصية لبدء خطوط الصفقة منها حتى حافة محور السعر
       let startLogical = Math.max(0, this.candlesData.length - 9);
       if (st.signalTime && st.signalTime > 0) {
         let bestIdx = -1;
@@ -6846,119 +6846,84 @@ const CustomChartEngine = {
         }
         if (bestIdx >= 0) startLogical = bestIdx;
       }
-      const endLogical = (this.candlesData.length - 1) + 7;
 
       let rawX1 = timeScale.logicalToCoordinate(startLogical);
-      let rawX2 = timeScale.logicalToCoordinate(endLogical);
       if (rawX1 == null && this.candlesData[startLogical]) {
         rawX1 = timeScale.timeToCoordinate(this.candlesData[startLogical].time);
       }
-      if (rawX2 == null && this.candlesData.length) {
-        const lastX = timeScale.timeToCoordinate(this.candlesData[this.candlesData.length - 1].time);
-        if (lastX != null) rawX2 = lastX + 65;
-      }
 
-      if (rawX1 != null && rawX2 != null) {
-        const boxLeft = Math.max(2, Math.min(rawX1, maxPlotX - 10));
-        const boxRight = Math.max(boxLeft, Math.min(rawX2, maxPlotX));
-        const boxW = boxRight - boxLeft;
+      if (rawX1 != null && rawX1 < maxPlotX - 12) {
+        const lineStartX = Math.max(2, Math.min(rawX1, maxPlotX - 24));
+        const lineEndX = maxPlotX;
+        const lineSpan = lineEndX - lineStartX;
 
-        // يرسم فقط إذا كان نطاق شموع الصفقة ظاهراً داخل الشارت الحالي
-        if (rawX2 > 4 && rawX1 < maxPlotX - 4 && boxW >= 12) {
+        if (lineSpan >= 18) {
           ctx.save();
           ctx.beginPath();
           ctx.rect(0, 0, maxPlotX, h);
           ctx.clip();
 
-          const topTargetY = (yTp2 != null && yTp1 != null) ? Math.min(yTp2, yTp1) : (yTp1 != null ? yTp1 : yTp2);
+          const fmtTradePrice = (p) => {
+            const n = Number(p || 0);
+            return n > 0 ? n.toFixed(n < 2 ? 3 : 2) : '--';
+          };
 
-          // 1. منطقة الربح الخضراء (TradingView Profit Zone) بتدرج واضح واحترافي لا يغطي الشموع
-          if (yEntry != null && topTargetY != null) {
-            const pTop = Math.min(yEntry, topTargetY);
-            const pHeight = Math.max(2, Math.abs(yEntry - topTargetY));
-            const profGrad = ctx.createLinearGradient(0, pTop, 0, pTop + pHeight);
-            profGrad.addColorStop(0, 'rgba(16, 185, 129, 0.18)');
-            profGrad.addColorStop(1, 'rgba(16, 185, 129, 0.06)');
-            ctx.fillStyle = profGrad;
-            ctx.fillRect(boxLeft, pTop, boxW, pHeight);
+          const usedLabelYs = [];
+          const canPlaceLabelAt = (targetY) => {
+            for (let k = 0; k < usedLabelYs.length; k++) {
+              if (Math.abs(usedLabelYs[k] - targetY) < 13) return false;
+            }
+            usedLabelYs.push(targetY);
+            return true;
+          };
 
-            ctx.strokeStyle = 'rgba(16, 185, 129, 0.45)';
-            ctx.lineWidth = 1;
-            ctx.setLineDash([]);
-            ctx.strokeRect(boxLeft, pTop, boxW, pHeight);
-          }
-
-          // 2. منطقة وقف الخسارة الحمراء (TradingView Stop-Loss Zone)
-          if (yEntry != null && ySl != null) {
-            const sTop = Math.min(yEntry, ySl);
-            const sHeight = Math.max(2, Math.abs(ySl - yEntry));
-            const slGrad = ctx.createLinearGradient(0, sTop, 0, sTop + sHeight);
-            slGrad.addColorStop(0, 'rgba(239, 68, 68, 0.06)');
-            slGrad.addColorStop(1, 'rgba(239, 68, 68, 0.18)');
-            ctx.fillStyle = slGrad;
-            ctx.fillRect(boxLeft, sTop, boxW, sHeight);
-
-            ctx.strokeStyle = 'rgba(239, 68, 68, 0.45)';
-            ctx.lineWidth = 1;
-            ctx.setLineDash([]);
-            ctx.strokeRect(boxLeft, sTop, boxW, sHeight);
-          }
-
-          // 3. خطوط الصفقة (بدون امتداد لليسار وبدون أي نقاط دائرية تحجب الشموع)
-          const drawBoundedLine = (yVal, color, lineW, dashArr, badgeText) => {
-            if (yVal == null || yVal < 4 || yVal > h - 4) return;
+          const drawTradeLevelLine = (yVal, color, lineW, dashArr, labelText, placeBelow = false) => {
+            if (yVal == null || !Number.isFinite(yVal) || yVal < 4 || yVal > h - 4) return;
+            const snapY = Math.round(yVal) + 0.5;
             ctx.save();
             ctx.strokeStyle = color;
             ctx.lineWidth = lineW;
             ctx.setLineDash(dashArr);
             ctx.beginPath();
-            ctx.moveTo(boxLeft, yVal);
-            ctx.lineTo(boxRight, yVal);
+            ctx.moveTo(lineStartX, snapY);
+            ctx.lineTo(lineEndX, snapY);
             ctx.stroke();
 
-            if (badgeText && boxW >= 58) {
-              ctx.font = 'bold 10px Inter, sans-serif';
-              const tw = ctx.measureText(badgeText).width;
-              const padX = 5;
-              const pillW = tw + padX * 2;
-              const pillH = 15;
-              const pillX = Math.min(boxRight - pillW - 4, Math.max(boxLeft + 6, boxRight - pillW - 6));
-              const pillY = yVal - pillH / 2;
-
-              ctx.fillStyle = 'rgba(6, 10, 18, 0.88)';
-              ctx.fillRect(pillX, pillY, pillW, pillH);
-              ctx.strokeStyle = color;
-              ctx.lineWidth = 1;
-              ctx.strokeRect(pillX, pillY, pillW, pillH);
-
-              ctx.fillStyle = color;
-              ctx.textBaseline = 'middle';
-              ctx.fillText(badgeText, pillX + padX, yVal);
+            if (labelText && lineSpan >= 68) {
+              const rawLblY = placeBelow ? (snapY + 10) : (snapY - 10);
+              if (rawLblY >= 10 && rawLblY <= h - 10 && canPlaceLabelAt(rawLblY)) {
+                ctx.setLineDash([]);
+                ctx.font = '600 10px Inter, sans-serif';
+                ctx.textAlign = 'right';
+                ctx.direction = 'ltr';
+                ctx.textBaseline = placeBelow ? 'top' : 'bottom';
+                const labelX = lineEndX - 6;
+                const labelY = placeBelow ? (snapY + 4) : (snapY - 4);
+                ctx.lineJoin = 'round';
+                ctx.lineWidth = 3;
+                ctx.strokeStyle = 'rgba(2, 4, 8, 0.92)';
+                ctx.strokeText(labelText, labelX, labelY);
+                ctx.fillStyle = color;
+                ctx.fillText(labelText, labelX, labelY);
+              }
             }
             ctx.restore();
           };
 
-          drawBoundedLine(yTp2, '#22c55e', 1.6, [5, 3], `TP2 ${Number(st.tp2).toFixed(2)}`);
-          drawBoundedLine(yTp1, '#10b981', 1.8, [4, 3], `TP1 +${st.netTp1Pct}%`);
-          drawBoundedLine(yEntry, '#38bdf8', 2.2, [], `ENTRY ${Number(st.entry).toFixed(2)}`);
-          drawBoundedLine(ySl, '#ef4444', 1.8, [4, 3], `SL -${st.riskPct}%`);
+          const entryRr = st.rrRatio != null && Number(st.rrRatio) > 0
+            ? (isMobile ? ` (${st.rrRatio}x)` : `  R:R 1:${st.rrRatio}`)
+            : '';
+          const entryLabel = `ENTRY ${fmtTradePrice(st.entry)}${entryRr}`;
+          const tp1Label = st.netTp1Pct != null ? `TP1 ${fmtTradePrice(st.tp1)} (+${st.netTp1Pct}%)` : `TP1 ${fmtTradePrice(st.tp1)}`;
+          const slLabel = st.riskPct != null ? `SL ${fmtTradePrice(st.sl)} (-${st.riskPct}%)` : `SL ${fmtTradePrice(st.sl)}`;
+          const tp2Label = st.tp2 > 0 ? `TP2 ${fmtTradePrice(st.tp2)}` : '';
 
-          // شارة R:R العلوية المدمجة بأسلوب TradingView
-          if (topTargetY != null && boxW >= 72) {
-            const rrText = `🎯 R:R 1:${st.rrRatio}`;
-            ctx.font = 'bold 10px Inter, sans-serif';
-            const rtw = ctx.measureText(rrText).width + 12;
-            const rth = 16;
-            const rx = boxLeft + 4;
-            const ry = Math.max(6, topTargetY - rth - 3);
-            ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
-            ctx.fillRect(rx, ry, rtw, rth);
-            ctx.strokeStyle = 'rgba(16, 185, 129, 0.7)';
-            ctx.lineWidth = 1;
-            ctx.strokeRect(rx, ry, rtw, rth);
-            ctx.fillStyle = '#34d399';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(rrText, rx + 6, ry + rth / 2);
+          // أولوية تسمية الخطوط لمنع تداخل النصوص: ENTRY ثم TP1 ثم SL ثم TP2
+          drawTradeLevelLine(yEntry, '#38bdf8', 1.25, [], entryLabel, false);
+          drawTradeLevelLine(yTp1, '#10b981', 1.1, [5, 3], tp1Label, false);
+          drawTradeLevelLine(ySl, '#ef4444', 1.1, [5, 3], slLabel, true);
+          if (st.tp2 > 0) {
+            drawTradeLevelLine(yTp2, '#22c55e', 1.0, [3, 3], tp2Label, false);
           }
 
           ctx.restore();

@@ -1,7 +1,7 @@
 # حالة مزامنة المشروع والتحديثات الأخيرة (Project Sync Status)
 
-**تاريخ آخر تحديث:** 7 ديسمبر 2026  
-**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — الالتزام الهندسي `f7f6409` مع كسر الكاش `?v=26.3` لمنع التجمّد في الأسهم عالية السيولة وحماية خادم Render المجاني)  
+**تاريخ آخر تحديث:** 8 ديسمبر 2026  
+**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — محدث برسم الصفقة الخطي النظيف `?v=26.4` ونظام منع التجمّد للأسهم عالية السيولة `f7f6409`)  
 **المسار الفعلي المعتمد:** `C:\Users\cavo center\Desktop\REA` (ممنوع استخدام OneDrive نهائياً)  
 **مجلد النسخ الاحتياطية اليدوية:** `C:\Users\cavo center\Desktop\REA_Backups` (آخر نسخة: `REA_Backup_2026-12-07_f7f6409.zip`)  
 **المرجع التاريخي والهندسي الكامل:** [`PLATFORM_HANDOFF_HISTORY.md`](file:///C:/Users/cavo%20center/Desktop/REA/PLATFORM_HANDOFF_HISTORY.md) | **قواعد الاستمرارية:** [`AGENTS.md`](file:///C:/Users/cavo%20center/Desktop/REA/AGENTS.md) | **ملف الإعداد العام:** [`GEMINI.md`](file:///C:/Users/cavo%20center/Desktop/REA/GEMINI.md) | **قائمة متابعة المراجعة:** [`AUDIT_FIX_CHECKLIST.md`](file:///C:/Users/cavo%20center/Desktop/REA/AUDIT_FIX_CHECKLIST.md)
@@ -37,6 +37,7 @@
    - إعادة بناء `data/stock_dna.json` لـ **`309` أسهماً** (`470.8 KB`) تشمل **`242` سهماً** بفريمات `D + 15m + 5m` (`304` بمتوسط حجم و`227` بنسبة احترام `VWAP`)، مع استهلاك فعلي كامل لكل مقياس جديد داخل `engine/quant.js` (معايرة `RVOL` بالمنحنى الزمني `volumeCurveByHour` وإشارات `dnaSignals`) و`/api/ai/alpha-scanner` و`engine/aiAnalyst.js` ونافذة بصمة السهم في الواجهة.
    - إصلاح تأخر توقيت صفقات `Younit Live` بساعتين ومنع قفز صفقات الصباح مساءً (`+86400s`) مع الترتيب الحتمي `compareTradesDesc` ومتابعة `onEndOfSnapshot`، وإنشاء قناة البث الفوري `SSE` (`/api/realtime/stream`) + تدفئة ومطابقة عمق السوق `reconcileDepthPayload` ودقة `3` خانات لأسهم القروش (`?v=26.2`)، بجانب تسريع `/api/ai/alpha-scanner` وإصلاح تلميح القطاعات `#sectorHeatmapTooltip` وتنقل الموبايل.
    - منع التجمّد في الأسهم عالية السيولة وتخفيف الحمل على `Render`: عزل لقطة `Lightstreamer COMMAND` (`update.isSnapshot()`) بتجميع `O(1)` ومنع عاصفة الـ `10,000` حدث مع تثبيت الحد الصارم `<= 6000` وإطلاق `onSnapshot` مرة واحدة، وتجميع رشقات `SSE` (`trades_batch 40ms`) + إطار الرسم `requestAnimationFrame`، واستبدال اشتراكات الـ `Watchlist` الكاملة بـ `subscribeMarketQuotes` الخفيف، وترحيل `orderFlowOnly` بالخلفية (`2500ms`)، وتسريع `analyzeTapeMicrostructure` وحساب `IEP` من `aggBids/aggAsks` و`HistoricalStore` الفوري في `/api/candles` وتوزيع مقابس الشبكة (`?v=26.3`).
+   - تحويل رسم الصفقة على الشارت (`drawVipOverlays` في `public/chart-engine.js`) إلى خطوط أفقية نظيفة (`ENTRY`, `TP1`, `TP2`, `SL`) بدون مربعات أو خلفيات مظللة تغطي الشموع (`?v=26.4`).
 
 7. **حالة الاختبارات والاعتماد الآلي (`100% Pass`):**
    - `tests/dynamic_audit_regression_test.js` (`9/9` عقود ديناميكية قابلة لإعادة الاستخدام)، `tests/ui_ergonomics_audit.js` (`9/9`)، `tests/e2e/runner.js` (`275/275`).
