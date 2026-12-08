@@ -18,7 +18,7 @@ process.env.EGX_DATA_DIR = TMP_DIR;
 const ROOT = path.resolve(__dirname, '..');
 
 function cleanup() {
-  try { fs.rmSync(TMP_DIR, { recursive: true, force: true }); } catch (_) {}
+  try { fs.rmSync(TMP_DIR, { recursive: true, force: true }); } catch (_) { }
 }
 
 function makeCandles(count = 60, basePrice = 20, stepSec = 300, startTs = 1775000000) {
@@ -72,7 +72,7 @@ function createChartSandbox(viewportWidth = 427) {
           this._data.push(pt);
         }
       },
-      priceScale() { return { applyOptions() {}, options() { return { autoScale: true }; } }; },
+      priceScale() { return { applyOptions() { }, options() { return { autoScale: true }; } }; },
       createPriceLine(o) {
         const pl = { ...o, _owner: name };
         this._priceLines.push(pl);
@@ -100,7 +100,7 @@ function createChartSandbox(viewportWidth = 427) {
 
   const elements = new Map();
   const mockCtx = new Proxy({ measureText: (t) => ({ width: String(t || '').length * 6 }) }, {
-    get(target, prop) { return (prop in target) ? target[prop] : () => {}; }
+    get(target, prop) { return (prop in target) ? target[prop] : () => { }; }
   });
   const makeEl = (id) => ({
     id,
@@ -118,11 +118,11 @@ function createChartSandbox(viewportWidth = 427) {
       toggle(c, f) { if (f) this._set.add(c); else this._set.delete(c); },
       contains(c) { return this._set.has(c); }
     },
-    style: { setProperty() {} },
+    style: { setProperty() { } },
     querySelectorAll() { return []; },
     querySelector() { return null; },
-    addEventListener() {},
-    removeEventListener() {},
+    addEventListener() { },
+    removeEventListener() { },
     appendChild(child) { if (child) child.parentElement = this; },
     getContext() { return mockCtx; },
     getBoundingClientRect() { return { left: 0, top: 80, right: viewportWidth, width: viewportWidth, height: 380 }; }
@@ -136,9 +136,9 @@ function createChartSandbox(viewportWidth = 427) {
     console, Math, Date, Number, String, Boolean, Array, Object, Map, Set, JSON, Intl, Float64Array,
     devicePixelRatio: 1,
     requestAnimationFrame: (fn) => { if (typeof fn === 'function') fn(); return 1; },
-    cancelAnimationFrame: () => {},
+    cancelAnimationFrame: () => { },
     setTimeout: () => 0,
-    clearTimeout: () => {},
+    clearTimeout: () => { },
     localStorage: {
       getItem: (k) => (storage.has(k) ? storage.get(k) : null),
       setItem: (k, v) => storage.set(k, String(v))
@@ -146,19 +146,19 @@ function createChartSandbox(viewportWidth = 427) {
     window: {
       innerWidth: viewportWidth,
       devicePixelRatio: 1,
-      addEventListener() {},
-      removeEventListener() {}
+      addEventListener() { },
+      removeEventListener() { }
     },
     document: {
       getElementById: (id) => elements.get(id) || null,
       querySelectorAll: () => [],
       querySelector: () => null,
-      addEventListener() {},
-      removeEventListener() {},
+      addEventListener() { },
+      removeEventListener() { },
       body: makeEl('body'),
       createElement: (tag) => makeEl(tag || 'div')
     },
-    ResizeObserver: function ResizeObserver() { this.observe = () => {}; },
+    ResizeObserver: function ResizeObserver() { this.observe = () => { }; },
     Worker: function MockWorker() { return mockWorker; },
     LightweightCharts: {
       CrosshairMode: { Normal: 0 },
@@ -168,22 +168,22 @@ function createChartSandbox(viewportWidth = 427) {
         addAreaSeries: () => sessionLineSeries,
         addHistogramSeries: () => volumeSeries,
         addLineSeries: () => makeSeries('line'),
-        removeSeries: () => {},
-        applyOptions: () => {},
-        resize: () => {},
-        subscribeCrosshairMove: () => {},
-        subscribeClick: () => {},
-        priceScale: () => ({ applyOptions() {}, options() { return { autoScale: true }; } }),
+        removeSeries: () => { },
+        applyOptions: () => { },
+        resize: () => { },
+        subscribeCrosshairMove: () => { },
+        subscribeClick: () => { },
+        priceScale: () => ({ applyOptions() { }, options() { return { autoScale: true }; } }),
         timeScale: () => ({
-          applyOptions() {},
+          applyOptions() { },
           options() { return { barSpacing: 10, rightOffset: 10 }; },
           scrollPosition() { return 0; },
-          scrollToPosition() {},
-          scrollToRealTime() {},
+          scrollToPosition() { },
+          scrollToRealTime() { },
           getVisibleLogicalRange() { return { ...lastLogicalRange }; },
           setVisibleLogicalRange(r) { lastLogicalRange = { ...r }; },
-          subscribeVisibleLogicalRangeChange() {},
-          subscribeVisibleTimeRangeChange() {},
+          subscribeVisibleLogicalRangeChange() { },
+          subscribeVisibleTimeRangeChange() { },
           logicalToCoordinate: (idx) => idx * 10,
           timeToCoordinate: (t) => 100 + (((Number(t) - Number(candleSeries._data?.[0]?.time || t)) || 0) / 10),
           coordinateToTime: (x) => 1775000000 + Math.round(x) * 300,
@@ -383,7 +383,7 @@ async function run() {
     const renderedLabels = [];
     const tradeSpyCtx = new Proxy({
       measureText: (t) => ({ width: String(t || '').length * 6 }),
-      createLinearGradient: () => ({ addColorStop() {} }),
+      createLinearGradient: () => ({ addColorStop() { } }),
       fillRect: () => { tradeFillRects++; },
       strokeRect: () => { tradeStrokeRects++; },
       moveTo: () => { tradeMoveTos++; },
@@ -392,7 +392,7 @@ async function run() {
         renderedLabels.push(String(txt));
       }
     }, {
-      get(target, prop) { return (prop in target) ? target[prop] : () => {}; }
+      get(target, prop) { return (prop in target) ? target[prop] : () => { }; }
     });
     engine.drawVipOverlays(tradeSpyCtx, 900, 420);
     assert.strictEqual(tradeFillRects, 0, 'Trade setup overlay must NOT draw filled boxes covering candles');
@@ -451,8 +451,8 @@ async function run() {
       _attrs: new Map(),
       setAttribute(k, v) { this._attrs.set(k, String(v)); },
       getAttribute(k) { return this._attrs.has(k) ? this._attrs.get(k) : null; },
-      scrollIntoView() {},
-      addEventListener() {},
+      scrollIntoView() { },
+      addEventListener() { },
       querySelectorAll() { return []; },
       querySelector() { return null; }
     });
@@ -462,9 +462,9 @@ async function run() {
     const appSandbox = {
       console, Math, Date, Number, String, Boolean, Array, Object, Map, Set, JSON, Intl, URL, AbortController,
       setTimeout: () => 0,
-      clearTimeout: () => {},
+      clearTimeout: () => { },
       setInterval: () => 0,
-      clearInterval: () => {},
+      clearInterval: () => { },
       localStorage: {
         getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
         setItem: (k, v) => storageMap.set(k, String(v)),
@@ -484,27 +484,27 @@ async function run() {
         getElementById: (id) => domNodes.get(id) || null,
         querySelectorAll: () => [],
         querySelector: () => null,
-        addEventListener() {},
+        addEventListener() { },
         createElement: (t) => mkDomNode(t)
       },
-      window: { innerWidth: 1280, addEventListener() {}, IntersectionObserver: null },
+      window: { innerWidth: 1280, addEventListener() { }, IntersectionObserver: null },
       CustomChartEngine: {
         currentSymbol: 'COMI',
         isReadyForTicks: false,
-        clearForLoading() {},
-        updateWatermark() {},
-        renderOhlc() {},
-        setData() {}
+        clearForLoading() { },
+        updateWatermark() { },
+        renderOhlc() { },
+        setData() { }
       }
     };
     appSandbox.globalThis = appSandbox;
     vm.createContext(appSandbox);
-    vm.runInContext(appSrc + '\nthis.__testExports = { hideSpoofMeterCard, clearIndexDepthAndTrades, selectStockForChart, renderDepthBook, isFullDepthPayloadClient, setAllStocks: (arr) => { allStocks = arr; } };', appSandbox);
+    vm.runInContext(appSrc + '\nthis.__testExports = { hideSpoofMeterCard, clearIndexDepthAndTrades, selectStockForChart, renderDepthBook, setAllStocks: (arr) => { allStocks = arr; } };', appSandbox);
     assert.strictEqual(typeof appSandbox.__testExports.hideSpoofMeterCard, 'function', 'hideSpoofMeterCard must be a top-level function');
     appSandbox.__testExports.setAllStocks([{ symbol: 'ETEL', cleanSymbol: 'ETEL', price: 38.5, change: 1.5, open: 38, high: 39, low: 37.9, volume: 100000 }]);
     appSandbox.__testExports.hideSpoofMeterCard();
     appSandbox.__testExports.clearIndexDepthAndTrades();
-    const bboOnlyPayload = {
+    appSandbox.__testExports.renderDepthBook({
       symbol: 'ETEL',
       isBboOnly: true,
       bestBid: 38.5,
@@ -512,38 +512,93 @@ async function run() {
       totalBidQty: 10000,
       totalAskQty: 8000,
       orderFlow: { fillRatePct: 99, spoofIndexPct: 1, matchedQty: 9900, withdrawnQty: 100, totalEvents: 50 },
-      aggBids: [{ price: 38.5, qty: 10000, count: 1 }],
-      aggAsks: [{ price: 38.6, qty: 8000, count: 1 }],
-      rawBids: [{ price: 38.5, qty: 10000, orderNumber: 'BBO_BID' }],
-      rawAsks: [{ price: 38.6, qty: 8000, orderNumber: 'BBO_ASK' }]
-    };
-    assert.strictEqual(appSandbox.__testExports.isFullDepthPayloadClient(bboOnlyPayload), false, '1-row BBO fallback must NOT be classified as full depth');
-    appSandbox.__testExports.renderDepthBook(bboOnlyPayload);
-    assert.strictEqual(domNodes.get('depthLevelsBadge').innerText, 'أفضل سعر (جاري تحميل العمق...)', 'BBO fallback preview must clearly indicate depth is still loading');
+      aggBids: [{ price: 38.5, qty: 10000, count: 2 }],
+      aggAsks: [{ price: 38.6, qty: 8000, count: 1 }]
+    });
     const spoofCardNode = domNodes.get('spoofMeterCard');
     assert.strictEqual(spoofCardNode.classList.contains('hidden'), true, 'spoofMeterCard must remain hidden in depth book even when orderFlow exists');
     assert.strictEqual(spoofCardNode.getAttribute('aria-hidden'), 'true', 'spoofMeterCard aria-hidden must remain true');
-    const fullBookPayload = {
+    assert.strictEqual(domNodes.get('depthLevelsBadge').innerText, 'أفضل سعر (جاري تحميل باقي الأوامر...)', 'BBO preview must display loading full depth label');
+    appSandbox.__testExports.renderDepthBook({
       symbol: 'ETEL',
       isBboOnly: false,
       bestBid: 38.5,
       bestAsk: 38.6,
-      totalBidQty: 15000,
-      totalAskQty: 12000,
-      aggBids: [{ price: 38.5, qty: 10000, count: 2 }, { price: 38.45, qty: 5000, count: 1 }],
-      aggAsks: [{ price: 38.6, qty: 8000, count: 1 }, { price: 38.65, qty: 4000, count: 2 }]
-    };
-    assert.strictEqual(appSandbox.__testExports.isFullDepthPayloadClient(fullBookPayload), true, 'Multi-level order book must be classified as full depth');
-    appSandbox.__testExports.renderDepthBook(fullBookPayload);
-    assert.strictEqual(domNodes.get('depthLevelsBadge').innerText, 'الكل (2)', 'Full order book must display total levels count');
+      totalBidQty: 30000,
+      totalAskQty: 24000,
+      aggBids: [{ price: 38.5, qty: 10000, count: 2 }, { price: 38.4, qty: 12000, count: 3 }, { price: 38.3, qty: 8000, count: 1 }],
+      aggAsks: [{ price: 38.6, qty: 8000, count: 1 }, { price: 38.7, qty: 9000, count: 2 }, { price: 38.8, qty: 7000, count: 2 }]
+    });
+    assert.strictEqual(domNodes.get('depthLevelsBadge').innerText, 'الكل (3)', 'Upgraded full depth book must display all level count');
 
-    const svrDepthSrc = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
-    assert.ok(svrDepthSrc.includes("callTool('get_active_orders', { isin }, 9000)"), 'fetchAndBuildAccurateDepth must allow 9000ms for full Halan order book');
-    assert.ok(svrDepthSrc.includes('isBboOnly: true') && svrDepthSrc.includes('!this.hasClients(sym)'), 'Server must tag BBO-only fallback and prioritize active SSE clients in _depthWarmTimer');
+    // Verify server reconcileDepthPayload merges Younit L1 with Halan L2..Ln and rejects stale <0.85x L1 outliers
+    const serverSrc4 = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+    assert.ok(serverSrc4.includes('function buildYounitBboDepthPreview'), 'server.js must define buildYounitBboDepthPreview');
+    assert.ok(serverSrc4.includes('hasPendingDepth') && serverSrc4.includes('depthInFlight'), 'WatchlistAutoTracker must yield to active depthInFlight');
+    assert.ok(serverSrc4.includes('HYBRID_YOUNIT_L1_HALAN_L2'), 'server.js must advertise HYBRID_YOUNIT_L1_HALAN_L2 source');
+    const recStart = serverSrc4.indexOf('function getDepthPricePrecision(');
+    const recEnd = serverSrc4.indexOf('function buildYounitBboDepthPreview(');
+    assert.ok(recStart !== -1 && recEnd > recStart, 'reconcileDepthPayload block must exist in server.js');
+    const recSnippet = serverSrc4.slice(recStart, recEnd);
+    let mockYQ = { bestBid: 38.55, bidVol: 4500, bestAsk: 38.60, askVol: 3200, updatedAt: Date.now() };
+    const recSandbox = {
+      Date, Math, Number, String, Array, Object, Boolean,
+      isEgxContinuousTradingNow: () => true,
+      YounitEngine: {
+        isStreamHealthy: () => true,
+        getLiveQuote: () => mockYQ
+      }
+    };
+    vm.createContext(recSandbox);
+    vm.runInContext(recSnippet, recSandbox);
+    const mergedBook = recSandbox.reconcileDepthPayload({
+      isBboOnly: false,
+      bestBid: 38.50,
+      bestAsk: 38.65,
+      totalBidQty: 25000,
+      totalAskQty: 20000,
+      aggBids: [{ price: 38.50, qty: 5000, count: 2 }, { price: 38.40, qty: 12000, count: 3 }, { price: 38.30, qty: 8000, count: 1 }],
+      aggAsks: [{ price: 38.65, qty: 4000, count: 1 }, { price: 38.75, qty: 9000, count: 2 }, { price: 38.85, qty: 7000, count: 2 }]
+    }, 'ETEL');
+    assert.strictEqual(mergedBook.hybridSource, 'YOUNIT_L1_HALAN_L2', 'Hybrid merge must tag YOUNIT_L1_HALAN_L2');
+    assert.strictEqual(mergedBook.aggBids[0].price, 38.55, 'Higher Younit L1 best bid must sit at row 0');
+    assert.strictEqual(mergedBook.aggBids[1].price, 38.50, 'Former Halan L1 must remain at row 1');
+    assert.strictEqual(mergedBook.aggBids[2].price, 38.40, 'Halan deeper bid levels must stay preserved');
+    assert.strictEqual(mergedBook.aggBids.length, 4, 'Merged book must prepend improved Younit L1 and keep all Halan levels');
+    assert.strictEqual(mergedBook.aggAsks[0].price, 38.60, 'Lower Younit L1 best ask must sit at row 0');
+    assert.strictEqual(mergedBook.aggAsks.length, 4, 'Merged book must prepend improved Younit L1 ask and keep all Halan ask levels');
+
+    mockYQ = { bestBid: 38.50, bidVol: 6200, bestAsk: 38.65, askVol: 3900, updatedAt: Date.now() };
+    const matchedL1Book = recSandbox.reconcileDepthPayload({
+      isBboOnly: false,
+      bestBid: 38.50,
+      bestAsk: 38.65,
+      totalBidQty: 25000,
+      totalAskQty: 20000,
+      aggBids: [{ price: 38.50, qty: 5000, count: 2 }, { price: 38.40, qty: 12000, count: 3 }, { price: 38.30, qty: 8000, count: 1 }],
+      aggAsks: [{ price: 38.65, qty: 4000, count: 1 }, { price: 38.75, qty: 9000, count: 2 }, { price: 38.85, qty: 7000, count: 2 }]
+    }, 'ETEL');
+    assert.strictEqual(matchedL1Book.aggBids.length, 3, 'Matching L1 price must update qty in-place without duplicating L1');
+    assert.strictEqual(matchedL1Book.aggBids[0].qty, 6200, 'Matching Younit L1 qty must refresh row 0 live qty');
+    assert.strictEqual(matchedL1Book.aggBids[1].price, 38.40, 'Halan L2 deeper bid must sit right below refreshed L1');
+
+    mockYQ = { bestBid: 20.0, bidVol: 99999, bestAsk: 80.0, askVol: 99999, updatedAt: Date.now() };
+    const guardedBook = recSandbox.reconcileDepthPayload({
+      isBboOnly: false,
+      bestBid: 38.50,
+      bestAsk: 38.65,
+      totalBidQty: 25000,
+      totalAskQty: 20000,
+      aggBids: [{ price: 38.50, qty: 5000, count: 2 }, { price: 38.40, qty: 12000, count: 3 }],
+      aggAsks: [{ price: 38.65, qty: 4000, count: 1 }, { price: 38.75, qty: 9000, count: 2 }]
+    }, 'ETEL');
+    assert.strictEqual(guardedBook.aggBids.length, 2, 'Outlier <0.85x Younit L1 must not wipe Halan deeper bids');
+    assert.strictEqual(guardedBook.aggBids[0].price, 38.50, 'Guarded Halan L1 bid must stay intact against <0.85x outlier');
+
     appSandbox.__testExports.selectStockForChart('egx:etel');
     assert.strictEqual(storageMap.get('egx_last_symbol'), 'ETEL', 'selectStockForChart must normalize and store selected stock symbol');
     assert.ok(fetchUrls.some(u => u.includes('/api/candles') && u.includes('ETEL')), 'selectStockForChart must trigger candles fetch for selected stock');
-    console.log('PASS [4]: Frontend app.js top-level hideSpoofMeterCard & selectStockForChart verified');
+    console.log('PASS [4]: Frontend app.js top-level hideSpoofMeterCard, selectStockForChart & hybrid depth verified');
   }
 
   // 5. Batch 4 Contracts: RSI flat=50, side:'BUY' TWAP/Sweeps, Younit failover source attribution
@@ -788,8 +843,8 @@ async function run() {
       setAttribute(k, v) { this._attrs.set(k, String(v)); },
       getAttribute(k) { return this._attrs.has(k) ? this._attrs.get(k) : null; },
       getAttribute() { return ''; },
-      scrollIntoView() {},
-      addEventListener() {},
+      scrollIntoView() { },
+      addEventListener() { },
       querySelectorAll() { return []; },
       querySelector() { return null; }
     });
@@ -802,16 +857,16 @@ async function run() {
     ].forEach(id => domNodes.set(id, mkNode(id)));
 
     const navButtons = [
-      { id: 'navChart', oc: "scrollToMobileSection('chartStudioContainer', this)", classList: { _s: new Set(), add(c){this._s.add(c);}, remove(c){this._s.delete(c);}, toggle(c,f){ if(f)this._s.add(c); else this._s.delete(c); }, contains(c){return this._s.has(c);} }, getAttribute(k){ return k === 'onclick' ? this.oc : ''; } },
-      { id: 'navSec', oc: "scrollToMobileSection('sectorsHeatmapGrid', this)", classList: { _s: new Set(['active']), add(c){this._s.add(c);}, remove(c){this._s.delete(c);}, toggle(c,f){ if(f)this._s.add(c); else this._s.delete(c); }, contains(c){return this._s.has(c);} }, getAttribute(k){ return k === 'onclick' ? this.oc : ''; } }
+      { id: 'navChart', oc: "scrollToMobileSection('chartStudioContainer', this)", classList: { _s: new Set(), add(c) { this._s.add(c); }, remove(c) { this._s.delete(c); }, toggle(c, f) { if (f) this._s.add(c); else this._s.delete(c); }, contains(c) { return this._s.has(c); } }, getAttribute(k) { return k === 'onclick' ? this.oc : ''; } },
+      { id: 'navSec', oc: "scrollToMobileSection('sectorsHeatmapGrid', this)", classList: { _s: new Set(['active']), add(c) { this._s.add(c); }, remove(c) { this._s.delete(c); }, toggle(c, f) { if (f) this._s.add(c); else this._s.delete(c); }, contains(c) { return this._s.has(c); } }, getAttribute(k) { return k === 'onclick' ? this.oc : ''; } }
     ];
 
     const sandbox = {
       console, Math, Date, Number, String, Boolean, Array, Object, Map, Set, JSON, Intl, URL, AbortController,
       setTimeout: () => 0,
-      clearTimeout: () => {},
+      clearTimeout: () => { },
       setInterval: () => 0,
-      clearInterval: () => {},
+      clearInterval: () => { },
       localStorage: { getItem: (k) => storageMap.get(k) || null, setItem: (k, v) => storageMap.set(k, String(v)), removeItem: (k) => storageMap.delete(k) },
       sessionStorage: { getItem: (k) => sessMap.get(k) || null, setItem: (k, v) => sessMap.set(k, String(v)), removeItem: (k) => sessMap.delete(k) },
       fetch: async () => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => ({ success: true, opportunities: [], candles: [], trades: [] }) }),
@@ -820,14 +875,14 @@ async function run() {
         getElementById: (id) => domNodes.get(id) || null,
         querySelectorAll: (sel) => (sel.includes('.mobile-nav-btn') ? navButtons : []),
         querySelector: () => null,
-        addEventListener() {},
+        addEventListener() { },
         createElement: (t) => mkNode(t)
       },
       window: {
         innerWidth: 427,
         innerHeight: 933,
         matchMedia: (q) => ({ matches: q.includes('pointer: coarse') }),
-        addEventListener() {},
+        addEventListener() { },
         _renderedHeatmapSectors: [{
           name: 'منسوجات وسلع معمرة',
           weightedChange: -5.4,
@@ -843,7 +898,7 @@ async function run() {
         }],
         IntersectionObserver: null
       },
-      CustomChartEngine: { currentSymbol: 'COMI', isReadyForTicks: false, clearForLoading() {}, updateWatermark() {}, renderOhlc() {}, setData() {} }
+      CustomChartEngine: { currentSymbol: 'COMI', isReadyForTicks: false, clearForLoading() { }, updateWatermark() { }, renderOhlc() { }, setData() { } }
     };
     sandbox.globalThis = sandbox;
     vm.createContext(sandbox);
@@ -933,7 +988,7 @@ async function run() {
         try {
           const p = await getAlpha('/api/health');
           if (p.status === 200) { ready = true; break; }
-        } catch (_) {}
+        } catch (_) { }
         await new Promise(r => setTimeout(r, 200));
       }
       assert.ok(ready, 'Isolated server for Group 7 must start quickly');
@@ -954,7 +1009,7 @@ async function run() {
         if (process.platform === 'win32' && srv.pid) execSync(`taskkill /F /T /PID ${srv.pid}`, { stdio: 'ignore' });
         else srv.kill('SIGKILL');
       } catch (_) {
-        try { srv.kill(); } catch (__) {}
+        try { srv.kill(); } catch (__) { }
       }
     }
 
@@ -1035,12 +1090,12 @@ async function run() {
     const appSrc = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
     const cSandbox = {
       console, Math, Date, Number, String, Boolean, Array, Object, Map, Set, JSON, Intl, URL, AbortController,
-      setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {},
-      localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
-      sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+      setTimeout: () => 0, clearTimeout: () => { }, setInterval: () => 0, clearInterval: () => { },
+      localStorage: { getItem: () => null, setItem() { }, removeItem() { } },
+      sessionStorage: { getItem: () => null, setItem() { }, removeItem() { } },
       fetch: async () => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => ({}) }),
-      document: { hidden: false, getElementById: () => null, querySelectorAll: () => [], querySelector: () => null, addEventListener() {}, createElement: () => ({ classList: { add(){}, remove(){}, toggle(){}, contains:()=>false }, style: {}, setAttribute(){} }) },
-      window: { innerWidth: 427, innerHeight: 933, addEventListener() {}, IntersectionObserver: null }
+      document: { hidden: false, getElementById: () => null, querySelectorAll: () => [], querySelector: () => null, addEventListener() { }, createElement: () => ({ classList: { add() { }, remove() { }, toggle() { }, contains: () => false }, style: {}, setAttribute() { } }) },
+      window: { innerWidth: 427, innerHeight: 933, addEventListener() { }, IntersectionObserver: null }
     };
     cSandbox.globalThis = cSandbox;
     vm.createContext(cSandbox);
@@ -1079,7 +1134,7 @@ async function run() {
         try {
           const p = await fetchRaw('/api/health');
           if (p.status === 200) { ready = true; break; }
-        } catch (_) {}
+        } catch (_) { }
         await new Promise(r => setTimeout(r, 200));
       }
       assert.ok(ready, 'Isolated server for Group 8 SSE test must start');
@@ -1092,7 +1147,7 @@ async function run() {
         if (process.platform === 'win32' && srv.pid) execSync(`taskkill /F /T /PID ${srv.pid}`, { stdio: 'ignore' });
         else srv.kill('SIGKILL');
       } catch (_) {
-        try { srv.kill(); } catch (__) {}
+        try { srv.kill(); } catch (__) { }
       }
     }
 

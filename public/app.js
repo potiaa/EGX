@@ -389,6 +389,11 @@ function connectSymbolRealtimeStream(sym) {
         }
         lastDepthData = depth;
         if (!depth.isBboOnly) {
+          _depthRetryCount = 0;
+          if (_depthRetryTimer) {
+            clearTimeout(_depthRetryTimer);
+            _depthRetryTimer = null;
+          }
           getClientSymbolCache(activeClean).depth = depth;
         }
         renderDepthBook(depth);
@@ -3851,10 +3856,11 @@ async function refreshDepthBook() {
   isFetchingDepth = true;
   const reqSeq = symbolSwitchSeq;
   try {
-    const res = await fetchWithTimeout(`/api/halan/depth?symbol=${encodeURIComponent(sym)}`, { signal: getSymbolSignal() }, 11000).then(r => r.json()).catch(() => null);
+    const res = await fetchWithTimeout(`/api/halan/depth?symbol=${encodeURIComponent(sym)}`, { signal: getSymbolSignal() }, 16500).then(r => r.json()).catch(() => null);
     const activeClean = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
     if (sym !== activeClean || reqSeq !== symbolSwitchSeq) return;
     if (res && res.symbol && res.symbol.toUpperCase() !== activeClean.toUpperCase()) return;
+    const retryDelays = [1800, 2500, 3500, 5000, 7000, 9000];
     if (res && (res.success || res.aggBids || res.aggAsks)) {
       const hasFullAlready = Boolean(isFullDepthPayloadClient(lastDepthData) && String(lastDepthData.symbol || '').toUpperCase() === activeClean.toUpperCase());
       if (res.isBboOnly && hasFullAlready) {
@@ -3863,23 +3869,40 @@ async function refreshDepthBook() {
       lastDepthData = res;
       if (!res.isBboOnly) {
         _depthRetryCount = 0;
+        if (_depthRetryTimer) {
+          clearTimeout(_depthRetryTimer);
+          _depthRetryTimer = null;
+        }
         getClientSymbolCache(sym).depth = res;
       }
       renderDepthBook(res);
       renderAuctionIEP(res);
       detectOrderFlowChanges(res, sym);
-      if (res.isBboOnly && _depthRetryCount < 2) {
+      if (res.isBboOnly && _depthRetryCount < retryDelays.length) {
+        const delayMs = retryDelays[_depthRetryCount] || 5000;
         _depthRetryCount += 1;
         if (_depthRetryTimer) clearTimeout(_depthRetryTimer);
         _depthRetryTimer = setTimeout(() => {
           _depthRetryTimer = null;
           const nowSym = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
-          if (nowSym === sym && reqSeq === symbolSwitchSeq && (!lastDepthData || lastDepthData.isBboOnly)) {
+          if (nowSym === sym && reqSeq === symbolSwitchSeq && !isFullDepthPayloadClient(lastDepthData)) {
             refreshDepthBook();
           }
-        }, 1500);
+        }, delayMs);
       }
     } else {
+      if (!isFullDepthPayloadClient(lastDepthData) && _depthRetryCount < retryDelays.length) {
+        const delayMs = retryDelays[_depthRetryCount] || 5000;
+        _depthRetryCount += 1;
+        if (_depthRetryTimer) clearTimeout(_depthRetryTimer);
+        _depthRetryTimer = setTimeout(() => {
+          _depthRetryTimer = null;
+          const nowSym = currentChartSymbol.replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim();
+          if (nowSym === sym && reqSeq === symbolSwitchSeq && !isFullDepthPayloadClient(lastDepthData)) {
+            refreshDepthBook();
+          }
+        }, delayMs);
+      }
       const tbody = document.getElementById('depthGridBody');
       if (tbody && (!lastDepthData || !lastDepthData.aggBids?.length)) {
         tbody.innerHTML = '<tr><td colspan="4" class="empty-depth">لا توجد أوامر نشطة في الدفتر حالياً (السوق مغلق)</td></tr>';
@@ -4199,7 +4222,7 @@ function renderDepthBook(data) {
   const depthBadgeEl = document.getElementById('depthLevelsBadge');
   if (depthBadgeEl) {
     depthBadgeEl.innerText = data.isBboOnly
-      ? 'أفضل سعر (جاري تحميل العمق...)'
+      ? 'أفضل سعر (جاري تحميل باقي الأوامر...)'
       : (rowCount > 0 ? `الكل (${rowCount})` : 'الكل');
   }
   if (rowCount === 0) {
@@ -4207,8 +4230,8 @@ function renderDepthBook(data) {
     return;
   }
 
-  // بصمة ذكية لمنع إعادة رسم DOM لدفتر الأوامر إذا لم تتغير الأسعار أو الكميات أو عدد الأوامر
-  const depthSig = `full_${totBid}_${totAsk}_` +
+  // بصمة ذكية لمنع إعادة رسم DOM لدفتر الأوامر إذا لم تتغير الأسعار أو الكميات أو نوع العمق
+  const depthSig = `${data.isBboOnly ? 'bbo' : 'full'}_${totBid}_${totAsk}_` +
     bids.map(b => `${b.price}:${b.qty}:${b.count || 1}`).join(',') + '|' +
     asks.map(a => `${a.price}:${a.qty}:${a.count || 1}`).join(',');
   if (depthSig === lastRenderedDepthSig) {
