@@ -26,7 +26,10 @@ const DEFAULT_WEIGHTS = {
   smc: 1.0,
   fillRate: 1.0,
   shakeout: 1.0,
-  trend: 1.0
+  trend: 1.0,
+  dnaWindow: 1.0,
+  preCloseDna: 1.0,
+  icebergBuy: 1.0
 };
 
 function getLearnerFile() {
@@ -43,7 +46,7 @@ function isClosedOutcome(sig) {
   if (!sig || !sig.symbol) return false;
   if (/_TEST_|^TEST_|_TEST$/i.test(String(sig.symbol || sig.id || ''))) return false;
   const lc = String(sig.lifecycleStatus || sig.status || '').toUpperCase();
-  return lc === 'TP2' || lc === 'TP2_HIT' || lc === 'SL' || lc === 'SL_HIT' || lc === 'CLOSED' || lc === 'BREAKEVEN_EXIT';
+  return lc === 'TP2' || lc === 'TP2_HIT' || lc === 'SL' || lc === 'SL_HIT' || lc === 'CLOSED' || lc === 'BREAKEVEN_EXIT' || lc === 'TIME_STOP';
 }
 
 function extractFactorsFromSignal(sig) {

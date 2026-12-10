@@ -6,11 +6,11 @@ const path = require('path');
 const zlib = require('zlib');
 const { URL } = require('url');
 const { exec } = require('child_process');
-const { runQuantAnalysis } = require('./engine/quant');
+const { runQuantAnalysis, analyzeTapeMicrostructure, analyzeOrderBookMicrostructure } = require('./engine/quant');
 const { generateAutoSignalSummary, answerCopilotQuestion, TrackRecordStore, resolveGeminiApiKey, resolveCoarenaApiKey, setRuntimeGeminiKey, sendCoarenaFeedback } = require('./engine/aiAnalyst');
 const { TelegramBot, NotificationLedger } = require('./engine/telegram');
 const { YounitEngine, parseJwtExpMs } = require('./engine/younit');
-const { runGate1Evaluation } = require('./engine/gate1');
+const { runGate1Evaluation, evaluateDrawdownCircuitBreaker } = require('./engine/gate1');
 const { StockDnaStore } = require('./engine/stockDna');
 const { HistoricalStore } = require('./engine/historicalStore');
 const { LearnerStore } = require('./engine/learner');
@@ -2942,16 +2942,38 @@ const WatchlistAutoTracker = {
     this.syncFromList(cleanList, true);
   },
 
-  async trackSingleSymbol(sym) {
-    if (!this.activeSymbols.has(sym)) return; // إذا أزيل السهم من المفضلة، نتوقف عن تتبعه فوراً
+  buildLiveTradeMonitorQuant(sym, isin, yq = null) {
+    try {
+      const depthData = (isin && HalanBrokerage.depthCache[isin]?.data) || null;
+      const ramEntry = SessionRamStore.stocks.get(sym);
+      const yTrades = (typeof YounitEngine !== 'undefined' && YounitEngine.tradesBySymbol)
+        ? YounitEngine.tradesBySymbol.get(sym)?.trades
+        : null;
+      const trades = (Array.isArray(yTrades) && yTrades.length > 0)
+        ? yTrades
+        : ((isin && HalanBrokerage.tradesCache[isin]?.trades) || []);
+      const depthSnaps = ramEntry && ramEntry.depthSnapshots ? ramEntry.depthSnapshots.getAll() : [];
+      const wq = isin ? HalanBrokerage.watchlistQuotesCache[isin]?.data : null;
+      return {
+        tape: analyzeTapeMicrostructure(trades),
+        book: analyzeOrderBookMicrostructure(depthData, depthSnaps, trades, Date.now()),
+        stockChgPct: Number(yq?.changePct ?? wq?.changePct ?? 0)
+      };
+    } catch (e) {
+      return null;
+    }
+  },
+
+  async trackSingleSymbol(sym, isActiveSignalTracked = false) {
+    if (!this.activeSymbols.has(sym) && !isActiveSignalTracked) return; // إذا أزيل السهم من المفضلة وليس له صفقة مفتوحة، نتوقف عن تتبعه فوراً
     let isin = this.symbolToIsinMap.get(sym) || HalanBrokerage.symbolToIsin[sym];
     if (!isin) {
       isin = await HalanBrokerage.resolveIsin(sym).catch(() => null);
-      if (isin && this.activeSymbols.has(sym)) {
+      if (isin && (this.activeSymbols.has(sym) || isActiveSignalTracked)) {
         this.symbolToIsinMap.set(sym, isin);
       }
     }
-    if (!isin || !this.activeSymbols.has(sym)) return;
+    if (!isin || (!this.activeSymbols.has(sym) && !isActiveSignalTracked)) return;
 
     const yHealthy = (typeof YounitEngine !== 'undefined' && typeof YounitEngine.isStreamHealthy === 'function' && YounitEngine.isStreamHealthy());
     if (yHealthy) {
@@ -2963,46 +2985,55 @@ const WatchlistAutoTracker = {
       if (livePrice > 0) {
         HalanBrokerage.lastKnownPrice[isin] = livePrice;
         if (TrackRecordStore.getActiveSignalForSymbol(sym)) {
-          TrackRecordStore.manageActiveTrades(sym, livePrice);
+          const liveQuant = this.buildLiveTradeMonitorQuant(sym, isin, yq);
+          TrackRecordStore.manageActiveTrades(sym, livePrice, liveQuant);
         }
       }
       const cacheEntry = HalanBrokerage.tradesCache[isin];
       const cacheAge = cacheEntry ? (Date.now() - (cacheEntry.lastFetched || 0)) : Infinity;
       const hasPendingDepth = Boolean(HalanBrokerage.depthInFlight && Object.keys(HalanBrokerage.depthInFlight).length > 0);
-      if (!hasPendingDepth && cacheAge > 120000) {
+      if (!hasPendingDepth && (cacheAge > 120000 || (isActiveSignalTracked && cacheAge > 30000)) && HalanBrokerage.getToken()) {
         await HalanBrokerage.getTrades(isin, sym, { orderFlowOnly: true }).catch(() => []);
       }
       return;
     }
 
-    await HalanBrokerage.getTrades(isin, sym).catch(() => []);
-    const livePrice = Number(HalanBrokerage.lastKnownPrice[isin] || 0);
-    if (livePrice > 0 && TrackRecordStore.getActiveSignalForSymbol(sym)) {
-      TrackRecordStore.manageActiveTrades(sym, livePrice);
+    if (HalanBrokerage.getToken()) {
+      await HalanBrokerage.getTrades(isin, sym).catch(() => []);
+      const livePrice = Number(HalanBrokerage.lastKnownPrice[isin] || 0);
+      if (livePrice > 0 && TrackRecordStore.getActiveSignalForSymbol(sym)) {
+        const liveQuant = this.buildLiveTradeMonitorQuant(sym, isin, null);
+        TrackRecordStore.manageActiveTrades(sym, livePrice, liveQuant);
+      }
     }
   },
 
   async runCycle() {
     if (this.isRunningCycle) return;
     if (!this.isTrackingWindowNow()) return;
-    if (!HalanBrokerage.getToken()) return;
+    const yHealthyNow = (typeof YounitEngine !== 'undefined' && typeof YounitEngine.isStreamHealthy === 'function' && YounitEngine.isStreamHealthy());
+    if (!HalanBrokerage.getToken() && !yHealthyNow) return;
 
     // إعادة فحص الملف المحلي في حال تم تحديثه خارجياً
     if (this.activeSymbols.size === 0 && !this.hasUserCustomized && fs.existsSync(this.watchlistFile)) {
       this.loadFromDisk();
     }
 
-    const symbols = Array.from(this.activeSymbols);
+    // دمج كل الأسهم ذات التوصيات المفتوحة بأولوية قصوى للمتابعة اللحظية المستمرة
+    const activeSigSymbols = TrackRecordStore.getAllActiveSignals()
+      .map(s => cleanEgxSymbol(s.symbol))
+      .filter(Boolean);
+    const activeSigSet = new Set(activeSigSymbols);
+    const symbols = Array.from(new Set([...activeSigSymbols, ...this.activeSymbols]));
     if (!symbols.length) return;
 
     this.isRunningCycle = true;
     try {
-      const yHealthyNow = (typeof YounitEngine !== 'undefined' && typeof YounitEngine.isStreamHealthy === 'function' && YounitEngine.isStreamHealthy());
       const BATCH_SIZE = yHealthyNow ? 1 : 4;
       for (let i = 0; i < symbols.length; i += BATCH_SIZE) {
-        const batch = symbols.slice(i, i + BATCH_SIZE).filter(s => this.activeSymbols.has(s));
+        const batch = symbols.slice(i, i + BATCH_SIZE).filter(s => activeSigSet.has(s) || this.activeSymbols.has(s));
         if (!batch.length) continue;
-        await Promise.all(batch.map(sym => this.trackSingleSymbol(sym)));
+        await Promise.all(batch.map(sym => this.trackSingleSymbol(sym, activeSigSet.has(sym))));
       }
       this.lastCycleAt = Date.now();
       this.totalCycles += 1;
@@ -6016,6 +6047,67 @@ function getSymbolSettlementMeta(cleanSym, isin = null) {
   return { settlement, maxPrice };
 }
 
+function computeLiveSectorChangePct(cleanSym) {
+  try {
+    const targetSector = resolveOfficialSector(cleanSym, '');
+    const stocks = global._stocksLastGoodPayload && Array.isArray(global._stocksLastGoodPayload.stocks)
+      ? global._stocksLastGoodPayload.stocks
+      : [];
+    if (!targetSector || stocks.length === 0) return 0;
+    const rets = [];
+    for (const s of stocks) {
+      if (!s || !s.symbol) continue;
+      if (resolveOfficialSector(s.symbol, s.sector || '') === targetSector) {
+        const chg = Number(s.changePct ?? s.change);
+        if (Number.isFinite(chg)) rets.push(chg);
+      }
+    }
+    if (!rets.length) return 0;
+    return Number((rets.reduce((a, b) => a + b, 0) / rets.length).toFixed(2));
+  } catch (e) {
+    return 0;
+  }
+}
+
+function buildGate1RiskInputs(cleanSym, signalsHistory = []) {
+  const closed = (Array.isArray(signalsHistory) ? signalsHistory : []).filter(s => {
+    if (!s || !s.symbol) return false;
+    const lc = String(s.lifecycleStatus || s.status || '').toUpperCase();
+    return lc === 'TP2' || lc === 'TP2_HIT' || lc === 'SL' || lc === 'SL_HIT' || lc === 'CLOSED' || lc === 'BREAKEVEN_EXIT' || lc === 'TIME_STOP';
+  });
+  let kellyStats = null;
+  if (closed.length >= 15) {
+    const wins = closed.filter(x => Number(x.pnlPct || 0) > 0);
+    const losses = closed.filter(x => Number(x.pnlPct || 0) <= 0);
+    const W = wins.length / closed.length;
+    const avgW = wins.length ? wins.reduce((a, b) => a + Number(b.pnlPct || 0), 0) / wins.length : 1;
+    const avgL = losses.length ? Math.abs(losses.reduce((a, b) => a + Number(b.pnlPct || 0), 0) / losses.length) : 1;
+    // أرضية أمان 0.35% لمنع إغلاق 0 سهم في Half-Kelly إذا بدأت السلسلة بخسائر
+    const rawK = W - (1 - W) / (avgW / Math.max(0.1, avgL));
+    if (rawK > 0.007) {
+      kellyStats = { closedCount: closed.length, winRate: W, avgWin: avgW, avgLoss: avgL };
+    }
+  }
+  const targetSector = resolveOfficialSector(cleanSym, '');
+  let sameSectorActive = 0;
+  for (const s of (Array.isArray(signalsHistory) ? signalsHistory : [])) {
+    if (!s || !s.symbol) continue;
+    const lc = String(s.lifecycleStatus || s.status || '').toUpperCase();
+    if (lc === 'ACTIVE' || lc === 'OPEN' || lc === 'TP1' || lc === 'TP1_HIT' || lc === 'TRAILING_BE') {
+      if (cleanEgxSymbol(s.symbol) !== cleanSym && resolveOfficialSector(s.symbol, '') === targetSector) {
+        sameSectorActive++;
+      }
+    }
+  }
+  return {
+    kellyStats,
+    sectorOptions: {
+      maxSectorPct: 35,
+      currentSectorExposurePct: Math.min(35, sameSectorActive * 15)
+    }
+  };
+}
+
 async function evaluateStockUnified(symbol, options = {}) {
   const clean = cleanEgxSymbol(symbol);
   const nowMs = Number(options.nowMs || Date.now());
@@ -6124,12 +6216,15 @@ async function evaluateStockUnified(symbol, options = {}) {
     orderFlowStats: ramEntry ? ramEntry.orderFlow : null,
     stockDna: dna,
     egx30ChangePct: mktCtx.egx30ChangePct,
+    sectorChangePct: mktCtx.sectorChangePct != null ? mktCtx.sectorChangePct : computeLiveSectorChangePct(clean),
+    factorWeights: LearnerStore.getWeights(),
     nowMs
   });
 
   const pinnedActiveSignal = TrackRecordStore.getActiveSignalForSymbol(clean);
   let gate1Eval = null;
   try {
+    const riskInputs = buildGate1RiskInputs(clean, TrackRecordStore.signals);
     gate1Eval = runGate1Evaluation({
       symbol: clean,
       curPrice: analysis.price || (candlesIntraday[candlesIntraday.length - 1]?.close) || 0,
@@ -6142,6 +6237,8 @@ async function evaluateStockUnified(symbol, options = {}) {
       quant: analysis,
       signalsHistory: TrackRecordStore.signals,
       hasActiveSignal: !!pinnedActiveSignal,
+      kellyStats: riskInputs.kellyStats,
+      sectorOptions: riskInputs.sectorOptions,
       nowMs
     });
     analysis.gate1 = gate1Eval;
@@ -6298,8 +6395,14 @@ async function evaluateStockUnified(symbol, options = {}) {
       } catch (e) {}
     }
 
-    // دمج أسهم المفضلة مع أنشط 20 سهم سيولة في البورصة للمسح التلقائي في الخلفية
-    const prioritySet = new Set(wlSymbols.map(s => HalanBrokerage.cleanSymbol(s)));
+    // دمج كل الأسهم ذات التوصيات المفتوحة بأولوية قصوى مع المفضلة وأنشط 20 سهماً للمتابعة اللحظية
+    const activeTrackSyms = TrackRecordStore.getAllActiveSignals()
+      .map(s => HalanBrokerage.cleanSymbol(s.symbol))
+      .filter(Boolean);
+    const prioritySet = new Set([
+      ...activeTrackSyms,
+      ...wlSymbols.map(s => HalanBrokerage.cleanSymbol(s))
+    ]);
     try {
       const topLiqRes = await fetchTradingViewScanner('https://scanner.tradingview.com/egypt/scan', {
         filter: [{ left: 'type', operation: 'equal', right: 'stock' }],
@@ -6333,7 +6436,7 @@ async function evaluateStockUnified(symbol, options = {}) {
       }
     } catch (e) {}
 
-    const prioritySymbols = Array.from(prioritySet).slice(0, 25);
+    const prioritySymbols = Array.from(prioritySet).slice(0, Math.max(25, Math.min(30, activeTrackSyms.length + 20)));
     const pulsed = [];
     const alertsTriggered = [];
     const mktCtx = getLiveMarketContext();
@@ -6399,13 +6502,21 @@ async function evaluateStockUnified(symbol, options = {}) {
         const isGateAllowed = Boolean(evalRes.gate1 && evalRes.gate1.gate1Passed);
         if (isGateAllowed && analysis.tradeSetup && analysis.score >= 75 && analysis.signalAction === 'BUY') {
           const recSig = TrackRecordStore.recordSignal(analysis, SessionRamStore.sessionDate);
-          if (recSig && recSig._isNew && TelegramBot.isConfigured()) {
-            const aiSum = await Promise.race([
-              generateAutoSignalSummary(analysis, dna, mktCtx.egx30Q).catch(() => null),
-              new Promise(r => setTimeout(() => r(null), 3000))
-            ]);
-            await TelegramBot.sendSignalAlert(analysis, aiSum ? aiSum.text : '', recSig).catch(() => {});
-            alertsTriggered.push(sym);
+          if (recSig && recSig._isNew) {
+            if (typeof YounitEngine !== 'undefined' && typeof YounitEngine.isStreamHealthy === 'function' && YounitEngine.isStreamHealthy() && typeof YounitEngine.subscribeMarketQuotes === 'function') {
+              YounitEngine.subscribeMarketQuotes([sym]);
+            }
+            if (GitHubSync.isConfigured()) {
+              GitHubSync.writeJson('data/track_record.json', TrackRecordStore.exportAll(), `chore: issue signal ${sym}`).catch(() => {});
+            }
+            if (TelegramBot.isConfigured()) {
+              const aiSum = await Promise.race([
+                generateAutoSignalSummary(analysis, dna, mktCtx.egx30Q).catch(() => null),
+                new Promise(r => setTimeout(() => r(null), 3000))
+              ]);
+              await TelegramBot.sendSignalAlert(analysis, aiSum ? aiSum.text : '', recSig).catch(() => {});
+              alertsTriggered.push(sym);
+            }
           }
         }
 
@@ -6448,6 +6559,20 @@ async function evaluateStockUnified(symbol, options = {}) {
         SessionRamStore.lastCheckpointAt = nowMs;
         checkpointSaved = true;
       } catch (e) {}
+    }
+
+    // إرسال نبضة متابعة دورية للصفقات المفتوحة عبر تليجرام (11:15-11:45 ص و 01:15-01:45 م)
+    if (TelegramBot.isConfigured() && isEgxContinuousTradingNow()) {
+      const cairoPulse = fastCairoParts(Date.now());
+      const curMinPulse = cairoPulse.hh * 60 + cairoPulse.mi;
+      const inPulseWindow = (curMinPulse >= 11 * 60 + 15 && curMinPulse <= 11 * 60 + 45)
+        || (curMinPulse >= 13 * 60 + 15 && curMinPulse <= 13 * 60 + 45);
+      if (inPulseWindow) {
+        const activeNow = TrackRecordStore.getAllActiveSignals();
+        if (activeNow.length > 0) {
+          TelegramBot.sendActiveTradesPulse(activeNow).catch(() => {});
+        }
+      }
     }
 
     sendJsonResponse(req, res, 200, {
@@ -6677,6 +6802,9 @@ async function evaluateStockUnified(symbol, options = {}) {
         const recSig = TrackRecordStore.recordSignal(analysis, getCairoNow().dateStr);
         if (recSig && recSig._isNew) {
           newlyIssued = true;
+          if (typeof YounitEngine !== 'undefined' && typeof YounitEngine.isStreamHealthy === 'function' && YounitEngine.isStreamHealthy() && typeof YounitEngine.subscribeMarketQuotes === 'function') {
+            YounitEngine.subscribeMarketQuotes([symbol]);
+          }
           if (GitHubSync.isConfigured()) {
             GitHubSync.writeJson('data/track_record.json', TrackRecordStore.exportAll(), `chore: issue signal ${symbol}`).catch(() => {});
           }
@@ -6976,6 +7104,18 @@ async function evaluateStockUnified(symbol, options = {}) {
     return;
   }
 
+  // API 9.15: تصفير الصفقات المغلقة السابقة فقط (مع الإبقاء على الصفقات المفتوحة وتفعيل قاطع الخسارة مستقبلاً)
+  if (pathname === '/api/ai/reset-closed-trades' && req.method === 'POST') {
+    if (!isDryRunMode() && !requirePinAuth(req, res)) return;
+    const resetRes = TrackRecordStore.resetClosedSignals(Date.now());
+    if (GitHubSync.isConfigured()) {
+      await GitHubSync.writeJson('data/track_record.json', TrackRecordStore.exportAll(), 'chore: reset prior closed trades for v2_ultimate').catch(() => {});
+    }
+    const circuitBreaker = evaluateDrawdownCircuitBreaker(TrackRecordStore.signals);
+    sendJsonResponse(req, res, 200, { success: true, ...resetRes, circuitBreaker });
+    return;
+  }
+
   // API 9.3: حالة نظام Younit API الهجين + حالة توكن حالا + حالة مزامنة Render
   if (pathname === '/api/younit/status') {
     try {
@@ -7204,17 +7344,18 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(`====================================================`);
   // تجهيز كاش حالا في الخلفية
   HalanBrokerage.getCategories().catch(() => {});
-  SelfPingManager.start();
-  WatchlistAutoTracker.start();
-  YounitEngine.coreQuoteSymbols = Array.from(new Set([...EGX30_SYMBOLS, ...EGX70_SYMBOLS]));
-  YounitEngine.start();
-  if (!isDryRunMode()) {
-    MarketLiquidityTracker.pollLiquidity(true).catch(() => {});
-  }
   TrackRecordStore.ensureLoaded();
   StockDnaStore.loadFromDisk();
   LearnerStore.loadFromDisk();
   NotificationLedger.load();
+  const openSignalSymbols = TrackRecordStore.getAllActiveSignals().map(s => cleanEgxSymbol(s.symbol)).filter(Boolean);
+  YounitEngine.coreQuoteSymbols = Array.from(new Set([...EGX30_SYMBOLS, ...EGX70_SYMBOLS, ...openSignalSymbols]));
+  SelfPingManager.start();
+  WatchlistAutoTracker.start();
+  YounitEngine.start();
+  if (!isDryRunMode()) {
+    MarketLiquidityTracker.pollLiquidity(true).catch(() => {});
+  }
   if (GitHubSync.isConfigured()) {
     GitHubSync.readJson(`data/sessions/${getCairoNow().dateStr}.json`)
       .then(gh => { if (gh.exists && gh.data) SessionRamStore.restoreFromSummary(gh.data); })

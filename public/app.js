@@ -4870,7 +4870,7 @@ async function refreshQuantAnalysis() {
       CustomChartEngine.setTradeSetupOverlay(effectiveTs);
     }
 
-    const quantSig = `${sym}|${a.grade}|${a.score}|${a.verdict}|${gatePassed}|${actSig ? actSig.lifecycleStatus : ''}|${effectiveTs ? `${effectiveTs.entry}:${effectiveTs.sl}:${effectiveTs.tp1}` : 'NONE'}|${a.orderFlow ? `${a.orderFlow.fillRatePct}:${a.orderFlow.spoofIndexPct}` : '0'}|${a.rvol || 1}|${(a.gate1 && Array.isArray(a.gate1.blockers) ? a.gate1.blockers.join(',') : '')}`;
+    const quantSig = `${sym}|${a.grade}|${a.score}|${a.verdict}|${gatePassed}|${actSig ? actSig.lifecycleStatus : ''}|${effectiveTs ? `${effectiveTs.entry}:${effectiveTs.sl}:${effectiveTs.trailingSl || effectiveTs.sl}:${effectiveTs.tp1}` : 'NONE'}|${a.orderFlow ? `${a.orderFlow.fillRatePct}:${a.orderFlow.spoofIndexPct}` : '0'}|${a.rvol || 1}|${(a.gate1 && Array.isArray(a.gate1.blockers) ? a.gate1.blockers.join(',') : '')}`;
     if (quantSig === lastQuantRenderSig) {
       return;
     }

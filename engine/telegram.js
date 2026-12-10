@@ -23,6 +23,19 @@ function fmtNum(val, digits = 2, fallback = '0.00') {
   return Number.isFinite(n) ? n.toFixed(digits) : fallback;
 }
 
+function fmtPrice(val) {
+  const n = Number(val);
+  if (!Number.isFinite(n) || n <= 0) return '0.00';
+  return n < 2 ? n.toFixed(3) : n.toFixed(2);
+}
+
+function buildProgressBar(pct = 0, width = 8) {
+  const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+  const filled = Math.round((clamped / 100) * width);
+  const empty = Math.max(0, width - filled);
+  return `${'▓'.repeat(filled)}${'░'.repeat(empty)} ${Math.round(clamped)}%`;
+}
+
 function ensureDataDir() {
   try {
     const d = getDataDir();
@@ -160,116 +173,237 @@ const TelegramBot = {
     const settlement = escapeHtml(s.settlement || quant?.settlement || 'T0');
     const horizonText = s.isT0 ? `مضاربة لحظية (تسوية ${settlement})` : `قصيرة الأجل (تسوية ${settlement})`;
     const reasonsList = (signalObj && signalObj.reasons) || quant?.reasons || [];
-    const safeReasons = reasonsList.slice(0, 3).map(r => escapeHtml(r)).join('، ');
+    const safeReasons = reasonsList.slice(0, 3).map(r => escapeHtml(r)).join(' • ');
     const buyPct = Number(quant?.tape?.buyPct ?? signalObj?.metricsSnapshot?.buyPct ?? 50);
+    const nearBid = Number(quant?.book?.nearBidRatio ?? signalObj?.metricsSnapshot?.nearBidRatio ?? 50);
     const cvd = Number(quant?.tape?.cvd ?? signalObj?.metricsSnapshot?.cvd ?? 0);
     const rvol = Number(quant?.rvol ?? signalObj?.metricsSnapshot?.rvol ?? 1);
-    const price = fmtNum(quant?.price || s.entry, 2);
+    const price = fmtPrice(quant?.price || s.entry);
     const cairoTime = getCairoNow().timeStr;
 
-    const lines = [
-      `🟢 <b>توصية شراء جديدة — ${sym}</b>`,
-      `التقييم الكمي: <b>${grade} (${score} / 100)</b>`,
-      `الأفق والتسوية: <b>${horizonText}</b>`,
-      ``,
-      `📌 السعر الحالي: <b>${price} ج.م</b>`,
-      `🎯 سعر الدخول: <code>${fmtNum(s.entry, 2)}</code> ج.م`,
-      `✅ الهدف الأول: <code>${fmtNum(s.tp1, 2)}</code> ج.م (صافي +${fmtNum(s.netTp1Pct, 2)}% بعد العمولة)`,
-      `🏆 الهدف الثاني: <code>${fmtNum(s.tp2, 2)}</code> ج.م (صافي +${fmtNum(s.netTp2Pct ?? s.netTp1Pct, 2)}% بعد العمولة)`,
-      `🛑 وقف الخسارة: <code>${fmtNum(s.sl, 2)}</code> ج.م (مخاطرة -${fmtNum(s.riskPct, 2)}%)`,
-      `⚖️ صافي العائد للمخاطرة: <b>1 إلى ${fmtNum(s.rrRatio || 1.5, 2)}</b>`,
-      ``,
-      `📊 <b>السيولة والتدفق:</b>`,
-      `• حجم التداول النسبي: <b>${fmtNum(rvol, 2)}</b> ضعف المتوسط`,
-      `• نسبة الشراء الهجومي: <b>${fmtNum(buyPct, 1)}%</b> (صافي تدفق ${cvd >= 0 ? 'إيجابي' : 'متوازن'})`
-    ];
-    if (safeReasons) lines.push(`• أسباب الدخول: ${safeReasons}`);
-    if (aiSummaryText) {
-      lines.push(``, `💡 <b>ملخص المحلل الذكي:</b>`, escapeHtml(String(aiSummaryText).trim()));
+    const l2v2 = quant?.book?.l2v2 || signalObj?.l2Snapshot || null;
+    const l2Tags = [];
+    if (l2v2) {
+      if (l2v2.iceberg === 'BUY_ICE') l2Tags.push('🧊 تجميع جبل جليدي');
+      if (Number(l2v2.microSkewPct || 0) >= 12) l2Tags.push(`⚖️ ميل دفتر +${Math.round(l2v2.microSkewPct)}%`);
+      if (Number(l2v2.ofi || 0) > 0) l2Tags.push('🌊 تدفق أوامر صاعد');
     }
-    lines.push(``, `🕒 توقيت القاهرة: ${cairoTime} | المعرف: <code>${sigId}</code>`);
+
+    const lines = [
+      `🟢 <b>توصية شراء مؤكدة — ${sym}</b>  |  🏆 <b>${grade} (${score}/100)</b>`,
+      `📌 نوع التوصية: <b>${horizonText}</b>`,
+      `━━━━━━━━━━━━━━`,
+      `💵 السعر الآن: <b>${price} ج.م</b>  |  ⚖️ العائد للمخاطرة: <b>1 : ${fmtNum(s.rrRatio || 1.5, 2)}</b>`,
+      `🎯 الدخول الفوري: <code>${fmtPrice(s.entry)}</code> ج.م`
+    ];
+    if (s.suggestedLimitEntry && s.suggestedLimitEntry < s.entry) {
+      lines.push(`⚡ دخول معلق ذكي (Stoikov): <code>${fmtPrice(s.suggestedLimitEntry)}</code> ج.م`);
+    }
+    lines.push(
+      `✅ الهدف الأول (TP1): <code>${fmtPrice(s.tp1)}</code> ج.م  (<b>+${fmtNum(s.netTp1Pct, 2)}%</b> صافي)`,
+      `🏆 الهدف الثاني (TP2): <code>${fmtPrice(s.tp2)}</code> ج.م  (<b>+${fmtNum(s.netTp2Pct ?? s.netTp1Pct, 2)}%</b> صافي)`,
+      `🛑 وقف الخسارة (SL): <code>${fmtPrice(s.sl)}</code> ج.م  (<b>-${fmtNum(s.riskPct, 2)}%</b>)`,
+      `━━━━━━━━━━━━━━`,
+      `📊 <b>السيولة والدفتر:</b> RVOL <b>${fmtNum(rvol, 2)}x</b> | شراء <b>${fmtNum(buyPct, 0)}%</b> | طلب قريب <b>${fmtNum(nearBid, 0)}%</b> | CVD ${cvd >= 0 ? '🟢' : '⚖️'}`
+    );
+    if (l2Tags.length) lines.push(`🔬 <b>عمق السوق L2:</b> ${l2Tags.join(' • ')}`);
+    if (safeReasons) lines.push(`✨ <b>الدوافع:</b> ${safeReasons}`);
+    if (aiSummaryText) {
+      const compactSummary = String(aiSummaryText).trim().slice(0, 180);
+      lines.push(`💡 <b>الخلاصة:</b> ${escapeHtml(compactSummary)}`);
+    }
+    lines.push(`🕒 ${cairoTime} القاهرة  |  <code>${sigId}</code>`);
     return lines.join('\n');
   },
 
   formatLifecycleMessage(sig, eventType, currentPrice) {
     if (!sig) return '';
     const sym = escapeHtml(cleanEgxSymbol(sig.symbol));
-    const sigId = escapeHtml(sig.id);
-    const priceStr = fmtNum(currentPrice || sig.lastPrice || sig.entry || 0, 2);
+    const sigId = escapeHtml(sig.id || sym);
+    const curP = Number(currentPrice || sig.lastPrice || sig.entry || 0);
+    const entryP = Number(sig.entry || 0);
+    const priceStr = fmtPrice(curP);
     const cairoTime = getCairoNow().timeStr;
     const feePct = Number(sig.breakevenPct || 0.55);
-    const feeBePrice = fmtNum(Number(sig.entry || 0) * (1 + feePct / 100), 2);
+    const effSl = Number(sig.trailingSl || sig.sl || 0);
+    const feeBePrice = fmtPrice(entryP * (1 + feePct / 100));
     const settlement = escapeHtml(sig.settlement || (sig.isT0 ? 'T0' : 'T2'));
+    const curNetPct = entryP > 0 ? (((curP - entryP) / entryP) * 100) - feePct : 0;
+    const lockedNetPct = (entryP > 0 && effSl > entryP) ? (((effSl - entryP) / entryP) * 100) - feePct : null;
+
+    if (eventType === 'PROFIT_SAVE') {
+      const prog1 = (sig.tp1 > entryP) ? ((curP - entryP) / (sig.tp1 - entryP)) * 100 : 65;
+      return [
+        `🛡️ <b>تأمين الصفقة تلقائياً — ${sym}</b>`,
+        `━━━━━━━━━━━━━━`,
+        `💵 السعر: <b>${priceStr}</b> ج.م  (صافي مفتوح: <b>+${fmtNum(curNetPct, 2)}%</b>)`,
+        `🎯 الدخول: <code>${fmtPrice(entryP)}</code>  |  ✅ TP1: <code>${fmtPrice(sig.tp1)}</code>`,
+        `📈 التقدم نحو TP1: <code>${buildProgressBar(prog1)}</code>`,
+        `🔒 الوقف الجديد: <code>${fmtPrice(effSl)}</code> ج.م  (<b>+${fmtNum(Math.max(0.1, lockedNetPct || 0.3), 2)}% ربح محجوز فوق العمولة</b>)`,
+        `━━━━━━━━━━━━━━`,
+        `✨ المخاطرة أصبحت <b>0%</b>؛ المتابعة مستمرة تلقائياً نحو الهدف الأول.`,
+        `🕒 ${cairoTime}  |  <code>${sigId}</code>`
+      ].join('\n');
+    }
 
     if (eventType === 'TP1') {
+      const realizedTp1 = sig.netTp1Pct != null ? Number(sig.netTp1Pct) : curNetPct;
       return [
         `✅ <b>تحقق الهدف الأول — ${sym}</b>`,
-        ``,
-        `📌 السعر الحالي: <b>${priceStr} ج.م</b>`,
-        `🎯 سعر الدخول كان: <code>${fmtNum(sig.entry, 2)}</code> ج.م`,
-        `💰 صافي الربح المحقق: <b>+${fmtNum(sig.netTp1Pct, 2)}%</b> (بعد خصم عمولة ${feePct}%)`,
-        ``,
-        `🛡️ <b>إدارة الصفقة الآن:</b>`,
-        `• تم تأمين الصفقة تلقائياً برفع الوقف إلى: <code>${feeBePrice}</code> ج.م (نقطة التعادل الشاملة للعمولة)`,
-        `• الإجراء المقترح: جني نصف الكمية وتأمين الربح، وترك المتبقي نحو الهدف الثاني <code>${fmtNum(sig.tp2, 2)}</code> ج.م`,
-        ``,
-        `🕒 توقيت القاهرة: ${cairoTime} | المعرف: <code>${sigId}</code>`
+        `━━━━━━━━━━━━━━`,
+        `💵 السعر: <b>${priceStr}</b> ج.م  |  🎯 الدخول: <code>${fmtPrice(entryP)}</code>`,
+        `💰 صافي الربح المحقق: <b>+${fmtNum(realizedTp1, 2)}%</b> (بعد عمولة ${feePct}%)`,
+        `🛡️ الوقف المؤمّن الآن: <code>${fmtPrice(Math.max(effSl, Number(feeBePrice)))}</code> ج.م  →  🏆 TP2: <code>${fmtPrice(sig.tp2)}</code>`,
+        `━━━━━━━━━━━━━━`,
+        `✨ <b>الإجراء:</b> جني نصف الكمية، وتفعيل <code>Chandelier</code> لحماية النصف الثاني.`,
+        `🕒 ${cairoTime}  |  <code>${sigId}</code>`
       ].join('\n');
     }
+
+    if (eventType === 'TRAILING_UP') {
+      const prog2 = (sig.tp2 > sig.tp1) ? ((curP - sig.tp1) / (sig.tp2 - sig.tp1)) * 100 : 50;
+      return [
+        `📈 <b>ترفيع الوقف المتحرك — ${sym}</b>`,
+        `━━━━━━━━━━━━━━`,
+        `💵 السعر: <b>${priceStr}</b> ج.م  |  🏆 TP2: <code>${fmtPrice(sig.tp2)}</code>`,
+        `📊 التقدم نحو TP2: <code>${buildProgressBar(prog2)}</code>`,
+        `🔒 الوقف المرفوع: <code>${fmtPrice(effSl)}</code> ج.م  (يضمن <b>+${fmtNum(Math.max(0, lockedNetPct || 0), 2)}%</b> على المتبقي)`,
+        `🕒 ${cairoTime}  |  <code>${sigId}</code>`
+      ].join('\n');
+    }
+
+    if (eventType === 'EARLY_EXIT_LOCK') {
+      const flowNote = escapeHtml(sig.earlyExitReason || 'ضغط بيعي حاد في دفتر الأوامر والسيولة');
+      return [
+        `⚡ <b>تأمين ربح مبكر (حماية السيولة) — ${sym}</b>`,
+        `━━━━━━━━━━━━━━`,
+        `💵 السعر: <b>${priceStr}</b> ج.م  (صافي مفتوح: <b>+${fmtNum(curNetPct, 2)}%</b>)`,
+        `🚨 المؤشر المرصود: ${flowNote}`,
+        `🔒 ترفيع الوقف الإلزامي إلى: <code>${fmtPrice(effSl)}</code> ج.م  (حجز <b>+${fmtNum(Math.max(0, lockedNetPct || 0), 2)}%</b> صافي)`,
+        `🕒 ${cairoTime}  |  <code>${sigId}</code>`
+      ].join('\n');
+    }
+
+    if (eventType === 'FLOW_WARNING') {
+      const flowNote = escapeHtml(sig.earlyExitReason || 'تراجع سيولة الشراء اللحظية');
+      return [
+        `⚠️ <b>متابعة لحظية — تنبيه سيولة على ${sym}</b>`,
+        `━━━━━━━━━━━━━━`,
+        `💵 السعر: <b>${priceStr}</b> ج.م  (${curNetPct >= 0 ? '+' : ''}${fmtNum(curNetPct, 2)}% صافي)`,
+        `🔎 الرصد اللحظي: ${flowNote}`,
+        `🛡️ الوقف الفعال الحالي: <code>${fmtPrice(effSl)}</code> ج.م  |  راقب ثبات الدعم.`,
+        `🕒 ${cairoTime}  |  <code>${sigId}</code>`
+      ].join('\n');
+    }
+
+    if (eventType === 'LIVE_UPDATE') {
+      const nextTarget = sig.tp1Reached ? Number(sig.tp2 || sig.tp1) : Number(sig.tp1 || curP);
+      const nextLabel = sig.tp1Reached ? 'TP2' : 'TP1';
+      const baseP = sig.tp1Reached ? Number(sig.tp1 || entryP) : entryP;
+      const prog = (nextTarget > baseP) ? ((curP - baseP) / (nextTarget - baseP)) * 100 : 75;
+      return [
+        `📡 <b>متابعة لحظية — اقتراب من ${nextLabel} (${sym})</b>`,
+        `━━━━━━━━━━━━━━`,
+        `💵 السعر: <b>${priceStr}</b> ج.م  |  صافي مفتوح: <b>${curNetPct >= 0 ? '+' : ''}${fmtNum(curNetPct, 2)}%</b>`,
+        `🚀 المسار نحو ${nextLabel}: <code>${buildProgressBar(prog)}</code>  (الهدف: <code>${fmtPrice(nextTarget)}</code>)`,
+        `🛡️ الوقف الفعال: <code>${fmtPrice(effSl)}</code> ج.م`,
+        `🕒 ${cairoTime}  |  <code>${sigId}</code>`
+      ].join('\n');
+    }
+
     if (eventType === 'TP2') {
+      const finalNet = Number(sig.pnlPct ?? sig.netTp2Pct ?? sig.netTp1Pct ?? 0);
       return [
         `🏆 <b>تحقق الهدف الثاني بالكامل — ${sym}</b>`,
-        ``,
-        `📌 سعر التنفيذ: <b>${priceStr} ج.م</b>`,
-        `🎯 سعر الدخول كان: <code>${fmtNum(sig.entry, 2)}</code> ج.م`,
-        `💰 صافي الربح الإجمالي: <b>+${fmtNum(sig.netTp2Pct ?? sig.netTp1Pct, 2)}%</b> (بعد خصم عمولة ${feePct}%)`,
-        ``,
-        `🔒 <b>حالة التوصية:</b>`,
-        `اكتملت أهداف الصفقة بنجاح وتم إغلاقها وأرشفتها في سجل الأداء.`,
-        ``,
-        `🕒 توقيت القاهرة: ${cairoTime} | المعرف: <code>${sigId}</code>`
+        `━━━━━━━━━━━━━━`,
+        `💵 سعر التنفيذ: <b>${priceStr}</b> ج.م  |  🎯 الدخول: <code>${fmtPrice(entryP)}</code>`,
+        `💰 صافي ربح الصفقة الإجمالي: <b>+${fmtNum(finalNet, 2)}%</b> (بعد عمولة ${feePct}%)`,
+        `✅ اكتملت الأهداف وأُغلقت الصفقة بنجاح في سجل الأداء.`,
+        `🕒 ${cairoTime}  |  <code>${sigId}</code>`
       ].join('\n');
     }
+
+    if (eventType === 'TIME_STOP') {
+      const pnl = Number(sig.pnlPct ?? curNetPct);
+      return [
+        `⏱️ <b>إغلاق الحاجز الزمني (20 جلسة) — ${sym}</b>`,
+        `━━━━━━━━━━━━━━`,
+        `💵 الإغلاق: <b>${priceStr}</b> ج.م  |  🎯 الدخول: <code>${fmtPrice(entryP)}</code>`,
+        `📊 صافي النتيجة: <b>${pnl >= 0 ? '+' : ''}${fmtNum(pnl, 2)}%</b> (بعد العمولات)`,
+        `🔄 تحرير السيولة تلقائياً بعد ركود 20 جلسة دون بلوغ TP1.`,
+        `🕒 ${cairoTime}  |  <code>${sigId}</code>`
+      ].join('\n');
+    }
+
     if (eventType === 'SL') {
       const settleAdvice = settlement === 'T0'
-        ? `نوع تسوية السهم: T+0 (مؤهل للبيع الفوري في نفس الجلسة). يُنصح بالالتزام بتفعيل الوقف وتفادي تعميق الخسارة.`
-        : `نوع تسوية السهم: ${settlement}. التزم بتنفيذ الوقف فور إتاحة البيع وفق قواعد التسوية.`;
+        ? `تسوية T+0: السهم متاح للبيع الفوري لتفادي تعميق الخسارة.`
+        : `تسوية ${settlement}: التزم بالتنفيذ فور فك حجز التسوية.`;
       return [
         `🛑 <b>تفعيل وقف الخسارة — ${sym}</b>`,
-        ``,
-        `📌 السعر الحالي: <b>${priceStr} ج.م</b>`,
-        `🛑 مستوى الوقف: <code>${fmtNum(sig.sl, 2)}</code> ج.م (الدخول كان ${fmtNum(sig.entry, 2)})`,
-        `📉 صافي النتيجة: <b>${fmtNum(sig.pnlPct, 2)}%</b> (شاملة عمولة ${feePct}%)`,
-        ``,
-        `⚠️ <b>تنبيه التنفيذ والتسوية:</b>`,
-        settleAdvice,
-        ``,
-        `🔒 <b>حالة التوصية:</b>`,
-        `تم إغلاق التوصية وأرشفتها في سجل الأداء.`,
-        ``,
-        `🕒 توقيت القاهرة: ${cairoTime} | المعرف: <code>${sigId}</code>`
+        `━━━━━━━━━━━━━━`,
+        `💵 السعر: <b>${priceStr}</b> ج.م  |  🛑 الوقف: <code>${fmtPrice(sig.sl)}</code> (الدخول ${fmtPrice(entryP)})`,
+        `📉 صافي النتيجة: <b>${fmtNum(sig.pnlPct ?? curNetPct, 2)}%</b> (شاملة عمولة ${feePct}%)`,
+        `⚠️ ${settleAdvice}`,
+        `🕒 ${cairoTime}  |  <code>${sigId}</code>`
       ].join('\n');
     }
+
     if (eventType === 'CLOSED') {
       const reasonSafe = escapeHtml(sig.closeReason || 'خروج وتأمين عند مستوى الحماية المتحرك');
-      const pnl = Number(sig.pnlPct || 0);
+      const pnl = Number(sig.pnlPct ?? curNetPct);
       return [
         `🏁 <b>إغلاق وتأمين الصفقة — ${sym}</b>`,
-        ``,
-        `📌 سعر الإغلاق: <b>${priceStr} ج.م</b>`,
-        `🎯 سعر الدخول كان: <code>${fmtNum(sig.entry, 2)}</code> ج.م`,
+        `━━━━━━━━━━━━━━`,
+        `💵 سعر الإغلاق: <b>${priceStr}</b> ج.م  |  🎯 الدخول: <code>${fmtPrice(entryP)}</code>`,
         `📊 صافي النتيجة: <b>${pnl >= 0 ? '+' : ''}${fmtNum(pnl, 2)}%</b> (بعد العمولات)`,
-        ``,
-        `📝 <b>سبب الإغلاق:</b>`,
-        reasonSafe,
-        ``,
-        `🔒 <b>حالة التوصية:</b>`,
-        `انتهت الصفقة وتم نقلها إلى سجل الأداء التاريخي.`,
-        ``,
-        `🕒 توقيت القاهرة: ${cairoTime} | المعرف: <code>${sigId}</code>`
+        `📝 ${reasonSafe}`,
+        `🕒 ${cairoTime}  |  <code>${sigId}</code>`
       ].join('\n');
     }
     return '';
+  },
+
+  formatActiveTradesPulse(activeSignals = []) {
+    if (!Array.isArray(activeSignals) || activeSignals.length === 0) return '';
+    const cairoTime = getCairoNow().timeStr;
+    const rows = activeSignals.slice(0, 8).map(sig => {
+      const sym = escapeHtml(cleanEgxSymbol(sig.symbol));
+      const entryP = Number(sig.entry || 0);
+      const curP = Number(sig.lastPrice || entryP);
+      const feePct = Number(sig.breakevenPct || 0.55);
+      const curNet = entryP > 0 ? (((curP - entryP) / entryP) * 100) - feePct : 0;
+      const effSl = Number(sig.trailingSl || sig.sl || 0);
+      const nextT = sig.tp1Reached ? Number(sig.tp2 || sig.tp1) : Number(sig.tp1 || entryP);
+      const baseP = sig.tp1Reached ? Number(sig.tp1 || entryP) : entryP;
+      const prog = (nextT > baseP) ? ((curP - baseP) / (nextT - baseP)) * 100 : 0;
+      const badge = sig.tp1Reached ? '✅TP1' : (sig.profitSaveLocked ? '🛡️BE+' : '🟢نشط');
+      return `${badge} <b>${sym}</b>: <code>${fmtPrice(curP)}</code> (${curNet >= 0 ? '+' : ''}${fmtNum(curNet, 2)}%) | وقف <code>${fmtPrice(effSl)}</code>\n   <code>${buildProgressBar(prog, 6)}</code> → <code>${fmtPrice(nextT)}</code>`;
+    });
+    return [
+      `📡 <b>نبض متابعة الصفقات المفتوحة (${activeSignals.length})</b>`,
+      `━━━━━━━━━━━━━━`,
+      ...rows,
+      `━━━━━━━━━━━━━━`,
+      `🕒 متابعة لحظية تلقائية  |  ${cairoTime} القاهرة`
+    ].join('\n');
+  },
+
+  async sendActiveTradesPulse(activeSignals = []) {
+    if (!Array.isArray(activeSignals) || activeSignals.length === 0) return { skipped: true };
+    const cairo = getCairoNow();
+    const slot = cairo.hh >= 13 ? 'PM_1330' : 'AM_1130';
+    const idempKey = `ACTIVE_PULSE_${cairo.dateStr}_${slot}`;
+    if (NotificationLedger.hasSent(idempKey)) {
+      return { skipped: true, reason: 'already_sent_slot' };
+    }
+    const msg = this.formatActiveTradesPulse(activeSignals);
+    if (!msg) return { skipped: true };
+    const sendRes = await this.sendMessage(msg);
+    if (sendRes && (sendRes.success || sendRes.ok || sendRes.dryRun)) {
+      NotificationLedger.markSent(idempKey);
+    }
+    return sendRes;
   },
 
   async sendSignalAlert(quant, aiSummaryText = '', signalObj = null) {
@@ -297,7 +431,12 @@ const TelegramBot = {
 
   async sendLifecycleAlert(sig, eventType, currentPrice) {
     if (!sig || !sig.id || !eventType) return { skipped: true };
-    const idempKey = `${sig.id}:${eventType}`;
+    let idempKey = `${sig.id}:${eventType}`;
+    if (eventType === 'TRAILING_UP') {
+      idempKey = `${sig.id}:TRAILING_UP:${fmtPrice(sig.trailingSl || sig.sl)}`;
+    } else if (eventType === 'LIVE_UPDATE' || eventType === 'FLOW_WARNING') {
+      idempKey = `${sig.id}:${eventType}:${getCairoDateKey()}:${sig.tp1Reached ? 'TP2' : 'TP1'}`;
+    }
     if (NotificationLedger.hasSent(idempKey)) {
       return { skipped: true, reason: 'idempotent_already_sent', idempotencyKey: idempKey };
     }

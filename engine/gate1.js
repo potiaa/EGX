@@ -30,7 +30,7 @@ function evaluateDrawdownCircuitBreaker(signals = [], options = {}) {
   const closed = signals
     .filter(s => {
       const lc = String(s.lifecycleStatus || s.status || '').toUpperCase();
-      return lc === 'TP2' || lc === 'SL' || lc === 'CLOSED' || lc === 'TP2_HIT' || lc === 'SL_HIT' || lc === 'BREAKEVEN_EXIT';
+      return lc === 'TP2' || lc === 'SL' || lc === 'CLOSED' || lc === 'TP2_HIT' || lc === 'SL_HIT' || lc === 'BREAKEVEN_EXIT' || lc === 'TIME_STOP';
     })
     .sort((a, b) => Number(b.closedAt || b.createdAt || 0) - Number(a.closedAt || a.createdAt || 0));
 
@@ -42,7 +42,7 @@ function evaluateDrawdownCircuitBreaker(signals = [], options = {}) {
     if (pnl < 0 || lc === 'SL' || lc === 'SL_HIT') {
       if (consecutiveLosses === 0) lastLossExitAt = Number(s.closedAt || s.createdAt || 0);
       consecutiveLosses++;
-    } else if (pnl > 0 || lc === 'TP2' || lc === 'TP2_HIT' || lc === 'CLOSED' || lc === 'BREAKEVEN_EXIT') {
+    } else if (pnl > 0 || lc === 'TP2' || lc === 'TP2_HIT' || lc === 'CLOSED' || lc === 'BREAKEVEN_EXIT' || lc === 'TIME_STOP') {
       break;
     }
   }

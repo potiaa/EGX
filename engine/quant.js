@@ -288,6 +288,165 @@ function calcSMC(candles) {
   return { trend, bos, choch, fvgZones: fvgZones.slice(-3), orderBlocks };
 }
 
+function calcVolumeProfile(candles = [], binsCount = 24) {
+  if (!Array.isArray(candles) || candles.length < 10) return null;
+  let minP = Infinity;
+  let maxP = -Infinity;
+  for (const c of candles) {
+    if (!c) continue;
+    const l = Number(c.low);
+    const h = Number(c.high);
+    if (Number.isFinite(l) && l < minP) minP = l;
+    if (Number.isFinite(h) && h > maxP) maxP = h;
+  }
+  if (!Number.isFinite(minP) || !Number.isFinite(maxP) || minP >= maxP) return null;
+  const step = (maxP - minP) / binsCount;
+  const bins = new Array(binsCount).fill(0);
+  let totalVol = 0;
+  for (const c of candles) {
+    if (!c) continue;
+    const v = Math.max(1, Number(c.volume || 1));
+    totalVol += v;
+    const sIdx = Math.min(binsCount - 1, Math.max(0, Math.floor((Number(c.low) - minP) / step)));
+    const eIdx = Math.min(binsCount - 1, Math.max(sIdx, Math.floor((Number(c.high) - minP) / step)));
+    const per = v / (eIdx - sIdx + 1);
+    for (let b = sIdx; b <= eIdx; b++) bins[b] += per;
+  }
+  let pocIdx = 0;
+  for (let b = 1; b < binsCount; b++) if (bins[b] > bins[pocIdx]) pocIdx = b;
+  const targetVa = totalVol * 0.70;
+  let vaVol = bins[pocIdx];
+  let lo = pocIdx;
+  let hi = pocIdx;
+  while (vaVol < targetVa && (lo > 0 || hi < binsCount - 1)) {
+    const nLo = lo > 0 ? bins[lo - 1] : -1;
+    const nHi = hi < binsCount - 1 ? bins[hi + 1] : -1;
+    if (nHi >= nLo && hi < binsCount - 1) {
+      hi++;
+      vaVol += bins[hi];
+    } else if (lo > 0) {
+      lo--;
+      vaVol += bins[lo];
+    } else {
+      break;
+    }
+  }
+  return {
+    pocPrice: Number((minP + (pocIdx + 0.5) * step).toFixed(3)),
+    valPrice: Number((minP + lo * step).toFixed(3)),
+    vahPrice: Number((minP + (hi + 1) * step).toFixed(3))
+  };
+}
+
+function calcKaufmanER(candles = [], period = 20) {
+  if (!Array.isArray(candles) || candles.length <= period) return 0.5;
+  const sl = candles.slice(-(period + 1));
+  const netMove = Math.abs(Number(sl[period].close || 0) - Number(sl[0].close || 0));
+  let pathSum = 0;
+  for (let k = 1; k <= period; k++) {
+    pathSum += Math.abs(Number(sl[k].close || 0) - Number(sl[k - 1].close || 0));
+  }
+  return pathSum > 0 ? Number((netMove / pathSum).toFixed(4)) : 0.5;
+}
+
+function analyzeOrderBookL2V2(depthData, depthSnapshots = [], trades = []) {
+  const aggBids = (depthData && (depthData.aggBids || depthData.bids)) || [];
+  const aggAsks = (depthData && (depthData.aggAsks || depthData.asks)) || [];
+  const b0 = aggBids[0];
+  const a0 = aggAsks[0];
+  let microprice = 0;
+  let microSkewPct = 0;
+
+  if (b0 && a0 && (Number(b0.qty || 0) + Number(a0.qty || 0)) > 0 && Number(a0.price) > Number(b0.price)) {
+    const weights = [1, 0.5, 0.25];
+    let wBid = 0;
+    let wAsk = 0;
+    for (let k = 0; k < 3; k++) {
+      if (aggBids[k]) wBid += Number(aggBids[k].qty || 0) * weights[k];
+      if (aggAsks[k]) wAsk += Number(aggAsks[k].qty || 0) * weights[k];
+    }
+    const imb = (wBid + wAsk) > 0 ? (wBid / (wBid + wAsk)) : 0.5;
+    microprice = imb * Number(a0.price) + (1 - imb) * Number(b0.price);
+    const mid = 0.5 * (Number(a0.price) + Number(b0.price));
+    microSkewPct = Number((((microprice - mid) / (Number(a0.price) - Number(b0.price))) * 100).toFixed(1));
+  }
+
+  let ofi = 0;
+  if (Array.isArray(depthSnapshots) && depthSnapshots.length >= 2) {
+    for (let k = 1; k < depthSnapshots.length; k++) {
+      const p = depthSnapshots[k - 1];
+      const c = depthSnapshots[k];
+      if (!p || !c) continue;
+      ofi += ((Number(c.bestBid) >= Number(p.bestBid) ? Number(c.totalBidQty || 0) : 0) - (Number(c.bestBid) <= Number(p.bestBid) ? Number(p.totalBidQty || 0) : 0))
+        - ((Number(c.bestAsk) <= Number(p.bestAsk) ? Number(c.totalAskQty || 0) : 0) - (Number(c.bestAsk) >= Number(p.bestAsk) ? Number(p.totalAskQty || 0) : 0));
+    }
+  }
+
+  let iceberg = 'NONE';
+  if (Array.isArray(depthSnapshots) && depthSnapshots.length >= 2 && Array.isArray(trades) && trades.length >= 4) {
+    const prevSnap = depthSnapshots[depthSnapshots.length - 2];
+    const pa = prevSnap?.topAsks?.[0] || prevSnap?.topAsk;
+    const pb = prevSnap?.topBids?.[0] || prevSnap?.topBid;
+    if (pa && Number(pa.qty) > 0 && a0 && Number(a0.price) <= Number(pa.price)) {
+      const buyAtAsk = trades
+        .filter(t => String(t?.type || t?.side || '').toUpperCase() === 'BUY' && Math.abs(Number(t.price) - Number(pa.price)) <= 0.001)
+        .reduce((s, t) => s + Number(t.qty || t.volume || 0), 0);
+      if (buyAtAsk >= Number(pa.qty) * 1.65 && Number(a0.qty || 0) >= Number(pa.qty) * 0.4) {
+        iceberg = 'SELL_ICE';
+      }
+    }
+    if (pb && Number(pb.qty) > 0 && b0 && Number(b0.price) >= Number(pb.price)) {
+      const sellAtBid = trades
+        .filter(t => String(t?.type || t?.side || '').toUpperCase() === 'SELL' && Math.abs(Number(t.price) - Number(pb.price)) <= 0.001)
+        .reduce((s, t) => s + Number(t.qty || t.volume || 0), 0);
+      if (sellAtBid >= Number(pb.qty) * 1.65 && Number(b0.qty || 0) >= Number(pb.qty) * 0.4) {
+        iceberg = 'BUY_ICE';
+      }
+    }
+  }
+
+  let vpin = 0;
+  let vpinSignedFlow = 0;
+  if (Array.isArray(trades) && trades.length >= 10) {
+    const tv = trades.reduce((s, t) => s + Number(t?.qty || t?.volume || 0), 0);
+    if (tv > 0) {
+      const bucketSize = tv / 5;
+      let acc = 0;
+      let bBuy = 0;
+      let bSell = 0;
+      let imbalanceSum = 0;
+      let bucketsCount = 0;
+      for (let i = trades.length - 1; i >= 0; i--) {
+        const t = trades[i];
+        if (!t) continue;
+        const q = Number(t.qty || t.volume || 0);
+        if (String(t.type || t.side || '').toUpperCase() === 'BUY') bBuy += q;
+        else bSell += q;
+        acc += q;
+        if (acc >= bucketSize) {
+          imbalanceSum += Math.abs(bBuy - bSell);
+          vpinSignedFlow += (bBuy - bSell);
+          bucketsCount++;
+          acc = 0;
+          bBuy = 0;
+          bSell = 0;
+        }
+      }
+      if (bucketsCount > 0) vpin = Number((imbalanceSum / (bucketsCount * bucketSize)).toFixed(3));
+    }
+  }
+
+  return {
+    microprice: Number(microprice.toFixed(3)),
+    microSkewPct,
+    ofi: Math.round(ofi),
+    iceberg,
+    vpin,
+    vpinSignedFlow: Math.round(vpinSignedFlow),
+    toxicSellFlow: vpin >= 0.62 && vpinSignedFlow < 0
+  };
+}
+
 // ----------------------------------------------------------------------------
 // 2. Tape & Order-Book Microstructure Engines
 // ----------------------------------------------------------------------------
@@ -539,6 +698,10 @@ function analyzeOrderBookMicrostructure(depthData, depthSnapshots = [], recentTr
     }
   }
 
+  const l2v2 = analyzeOrderBookL2V2(depthData, depthSnapshots, recentTrades);
+  const avgBidLevelQty = aggBids.length ? Math.round(totalBidQty / aggBids.length) : 0;
+  const avgAskLevelQty = aggAsks.length ? Math.round(totalAskQty / aggAsks.length) : 0;
+
   return {
     bestBid,
     bestAsk,
@@ -546,11 +709,14 @@ function analyzeOrderBookMicrostructure(depthData, depthSnapshots = [], recentTr
     totalBidRatio,
     maxBidWall,
     maxAskWall,
+    avgBidLevelQty,
+    avgAskLevelQty,
     costToLift1Pct: Math.round(costToLift1Pct),
     costToLift2Pct: Math.round(costToLift2Pct),
     liquidityVacuum,
     heatZones,
-    wallEvent
+    wallEvent,
+    l2v2
   };
 }
 
@@ -640,6 +806,7 @@ function runQuantAnalysis({
   orderFlowStats = null,
   stockDna = null,
   egx30ChangePct = 0,
+  sectorChangePct = 0,
   breakevenPct = DEFAULT_BREAKEVEN_PCT,
   nowMs = Date.now(),
   factorWeights = null,
@@ -663,7 +830,7 @@ function runQuantAnalysis({
     : 'ndna';
   const ofSig = orderFlowStats ? `${orderFlowStats.fillRatePct}:${orderFlowStats.spoofIndexPct}` : 'nf';
   const depthSnapCount = Array.isArray(depthSnapshots) ? depthSnapshots.length : 0;
-  const memoSig = `${symbol}_${curPrice}_${stockMeta.volume || 0}_${stockMeta.change || 0}_${stockMeta.maxPrice || 0}_${stockMeta.limitPct || 0}_${breakevenPct}_${settlementKey}_${candlesIntraday.length}_${lastI ? lastI.time + ":" + lastI.close : 0}_${candlesDaily.length}_${lastD ? lastD.close : 0}_${trades.length}_${lastT ? lastT.orderNumber + ":" + lastT.qty : 0}_${depthData ? (depthData.bestBid + ":" + depthData.bestAsk + ":" + depthData.totalBidQty + ":" + depthData.totalAskQty) : "nd"}_${depthSnapCount}_${ofSig}_${dnaSig}_${egx30ChangePct}_${nowMinBucket}`;
+  const memoSig = `${symbol}_${curPrice}_${stockMeta.volume || 0}_${stockMeta.change || 0}_${stockMeta.maxPrice || 0}_${stockMeta.limitPct || 0}_${breakevenPct}_${settlementKey}_${candlesIntraday.length}_${lastI ? lastI.time + ":" + lastI.close : 0}_${candlesDaily.length}_${lastD ? lastD.close : 0}_${trades.length}_${lastT ? lastT.orderNumber + ":" + lastT.qty : 0}_${depthData ? (depthData.bestBid + ":" + depthData.bestAsk + ":" + depthData.totalBidQty + ":" + depthData.totalAskQty) : "nd"}_${depthSnapCount}_${ofSig}_${dnaSig}_${egx30ChangePct}_${sectorChangePct}_${nowMinBucket}`;
   if (!skipMemo && !isHistoricalSim && !factorWeights) {
     const cachedQuant = QUANT_MEMO_CACHE.get(symbol);
     if (cachedQuant && cachedQuant.sig === memoSig && (Date.now() - cachedQuant.at < 15000)) {
@@ -851,6 +1018,58 @@ function runQuantAnalysis({
 
   score = Math.max(5, Math.min(98, Math.round(score)));
 
+  // v2_ultimate: Efficiency Ratio, Live Sector Bleed Guard, L2 V2 Microstructure & Dormant MVWAP+Squeeze Veto
+  const er20 = calcKaufmanER(candlesDaily, 20);
+  if (Array.isArray(candlesDaily) && candlesDaily.length > 20 && er20 < 0.20 && rvol < 1.5) {
+    score -= 8;
+    reasons.push(`تذبذب عرضي منخفض الكفاءة (ER20=${er20.toFixed(2)})`);
+  }
+  const secChg = Number(sectorChangePct || 0);
+  if (Number.isFinite(secChg) && secChg <= -0.90) {
+    score -= 7;
+    reasons.push(`ضغط نزيف قطاعي مباشر (${secChg.toFixed(2)}%)`);
+  }
+  if (book.l2v2) {
+    if (book.l2v2.iceberg === 'SELL_ICE') {
+      score -= 10;
+      reasons.push('رصد جبل جليدي بيعي خفي عند المقاومة (Iceberg)');
+    } else if (book.l2v2.iceberg === 'BUY_ICE' && trendInfo.trendRegime === 'UPTREND') {
+      addPositiveFactor('icebergBuy', 3, 'رصد تجميع جبل جليدي شرائي مع الاتجاه');
+    }
+    if (book.l2v2.toxicSellFlow) {
+      score -= 8;
+      reasons.push(`سمّية تدفق بيعي مرتفعة (VPIN=${book.l2v2.vpin.toFixed(2)})`);
+    }
+    if (book.l2v2.microSkewPct <= -15 && book.l2v2.ofi < 0) {
+      score -= 6;
+      reasons.push('انحراف سلبي للسعر العادل وتدفق الأوامر (OFI)');
+    }
+  }
+  const dailyClosesArr = (candlesDaily || []).map(c => Number(c?.close)).filter(n => Number.isFinite(n) && n > 0);
+  let e50Slope20 = 0;
+  if (dailyClosesArr.length >= 50) {
+    const e50Arr = calcEMAValues(dailyClosesArr, 50);
+    const e50Last = e50Arr[e50Arr.length - 1];
+    const e50Prev20 = e50Arr[Math.max(0, e50Arr.length - 21)] || e50Last;
+    if (Number.isFinite(e50Last) && Number.isFinite(e50Prev20) && e50Prev20 > 0) {
+      e50Slope20 = ((e50Last - e50Prev20) / e50Prev20) * 100;
+    }
+  }
+  if (
+    trendInfo.trendRegime !== 'UPTREND' &&
+    e50Slope20 < -2.5 &&
+    vwapInfo.mvwap > 0 &&
+    curPrice > 0 &&
+    curPrice < vwapInfo.mvwap * 0.985 &&
+    squeeze.momentum < 0 &&
+    (rsi14 === null || rsi14 > 38)
+  ) {
+    score -= 7;
+    reasons.push('ضغط هابط تحت MVWAP وزخم Squeeze سلبي');
+  }
+
+  score = Math.max(5, Math.min(98, Math.round(score)));
+
   let grade = 'C';
   if (score >= 85) grade = 'A+';
   else if (score >= 75) grade = 'A';
@@ -866,27 +1085,65 @@ function runQuantAnalysis({
     signalAction = 'AVOID';
   }
 
-  // Trade Setup Calculation (Entry / SL / TP1 / TP2) with EGX Breakeven Guard
+  // Trade Setup Calculation (Entry / SL / TP1 / TP2) with Daily-ATR Settlement Scaling + Smart L2 Walls + 60D Volume Profile VAH
   let tradeSetup = null;
+  let volumeProfile60 = null;
   if (curPrice > 0 && signalAction === 'BUY') {
     const settlement = stockMeta.settlement || 'T0';
     const isT0Settlement = settlement === 'T0';
+    const isT2Settlement = settlement === 'T2';
     const priceDec = curPrice < 2 ? 3 : 2;
     const entry = Number((book.bestAsk > 0 ? Math.min(curPrice, book.bestAsk) : curPrice).toFixed(priceDec));
-    const structuralSupport = (book.maxBidWall.price > 0 && book.maxBidWall.price < entry * 0.99)
-      ? Number((book.maxBidWall.price * 0.995).toFixed(priceDec))
-      : Number((entry - Math.max(atr * 1.25, entry * (isT0Settlement ? 0.025 : 0.035))).toFixed(priceDec));
-    // معايرة الوقف حسب التسوية: T+0 (2.2%-5.0%) بينما T+1/T+2 (3.2%-6.0%) لتفادي الإخراج المبكر بالتذبذب
-    const slMinPct = isT0Settlement ? 0.95 : 0.94;
-    const slMaxPct = isT0Settlement ? 0.978 : 0.968;
-    const sl = Number(Math.max(entry * slMinPct, Math.min(entry * slMaxPct, structuralSupport)).toFixed(priceDec));
-    const risk = Math.max(entry * 0.015, entry - sl);
 
-    const rawTp1 = book.maxAskWall.price > entry * 1.008
-      ? Number((book.maxAskWall.price * 0.997).toFixed(priceDec))
-      : Number((entry + risk * 2.0).toFixed(priceDec));
-    const tp1 = Math.max(rawTp1, Number((entry * (1 + (breakevenPct + 0.6) / 100)).toFixed(priceDec)));
-    const tp2 = Number((entry + Math.max(risk * 3.2, (tp1 - entry) * 1.6)).toFixed(priceDec));
+    const dailyAtr = (candlesDaily && candlesDaily.length >= 15)
+      ? (calcATR(candlesDaily.slice(-25), 14) || curPrice * 0.025)
+      : (atr || curPrice * 0.025);
+    const dailyAtrPct = Number(((dailyAtr / curPrice) * 100).toFixed(2));
+    const slMult = isT0Settlement ? 0.88 : (isT2Settlement ? 1.02 : 0.92);
+    const slMinPct = isT0Settlement ? 1.45 : 2.30;
+    const slMaxPct = isT0Settlement ? 2.55 : 4.50;
+    const slPct = Math.min(slMaxPct, Math.max(slMinPct, dailyAtrPct * slMult));
+    let sl = Number((entry * (1 - slPct / 100)).toFixed(priceDec));
+
+    // Smart L2 Bid Mega-Wall Support Anchor (only >= 2.0x avg book depth inside valid ATR band)
+    if (
+      book.maxBidWall.price > 0 &&
+      book.avgBidLevelQty > 0 &&
+      book.maxBidWall.qty >= book.avgBidLevelQty * 2.0 &&
+      book.maxBidWall.price < entry * 0.99
+    ) {
+      const wallSl = Number((book.maxBidWall.price * 0.995).toFixed(priceDec));
+      if (wallSl >= entry * (1 - slMaxPct / 100) && wallSl <= entry * (1 - slMinPct / 100)) {
+        sl = wallSl;
+      }
+    }
+
+    const risk = Math.max(entry * 0.008, entry - sl);
+    volumeProfile60 = calcVolumeProfile((candlesDaily || []).slice(-60));
+    let rawTp1 = Number((entry + risk * (dailyAtrPct < 2.2 ? 1.88 : 2.0)).toFixed(priceDec));
+
+    // Smart L2 Ask Mega-Wall Resistance Anchor (only >= 1.8x avg ask depth & preserves Net R:R >= 1.42)
+    const minViableTp1 = entry * (1 + (breakevenPct + 1.42 * (((entry - sl) / entry) * 100 + breakevenPct)) / 100);
+    if (
+      book.maxAskWall.price > minViableTp1 &&
+      book.avgAskLevelQty > 0 &&
+      book.maxAskWall.qty >= book.avgAskLevelQty * 1.8 &&
+      book.maxAskWall.price < rawTp1 * 1.02
+    ) {
+      rawTp1 = Number((book.maxAskWall.price * 0.997).toFixed(priceDec));
+    }
+
+    if (volumeProfile60 && volumeProfile60.vahPrice > entry * 1.015 && volumeProfile60.vahPrice < rawTp1 * 1.02) {
+      rawTp1 = Number((volumeProfile60.vahPrice * 0.996).toFixed(priceDec));
+    }
+
+    const tp1 = Math.max(rawTp1, Number((entry * (1 + (breakevenPct + 0.65) / 100)).toFixed(priceDec)));
+    const tp2 = Number((entry + Math.max(risk * 3.15, (tp1 - entry) * 1.65)).toFixed(priceDec));
+
+    let suggestedLimitEntry = null;
+    if (spreadPct >= 0.28 && book.l2v2 && book.l2v2.microSkewPct < 22) {
+      suggestedLimitEntry = Number((entry * (1 - Math.min(0.0018, (spreadPct * 0.35) / 100))).toFixed(priceDec));
+    }
 
     const grossTp1Pct = Number((((tp1 - entry) / entry) * 100).toFixed(2));
     const netTp1Pct = Number((grossTp1Pct - breakevenPct).toFixed(2));
@@ -940,6 +1197,8 @@ function runQuantAnalysis({
         setupType: isShakeoutDipReversal ? 'SHAKEOUT_DIP_REVERSAL' : horizonType,
         isShakeoutDipReversal,
         entry,
+        suggestedLimitEntry,
+        dailyAtrPct,
         sl,
         tp1,
         tp2,
@@ -970,11 +1229,15 @@ function runQuantAnalysis({
   const finalResult = {
     symbol,
     price: curPrice,
+    stockChgPct,
     settlement: stockMeta.settlement || 'T0',
     trendRegime: trendInfo.trendRegime,
     ema20: trendInfo.ema20,
     ema50: trendInfo.ema50,
     egx30ChangePct: Number(egx30ChangePct || 0),
+    sectorChangePct: secChg,
+    er20,
+    volumeProfile: volumeProfile60,
     avgDailyValueEgp,
     spreadPct,
     limitUpHeadroomPct,
@@ -1027,7 +1290,10 @@ module.exports = {
   calcTTMSqueeze,
   calcSMC,
   calcTrendRegime,
+  calcVolumeProfile,
+  calcKaufmanER,
   analyzeTapeMicrostructure,
   analyzeOrderBookMicrostructure,
+  analyzeOrderBookL2V2,
   runQuantAnalysis
 };
