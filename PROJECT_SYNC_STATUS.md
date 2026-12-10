@@ -1,9 +1,9 @@
 # حالة مزامنة المشروع والتحديثات الأخيرة (Project Sync Status)
 
-**تاريخ آخر تحديث:** 8 ديسمبر 2026  
-**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — محدث برسم الصفقة الهجين المتلاشي والمدرج الرأسي بالهامش `?v=26.8` ودفتر الأوامر الهجين الفائق `?v=26.7` وإخفاء رادار التلاعب `?v=26.5`)  
+**تاريخ آخر تحديث:** 10 ديسمبر 2026  
+**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — محدث بالترقية الاستراتيجية `v2_ultimate` التزام `94a864e` بجانب تصميم الشارت الهجين `?v=26.8` ودفتر الأوامر الهجين `?v=26.7`)  
 **المسار الفعلي المعتمد:** `C:\Users\cavo center\Desktop\REA` (ممنوع استخدام OneDrive نهائياً)  
-**مجلد النسخ الاحتياطية اليدوية:** `C:\Users\cavo center\Desktop\REA_Backups` (آخر نسخة: `REA_Backup_2026-12-07_f7f6409.zip`)  
+**النسخة الاحتياطية للاسترجاع للخوارزمية القديمة (`v1`):** `C:\Users\cavo center\Desktop\REA\backups\v1_algorithm_backup` (`BACKUP_MANIFEST.json` + `track_record_before_reset.json` — خارج `GitHub`) | **نسخ المشروع الكبرى:** `C:\Users\cavo center\Desktop\REA_Backups` (`REA_Backup_2026-12-07_f7f6409.zip`)  
 **المرجع التاريخي والهندسي الكامل:** [`PLATFORM_HANDOFF_HISTORY.md`](file:///C:/Users/cavo%20center/Desktop/REA/PLATFORM_HANDOFF_HISTORY.md) | **قواعد الاستمرارية:** [`AGENTS.md`](file:///C:/Users/cavo%20center/Desktop/REA/AGENTS.md) | **ملف الإعداد العام:** [`GEMINI.md`](file:///C:/Users/cavo%20center/Desktop/REA/GEMINI.md) | **قائمة متابعة المراجعة:** [`AUDIT_FIX_CHECKLIST.md`](file:///C:/Users/cavo%20center/Desktop/REA/AUDIT_FIX_CHECKLIST.md)
 
 ---
@@ -42,8 +42,14 @@
    - إصلاح ظهور أفضل أمر فقط (`BBO`) في الأسهم الجديدة وتطوير **دفتر الأوامر الهجين الفائق (`Younit L1 + Halan L2..Ln`)**: إعطاء أولوية `WatchlistAutoTracker` لدفتر الأوامر (`orderFlowOnly` `120s` + `BATCH_SIZE=1`)، رفع مهلة `get_active_orders` إلى `15000ms`، بث معاينة `YOUNIT_L1_PREVIEW` في `0ms` على `SSE` ثم الدفع اللحظي الكامل وتحديث `L1` من `Younit` كل `150ms` فوق كامل مستويات `Halan` مع حارس `<0.85x` و`6` محاولات استرداد بالواجهة (`?v=26.7`).
 
 7. **حالة الاختبارات والاعتماد الآلي (`100% Pass`):**
+   - `tests/v2_ultimate_upgrade_test.js` و`tests/blind_1y_benchmark.js` (القياس السنوي الأعمى أمام [`data/audit/blind_1y_baseline.json`](file:///C:/Users/cavo%20center/Desktop/REA/data/audit/blind_1y_baseline.json)): **`60.9%` نسبة نجاح، `1.65` معامل ربح، `+94.52%` صافي عوائد، `+18.9%` لحساب `100k` (`118,900` ج.م)، `7.36%` متوسط أقصى تراجع، `9/10` أسهم رابحة**.
    - `tests/dynamic_audit_regression_test.js` (`9/9` عقود ديناميكية قابلة لإعادة الاستخدام)، `tests/ui_ergonomics_audit.js` (`9/9`)، `tests/e2e/runner.js` (`275/275`).
-   - الحزم المرجعية: `phase1..4`، `trades_matching_test.js`، `younit_hybrid_test.js`، `stock_dna_upgrades_test.js`، `pro_chart_upgrades_test.js` (`6/6`)، `mobile_ohlc_touch_test.js`، و`render_stability_and_high_volume_test.js`.
+   - الحزم المرجعية: `phase1..4`، `v5_verification_test.js`، `mandatory_12_suite.js`، `comprehensive_audit_verification.js` (`8/8`)، `trades_matching_test.js`، `younit_hybrid_test.js`، `stock_dna_upgrades_test.js`، `pro_chart_upgrades_test.js` (`6/6`)، `mobile_ohlc_touch_test.js`، و`render_stability_and_high_volume_test.js`.
+
+8. **منظومة التوصيات وإدارة الصفقات المطورة `v2_ultimate` وتليجرام (`94a864e` — 10 ديسمبر 2026):**
+   - **عمق السوق المطور `L2 V2` (`engine/quant.js`):** `Stoikov 3-Level Microprice` + اقتراح الدخول المعلق `suggestedLimitEntry`، `Multi-Level OFI`، كاشف الجبل الجليدي `Bookmap Iceberg`، وسمّية التدفق `VisualHFT VPIN`، مع تسعير `SL/TP` بالـ `Daily ATR` وجذر أيام التسوية (`T0 0.88x` / `T1 0.92x` / `T2 1.02x`) وفلتر الجدران المؤسسية الذكية (`Smart Mega-Walls`) و`60D Volume Profile 70% VAH` و`Kaufman ER20` وحارس نزيف القطاع `sectorChangePct <= -0.90%` وفيتو `MVWAP + TTM Squeeze`.
+   - **إدارة الصفقات والسيطرة على الصفقات المفتوحة (`engine/aiAnalyst.js`, `server.js`):** `Holly AI Profit-Save`، `Midpoint TP1 Lock`، `1.35x ATR Chandelier Runner`، تفعيل `earlyExitWarning` لقفل `65%` من الربح المفتوح، إشعار `LIVE_UPDATE (75%)`، الحاجز الزمني `20` جلسة (`TIME_STOP`)، ترقية الصفقات الموروثة تلقائياً عبر `hydrateV2SignalFields`، وأولوية المتابعة اللحظية لكل الصفقات المفتوحة في `WatchlistAutoTracker` و`/api/ai/session-pulse` و`YounitEngine.coreQuoteSymbols` مع تفعيل `Safe Half-Kelly` وسقف القطاع `35%`.
+   - **بطاقات تليجرام البصرية وتصفير المغلقة (`engine/telegram.js`):** بطاقات مختصرة ووافية لكل أحداث الصفقة الـ `10` + نبض الصفقات المفتوحة `sendActiveTradesPulse`، وتصفير الصفقات المغلقة السابقة (`resetClosedSignals` + مسار `POST /api/ai/reset-closed-trades` + حارس `resetClosedBeforeMs`) مع إبقاء قاطع الخسارة مفعّلاً بالكامل `100%`.
 
 ---
 

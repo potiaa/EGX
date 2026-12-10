@@ -347,3 +347,46 @@
     - رسم منارة مثلث صاعد (`▲`) وشعاع إطلاق عمودي رفيع أسفل ذيل شمعة التوصية دون أي لمس أو تغطية للشموع، وخطوط أفقية بتدرج شفافية ذكي (`buildSmartFadeStroke`) تتلاشى إلى `24%` أثناء مرورها فوق منطقة الشموع ثم تسطع `100%` في الهامش الأيمن الفارغ يمين آخر شمعة.
     - إضافة المدرج الرأسي للعائد والمخاطرة في الهامش الأيمن فقط بخطوط نقية (`3.5px` بدون أي `fillRect`/`strokeRect`) يبرز منطقة الهدف بالأخضر ومنطقة الوقف بالأحمر (أو الذهبي `#f59e0b` مع بطاقة `BE` وشارة `SL→BE` و`TP1 ✓` عند تحقق الهدف الأول وتفعيل نقطة التعادل) مع كسر الكاش `?v=26.8`.
     - تحديث اختبارات `Group [3]` و`Group [9]` واجتياز `dynamic_audit_regression_test.js` (`9/9`)، `pro_chart_upgrades_test.js` (`6/6`)، `phase3_test.js`، `ui_ergonomics_audit.js` (`9/9`)، `tests/e2e/runner.js` (`275/275`)، وفحص `Hallmark sloplint` (`0 FAIL, 0 REFLEX, 0 WARN`).
+
+---
+
+## 9. محطة الترقية الاستراتيجية الكبرى إلى المنظومة `v2_ultimate` وتطوير تليجرام وتصفير المغلقة (`94a864e` — 2026-12-09 / 2026-12-10)
+
+### أ) مرجع القياس الأعمى لمدة عام والقفزة القياسية (`2025-12-03 → 2026-12-03` | `10` أسهم | `2,440` جلسة سهم)
+- **حفظ المرجع القياسي قبل الترقية:** تم حفظ نتيجة الخوارزمية القديمة (`v1_baseline`) تلقائياً في [`data/audit/blind_1y_baseline.json`](file:///C:/Users/cavo%20center/Desktop/REA/data/audit/blind_1y_baseline.json) مع أداة الاختبار الأعمى المعزولة [`tests/blind_1y_benchmark.js`](file:///C:/Users/cavo%20center/Desktop/REA/tests/blind_1y_benchmark.js) (`EGX_DRY_RUN=1`, دخول افتتاح اليوم التالي, عمولة `0.55%`, قفل تسوية `T0/T1/T2`, كسر تعادل `SL-first`) على `10` أسهم ممثلة لجميع القطاعات ومستويات السيولة والتسوية (`COMI, TMGH, FWRY, ABUK, ISPH, GBCO, ORWE, CIRA, DOMT, ELWA`).
+- **مقارنة الأداء بعد الدمج الفعلي في المنصة (`v1_baseline` ⬅️ `v2_ultimate`):**
+  - الصفقات المغلقة: `124` ⬅️ **`115`** | نسبة النجاح: `33.9%` ⬅️ **`60.9%`**
+  - معامل الربح `PF`: `0.79` ⬅️ **`1.65`** | التوقع للصفقة: `-0.44%` ⬅️ **`+0.82%`**
+  - مجموع صافي العوائد: `-55.09%` ⬅️ **`+94.52%`** | محفظة متساوية الأوزان: `-5.09%` ⬅️ **`+9.34%`**
+  - حساب `100,000` ج.م (`20% Gate 1`): `88,980` ج.م (`-11.02%`) ⬅️ **`118,900` ج.م (`+18.9%`)**
+  - متوسط أقصى تراجع `Avg MaxDD`: `14.14%` ⬅️ **`7.36%`** | انقلابات من ربح `>= +1.5%` إلى وقف `slG15`: `41` ⬅️ **`16`**
+  - أقصى مدة احتفاظ: `37` جلسة ⬅️ **`20` جلسة** | الأسهم الرابحة: `4/10` ⬅️ **`9/10`**.
+
+### ب) ترقيات المحرك الكمي وعمق السوق والتعلم الذاتي (`engine/quant.js`, `engine/learner.js`, `engine/gate1.js`)
+- **محرك عمق السوق `L2 V2` (`analyzeOrderBookL2V2`):**
+  - حساب السعر العادل الموزون لأول 3 مستويات **`Stoikov 3-Level Inverse-Weighted Microprice`** (`[1, 0.5, 0.25]`) مع اقتراح الدخول بأمر معلق ذكي `suggestedLimitEntry` يوفر `35%` من الفجوة عند اتساع `Spread >= 0.28%` وميل `< 22%` (تم التحقق من دقته على `7` جلسات حالا المؤرشفة بنسبة إصابة `66.7%` في الإشارات الصعودية القوية).
+  - مؤشر تغير تدفق الأوامر عبر اللقطات المتتالية **`Multi-Level OFI`**، وكاشف أوامر الجبل الجليدي **`Bookmap Iceberg`** (`BUY_ICE +3` مع الاتجاه الصاعد، `SELL_ICE -10`)، ومؤشر سمّية التدفق الحجمي **`VisualHFT VPIN`** (`5` سلات، خصم `-8` عند `VPIN >= 0.62` بيعي).
+- **إصلاح تسعير `SL / TP1 / TP2` والجدران الذكية (`Smart Mega-Walls`):**
+  - استبدال أرضية `15m ATR` والـ `2.5%/3.5%` الجامدة بتسعير ديناميكي يتكيف مع `Daily ATR` وجذر أيام التسوية (`T0: 0.88x [1.45%–2.55%]`، `T1: 0.92x [2.30%–4.50%]`، `T2: 1.02x [2.30%–4.50%]`).
+  - استبدال التقاط أي جدار عرض/طلب خام (الذي كان يسبب فخ القرب ويسحق `Net R:R` تحت `1.4`) بفلتر الجدران المؤسسية الذكية: طلب `>= 2.0x` متوسط الدفتر وعرض `>= 1.8x` بشرط الحفاظ على `Net R:R >= 1.42`، مع نقل وتفعيل **`Volume Profile (60D 70% VAH)`** لتسعير `TP1` أسفل المقاومات الحجمية.
+- **فلاتر حماية الجودة والتفعيل الكامل:**
+  - فلتر كفاءة المسار **`Kaufman ER20`** (`-8` نقاط عند `ER20 < 0.20` و`RVOL < 1.5`)، وحارس نزيف القطاع المباشر `sectorChangePct <= -0.90%` (`-7` نقاط عبر `computeLiveSectorChangePct` في `server.js`)، وتفعيل فيتو **`MVWAP + TTM Squeeze`** السلبي تحت `EMA50` الهابط (`e50Slope20 < -2.5%` مع استثناء التشبع البيعي `RSI14 <= 38`).
+  - إضافة مفاتيح التعلم الجديدة (`dnaWindow`, `preCloseDna`, `icebergBuy`) وإدراج `TIME_STOP` ضمن حالات الإغلاق المعتمدة في `evaluateDrawdownCircuitBreaker` (`gate1.js`)، و`isClosedOutcome` (`learner.js`)، و`normalizeStatus`/`getStats` (`aiAnalyst.js`).
+
+### ج) السيطرة على الصفقات المفتوحة، المتابعة اللحظية، وتصميم تليجرام (`engine/aiAnalyst.js`, `engine/telegram.js`, `server.js`, `public/app.js`)
+- **تطوير إدارة الصفقات الحية (`TrackRecordStore.manageActiveTrades` & `evaluateEndOfDay`):**
+  1. **`PROFIT_SAVE` (قفل `Holly AI` قبل `TP1`)**: ترفيع الوقف فوق التعادل `+0.55%` مع هامش حماية (`0.45%` لـ `T0` و`0.30%` لـ `T1/T2`) بمجرد تحقق `56%–68%` من المسافة نحو `TP1`.
+  2. **`TRAILING_UP` (`Midpoint TP1 Lock` + `1.35x ATR Chandelier`)**: بعد `TP1` يترفع الوقف لـ `TP1` عند منتصف المسافة نحو `TP2` ثم يتتبع القمة بـ `1.35 * dailyAtrPct`.
+  3. **تفعيل `earlyExitWarning` (`EARLY_EXIT_LOCK` / `FLOW_WARNING`)**: قفل `65%` من الربح المفتوح تلقائياً عند سمّية التدفق (`VPIN` / `OFI` / `CVD`) إذا كان الربح `>= +1.25%`، أو إرسال تنبيه سيولة دون ذلك.
+  4. **`LIVE_UPDATE` و`TIME_STOP`**: إشعار اقتراب تلقائي عند `75%` نحو الهدف القادم، وإغلاق زمني بعد `20` جلسة عمل مصرية (`countEgxBusinessDays`) عند ركود الربح `< +0.40%` (مع احترام قفل `sameDayLocked`).
+  5. **السيطرة التلقائية على الصفقات المفتوحة الموروثة (`hydrateV2SignalFields`)**: ربط كل صفقة قائمة أو مستوردة بـ `dailyAtrPct` من `StockDnaStore` وحساب `maxPriceSeen` وتفعيل `v2Managed: true`.
+- **المتابعة اللحظية والتغذية الكاملة في الخادم والواجهة:**
+  - تغذية `buildQuantContextPrompt` بمؤشرات `l2v2`, `er20`, `sectorChangePct`, `volumeProfile`؛ دمج رموز كل الصفقات المفتوحة بأولوية قصوى في `WatchlistAutoTracker`, `/api/ai/session-pulse`, و`YounitEngine.coreQuoteSymbols`؛ تمرير `Safe Half-Kelly` (`rawK > 0.007` في `buildGate1RiskInputs`) وسقف القطاع `35%`؛ وتحديث `quantSig` في `public/app.js` لعرض تحرك `trailingSl` لحظياً مع إبقاء [`public/chart-engine.js`](file:///C:/Users/cavo%20center/Desktop/REA/public/chart-engine.js) والدوال المحمية الثلاث (`calculateIEP`, `aggregateOrders`, `getTrades`) سليمة `100%`.
+- **بطاقات تليجرام البصرية الجديدة (`engine/telegram.js`):**
+  - إعادة تصميم `formatSignalMessage` (مع بقاء حقل `نوع التوصية:` للتوافق وإظهار `suggestedLimitEntry` و`L2 V2`)، وإضافة قوالب بصرية مختصرة ووافية لكل أحداث `formatLifecycleMessage` (`PROFIT_SAVE`, `TP1`, `TRAILING_UP`, `EARLY_EXIT_LOCK`, `FLOW_WARNING`, `LIVE_UPDATE`, `TP2`, `TIME_STOP`, `SL`, `CLOSED`) بشريط تقدم مرسوم `buildProgressBar` ومنع تكرار ذكي، مع نبض الصفقات المفتوحة `sendActiveTradesPulse` (`11:15–11:45` ص و`13:15–13:45` م).
+- **تصفير الصفقات المغلقة والنسخة الاحتياطية للاسترجاع:**
+  - إضافة `TrackRecordStore.resetClosedSignals()` ومسار `POST /api/ai/reset-closed-trades` المحمي بـ `PIN` مع طابع `resetClosedBeforeMs` لمنع رجوع الصفقات المغلقة القديمة عبر `GitHubSync` مع إبقاء قاطع الخسارة (`-2%` يومي، `2` خسارتين، `-5%` أسبوعي، `-8%` شهري) مفعّلاً بالكامل.
+  - حفظ النسخة الاحتياطية الكاملة قبل التعديل في المجلد المحلي [`backups/v1_algorithm_backup`](file:///C:/Users/cavo%20center/Desktop/REA/backups/v1_algorithm_backup) (`BACKUP_MANIFEST.json` + `track_record_before_reset.json`) خارج `GitHub` للاسترجاع الفوري عند الطلب.
+- **قواعد منع التراجع الجديدة:**
+  18. **قاعدة منع التراجع `#18` (`Safe Half-Kelly` وعتبة `Holly AI Profit-Save`):** يُمنع إزالة حارس `kellyStats <= 0 -> 0 shares` من `calculatePositionSize` (`engine/gate1.js`) لأن `dynamic_audit_regression_test.js` يختبره مباشرةً؛ يوضع فلتر الأمان `rawK > 0.007` في طبقة التمرير داخل `server.js`، وتُحفظ عتبة `Profit-Save` عند `>= 56%` لـ `T0` حتى لا تنكسر اختبارات `phase4_test.js` عند `55%`.
+  19. **قاعدة منع التراجع `#19` (ثبات المرجع السنوي وعقد التصفير وتليجرام):** يُمنع حذف أو تعديل `data/audit/blind_1y_baseline.json` أو إزالة فحص `resetClosedBeforeMs` من `TrackRecordStore.importAll` أو حذف سطر `نوع التوصية:` من `TelegramBot.formatSignalMessage` (مطلوب في `v5_verification_test.js`).
