@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-10T08:02:37.229Z",
+  "updatedAt": "2026-12-10T08:02:43.027Z",
   "resetClosedBeforeMs": 1796860319613,
   "signals": [
     {
@@ -302,35 +302,37 @@
       "tp1Label": "هدف أول (قصير الأجل)",
       "tp2Label": "هدف ممتد (Swing)",
       "t0Note": "تنبيه تسوية (T1): الصفقة قصيرة الأجل (بيع بعد التسوية أو بأسهم مبيتة)",
-      "status": "OPEN",
-      "lifecycleStatus": "Active",
-      "tp1Reached": false,
+      "status": "TP1_HIT",
+      "lifecycleStatus": "TP1",
+      "tp1Reached": true,
       "tp2Reached": false,
       "earlyExitWarning": true,
-      "pnlPct": 0,
-      "lastPrice": 11.83,
+      "pnlPct": 6.38,
+      "lastPrice": 12.05,
       "createdAt": 1796029165502,
-      "tp1HitAt": null,
+      "tp1HitAt": 1796889763027,
       "tp2HitAt": null,
       "closedAt": null,
       "closeReason": null,
-      "notifiedEvents": {},
+      "notifiedEvents": {
+        "EARLY_EXIT_LOCK": 1796889757585
+      },
       "_isNew": true,
       "dailyAtrPct": 2.05,
-      "maxPriceSeen": 11.85,
+      "maxPriceSeen": 12.05,
       "profitSaveLocked": true,
       "earlyExitLocked": true,
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "earlyExitWarnedAt": null,
       "v2Managed": true,
-      "lastTransition": "EARLY_EXIT_LOCK",
+      "lastTransition": "TP1",
       "l2Snapshot": {
         "microprice": 0,
         "microSkewPct": 0,
         "ofi": 0,
         "iceberg": "NONE",
-        "vpin": 0.286
+        "vpin": 0.388
       },
       "earlyExitReason": "انحراف سلبي تراكمي (CVD)"
     },
