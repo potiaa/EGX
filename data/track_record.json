@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-10T09:15:17.811Z",
+  "updatedAt": "2026-12-10T09:17:00.512Z",
   "resetClosedBeforeMs": 1796860319613,
   "signals": [
     {
@@ -58,7 +58,7 @@
       "tp2Reached": false,
       "earlyExitWarning": false,
       "pnlPct": 0,
-      "lastPrice": 88.57,
+      "lastPrice": 88.42,
       "createdAt": 1796634202534,
       "tp1HitAt": null,
       "tp2HitAt": null,
@@ -79,7 +79,7 @@
         "microSkewPct": 0,
         "ofi": 0,
         "iceberg": "NONE",
-        "vpin": 0.577
+        "vpin": 0.575
       }
     },
     {
@@ -142,7 +142,7 @@
       "tp2Reached": false,
       "earlyExitWarning": true,
       "pnlPct": 0,
-      "lastPrice": 32.8,
+      "lastPrice": 32.72,
       "createdAt": 1796289991586,
       "tp1HitAt": null,
       "tp2HitAt": null,
@@ -163,7 +163,7 @@
         "microSkewPct": 49.1,
         "ofi": 0,
         "iceberg": "NONE",
-        "vpin": 1.699
+        "vpin": 1.698
       }
     },
     {
@@ -374,7 +374,7 @@
       "tp1": 18.43,
       "tp2": 18.96,
       "sl": 17.11,
-      "trailingSl": 18.03,
+      "trailingSl": 18.04,
       "grossTp1Pct": 5.01,
       "netTp1Pct": 4.46,
       "grossTp2Pct": 8.03,
@@ -396,14 +396,15 @@
       "tp2Reached": false,
       "earlyExitWarning": true,
       "pnlPct": 4.46,
-      "lastPrice": 18.23,
+      "lastPrice": 18.25,
       "createdAt": 1796029108195,
       "tp1HitAt": 1796126141462,
       "tp2HitAt": null,
       "closedAt": null,
       "closeReason": null,
       "notifiedEvents": {
-        "ISSUED": 1796029111803
+        "ISSUED": 1796029111803,
+        "EARLY_EXIT_LOCK": 1796894118157
       },
       "_isNew": true,
       "lastTransition": "EARLY_EXIT_LOCK",
@@ -417,9 +418,9 @@
       "v2Managed": true,
       "l2Snapshot": {
         "microprice": 18.245,
-        "microSkewPct": -1.3,
-        "ofi": -5162209,
-        "iceberg": "SELL_ICE",
+        "microSkewPct": -0.8,
+        "ofi": -5160205,
+        "iceberg": "BUY_ICE",
         "vpin": 0.333
       },
       "earlyExitReason": "انقلاب تدفق الأوامر (OFI) مع ضغط هبوطي"
