@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-10T09:34:18.410Z",
+  "updatedAt": "2026-12-10T11:52:15.570Z",
   "resetClosedBeforeMs": 1796860319613,
   "signals": [
     {
@@ -142,7 +142,7 @@
       "tp2Reached": false,
       "earlyExitWarning": true,
       "pnlPct": 0,
-      "lastPrice": 32.8,
+      "lastPrice": 32.75,
       "createdAt": 1796289991586,
       "tp1HitAt": null,
       "tp2HitAt": null,
@@ -156,15 +156,16 @@
       "earlyExitLocked": false,
       "nearTp1Notified": false,
       "nearTp2Notified": false,
-      "earlyExitWarnedAt": null,
+      "earlyExitWarnedAt": 1796903535569,
       "v2Managed": true,
       "l2Snapshot": {
-        "microprice": 32.738,
-        "microSkewPct": -18.6,
-        "ofi": 37859,
+        "microprice": 0,
+        "microSkewPct": 0,
+        "ofi": 0,
         "iceberg": "NONE",
-        "vpin": 1.694
-      }
+        "vpin": 1.457
+      },
+      "earlyExitReason": "رصد سمّية تدفق بيعي (VPIN)"
     },
     {
       "id": "SIG_ASCM_20261203_5770",
