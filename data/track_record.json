@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-10T08:02:43.027Z",
+  "updatedAt": "2026-12-10T08:02:44.229Z",
   "resetClosedBeforeMs": 1796860319613,
   "signals": [
     {
@@ -286,7 +286,7 @@
       "tp1": 12.03,
       "tp2": 12.5,
       "sl": 10.86,
-      "trailingSl": 11.65,
+      "trailingSl": 11.77,
       "grossTp1Pct": 6.93,
       "netTp1Pct": 6.38,
       "grossTp2Pct": 11.11,
@@ -308,31 +308,32 @@
       "tp2Reached": false,
       "earlyExitWarning": true,
       "pnlPct": 6.38,
-      "lastPrice": 12.05,
+      "lastPrice": 12.1,
       "createdAt": 1796029165502,
       "tp1HitAt": 1796889763027,
       "tp2HitAt": null,
       "closedAt": null,
       "closeReason": null,
       "notifiedEvents": {
-        "EARLY_EXIT_LOCK": 1796889757585
+        "EARLY_EXIT_LOCK": 1796889757585,
+        "TP1": 1796889763341
       },
       "_isNew": true,
       "dailyAtrPct": 2.05,
-      "maxPriceSeen": 12.05,
+      "maxPriceSeen": 12.1,
       "profitSaveLocked": true,
       "earlyExitLocked": true,
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "earlyExitWarnedAt": null,
       "v2Managed": true,
-      "lastTransition": "TP1",
+      "lastTransition": "TRAILING_UP",
       "l2Snapshot": {
         "microprice": 0,
         "microSkewPct": 0,
         "ofi": 0,
         "iceberg": "NONE",
-        "vpin": 0.388
+        "vpin": 0.421
       },
       "earlyExitReason": "انحراف سلبي تراكمي (CVD)"
     },
