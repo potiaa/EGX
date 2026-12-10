@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-09T23:51:59.621Z",
+  "updatedAt": "2026-12-10T07:00:04.880Z",
   "resetClosedBeforeMs": 1796860319613,
   "signals": [
     {
@@ -58,7 +58,7 @@
       "tp2Reached": false,
       "earlyExitWarning": false,
       "pnlPct": 0,
-      "lastPrice": 90.02,
+      "lastPrice": 88.3,
       "createdAt": 1796634202534,
       "tp1HitAt": null,
       "tp2HitAt": null,
@@ -73,7 +73,14 @@
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "earlyExitWarnedAt": null,
-      "v2Managed": true
+      "v2Managed": true,
+      "l2Snapshot": {
+        "microprice": 0,
+        "microSkewPct": 0,
+        "ofi": 0,
+        "iceberg": "NONE",
+        "vpin": 0
+      }
     },
     {
       "id": "SIG_CANA_20261203_3355",
@@ -135,7 +142,7 @@
       "tp2Reached": false,
       "earlyExitWarning": true,
       "pnlPct": 0,
-      "lastPrice": 33.19,
+      "lastPrice": 32.76,
       "createdAt": 1796289991586,
       "tp1HitAt": null,
       "tp2HitAt": null,
@@ -150,7 +157,14 @@
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "earlyExitWarnedAt": null,
-      "v2Managed": true
+      "v2Managed": true,
+      "l2Snapshot": {
+        "microprice": 32.75,
+        "microSkewPct": 49.1,
+        "ofi": 0,
+        "iceberg": "NONE",
+        "vpin": 1.788
+      }
     },
     {
       "id": "SIG_ASCM_20261203_5770",
@@ -204,18 +218,18 @@
       "tp1Label": "هدف لحظي T+0",
       "tp2Label": "هدف قصير الأجل (2-4 جلسات)",
       "t0Note": "مؤهل للمضاربة اللحظية T+0 في نفس الجلسة وللاحتفاظ قصير الأجل",
-      "status": "OPEN",
-      "lifecycleStatus": "Active",
+      "status": "SL_HIT",
+      "lifecycleStatus": "SL",
       "tp1Reached": false,
       "tp2Reached": false,
       "earlyExitWarning": false,
-      "pnlPct": 0,
-      "lastPrice": 57.97,
+      "pnlPct": -3.27,
+      "lastPrice": 53.87,
       "createdAt": 1796289746887,
       "tp1HitAt": null,
       "tp2HitAt": null,
-      "closedAt": null,
-      "closeReason": null,
+      "closedAt": 1796886004880,
+      "closeReason": "تحقق وقف الخسارة (SL)",
       "notifiedEvents": {
         "ISSUED": 1796289750358
       },
@@ -227,7 +241,15 @@
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "earlyExitWarnedAt": null,
-      "v2Managed": true
+      "v2Managed": true,
+      "l2Snapshot": {
+        "microprice": 0,
+        "microSkewPct": 0,
+        "ofi": 0,
+        "iceberg": "NONE",
+        "vpin": 0
+      },
+      "lastTransition": "SL"
     },
     {
       "id": "SIG_SNFC_20261130_1125",
@@ -286,7 +308,7 @@
       "tp2Reached": false,
       "earlyExitWarning": true,
       "pnlPct": 0,
-      "lastPrice": 11.82,
+      "lastPrice": 11.85,
       "createdAt": 1796029165502,
       "tp1HitAt": null,
       "tp2HitAt": null,
@@ -295,14 +317,21 @@
       "notifiedEvents": {},
       "_isNew": true,
       "dailyAtrPct": 2.05,
-      "maxPriceSeen": 11.82,
+      "maxPriceSeen": 11.85,
       "profitSaveLocked": true,
       "earlyExitLocked": false,
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "earlyExitWarnedAt": null,
       "v2Managed": true,
-      "lastTransition": "PROFIT_SAVE"
+      "lastTransition": "PROFIT_SAVE",
+      "l2Snapshot": {
+        "microprice": 0,
+        "microSkewPct": 0,
+        "ofi": 0,
+        "iceberg": "NONE",
+        "vpin": 0.299
+      }
     },
     {
       "id": "SIG_FWRY_20261130_1755",
