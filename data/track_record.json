@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-10T07:00:04.880Z",
+  "updatedAt": "2026-12-10T08:02:37.229Z",
   "resetClosedBeforeMs": 1796860319613,
   "signals": [
     {
@@ -58,7 +58,7 @@
       "tp2Reached": false,
       "earlyExitWarning": false,
       "pnlPct": 0,
-      "lastPrice": 88.3,
+      "lastPrice": 88,
       "createdAt": 1796634202534,
       "tp1HitAt": null,
       "tp2HitAt": null,
@@ -142,7 +142,7 @@
       "tp2Reached": false,
       "earlyExitWarning": true,
       "pnlPct": 0,
-      "lastPrice": 32.76,
+      "lastPrice": 32.65,
       "createdAt": 1796289991586,
       "tp1HitAt": null,
       "tp2HitAt": null,
@@ -163,7 +163,7 @@
         "microSkewPct": 49.1,
         "ofi": 0,
         "iceberg": "NONE",
-        "vpin": 1.788
+        "vpin": 1.76
       }
     },
     {
@@ -286,7 +286,7 @@
       "tp1": 12.03,
       "tp2": 12.5,
       "sl": 10.86,
-      "trailingSl": 11.35,
+      "trailingSl": 11.65,
       "grossTp1Pct": 6.93,
       "netTp1Pct": 6.38,
       "grossTp2Pct": 11.11,
@@ -308,7 +308,7 @@
       "tp2Reached": false,
       "earlyExitWarning": true,
       "pnlPct": 0,
-      "lastPrice": 11.85,
+      "lastPrice": 11.83,
       "createdAt": 1796029165502,
       "tp1HitAt": null,
       "tp2HitAt": null,
@@ -319,19 +319,20 @@
       "dailyAtrPct": 2.05,
       "maxPriceSeen": 11.85,
       "profitSaveLocked": true,
-      "earlyExitLocked": false,
+      "earlyExitLocked": true,
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "earlyExitWarnedAt": null,
       "v2Managed": true,
-      "lastTransition": "PROFIT_SAVE",
+      "lastTransition": "EARLY_EXIT_LOCK",
       "l2Snapshot": {
         "microprice": 0,
         "microSkewPct": 0,
         "ofi": 0,
         "iceberg": "NONE",
-        "vpin": 0.299
-      }
+        "vpin": 0.286
+      },
+      "earlyExitReason": "انحراف سلبي تراكمي (CVD)"
     },
     {
       "id": "SIG_FWRY_20261130_1755",
@@ -369,7 +370,7 @@
       "tp1": 18.43,
       "tp2": 18.96,
       "sl": 17.11,
-      "trailingSl": 17.68,
+      "trailingSl": 17.73,
       "grossTp1Pct": 5.01,
       "netTp1Pct": 4.46,
       "grossTp2Pct": 8.03,
@@ -391,7 +392,7 @@
       "tp2Reached": false,
       "earlyExitWarning": false,
       "pnlPct": 4.46,
-      "lastPrice": 18.3,
+      "lastPrice": 18.32,
       "createdAt": 1796029108195,
       "tp1HitAt": 1796126141462,
       "tp2HitAt": null,
@@ -403,13 +404,20 @@
       "_isNew": true,
       "lastTransition": "TRAILING_UP",
       "dailyAtrPct": 3.03,
-      "maxPriceSeen": 18.43,
+      "maxPriceSeen": 18.49,
       "profitSaveLocked": false,
       "earlyExitLocked": false,
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "earlyExitWarnedAt": null,
-      "v2Managed": true
+      "v2Managed": true,
+      "l2Snapshot": {
+        "microprice": 18.375,
+        "microSkewPct": -13.9,
+        "ofi": 0,
+        "iceberg": "NONE",
+        "vpin": 0.331
+      }
     }
   ]
 }
