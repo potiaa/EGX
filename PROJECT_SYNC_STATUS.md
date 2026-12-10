@@ -1,7 +1,7 @@
 # حالة مزامنة المشروع والتحديثات الأخيرة (Project Sync Status)
 
 **تاريخ آخر تحديث:** 10 ديسمبر 2026  
-**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — محدث بنظام الشارت مضاد التصادم وإصلاحات الموبايل الشاملة `?v=26.9` بجانب الترقية الاستراتيجية `v2_ultimate` التزام `94a864e` وتصميم الشارت الهجين `?v=26.8` ودفتر الأوامر الهجين `?v=26.7`)  
+**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — محدث بمعمارية الشارت ثلاثية الطبقات ومناطق السيولة خلف الشموع `?v=26.10` + نظام الشارت مضاد التصادم وإصلاحات الموبايل الشاملة `24eafd6` / `?v=26.9` + المنظومة الاستراتيجية `v2_ultimate` `94a864e`)  
 **المسار الفعلي المعتمد:** `C:\Users\cavo center\Desktop\REA` (ممنوع استخدام OneDrive نهائياً)  
 **النسخة الاحتياطية للاسترجاع للخوارزمية القديمة (`v1`):** `C:\Users\cavo center\Desktop\REA\backups\v1_algorithm_backup` (`BACKUP_MANIFEST.json` + `track_record_before_reset.json` — خارج `GitHub`) | **نسخ المشروع الكبرى:** `C:\Users\cavo center\Desktop\REA_Backups` (`REA_Backup_2026-12-07_f7f6409.zip`)  
 **المرجع التاريخي والهندسي الكامل:** [`PLATFORM_HANDOFF_HISTORY.md`](file:///C:/Users/cavo%20center/Desktop/REA/PLATFORM_HANDOFF_HISTORY.md) | **قواعد الاستمرارية:** [`AGENTS.md`](file:///C:/Users/cavo%20center/Desktop/REA/AGENTS.md) | **ملف الإعداد العام:** [`GEMINI.md`](file:///C:/Users/cavo%20center/Desktop/REA/GEMINI.md) | **قائمة متابعة المراجعة:** [`AUDIT_FIX_CHECKLIST.md`](file:///C:/Users/cavo%20center/Desktop/REA/AUDIT_FIX_CHECKLIST.md)
@@ -54,6 +54,10 @@
 9. **إزالة زحمة وتداخل الشارت + شريط الشارت العلوي للموبايل + إصلاحات الموبايل الشاملة (`?v=26.9` — 10 ديسمبر 2026):**
    - **نظام المحور النظيف مضاد التصادم (`public/chart-engine.js`):** إيقاف البطاقات المكررة على المحور الأيمن (`lastValueVisible: false` و`priceLineVisible: false` لمؤشرات الشارت الرئيسي و`volumeSeries`) و`axisLabelVisible: false` على `tradePriceLines`، واستبدالها بشارات زجاجية داكنة مصفوفة عبر مُحلِّل تصادم رأسي يحافظ على ترتيب `TP2 / TP1 / SL→BE / ENTRY` دون تقاطع أو تداخل مع `#livePriceScaleBadge`.
    - **شريط الشارت العلوي وتجربة الموبايل (`public/index.html`, `public/app.js`, `public/style.css`):** إظهار زر `ملء الشاشة #btnChartFullscreen` وقائمة `المزيد #tvMoreDropdownMenu` بالكامل داخل `427px` دون قص، وتصحيح وضع `100dvh` لملء الشاشة، ووضع `#mobileStickyTicker` عند `top: 76px` أسفل `.navbar`، وموازنة `#auctionIepRibbon`، وإزالة قص `.pro-trading-panel`، وتعريف `let isFetchingTrades = false;` لإزالة خطأ الكونسول (`0` أخطاء بعد تسجيل الدخول).
+
+10. **معمارية الشارت ثلاثية الطبقات ومنع حجب الشموع (`?v=26.10` — 10 ديسمبر 2026):**
+    - **الرسم الفعلي خلف الشموع (`public/chart-engine.js`, `public/style.css`, `public/index.html`):** ضبط `mainChart` بخلفية شفافة فوق `#chartBgWatermark` (`z=1`) وكانفاس `#chartBgOverlayCanvas` (`z=2`) بحيث تقف الشموع (`z=4`) واضحة تماماً أعلى `VIP Liquidity Zones`، `VIP Heat-Zones`، `VIP SMC`، و`Volume Profile` مع دعم كامل في `takeChartSnapshot()`.
+    - **تطوير `VIP Liquidity Zones` والوضوح العام:** إزالة نصوص `Bull % / Bear %` من فوق الشموع وتقديمها في كبسولة زجاجية موحدة بالهامش الأيمن (`Δ` + `%` + شريط نسبة ثنائي) تتجنب شريط `OHLC` وشارات الصفقة، مع تنعيم الشبكة وألوان الحجم والكروس هير وتوسيع `.clt-flyout-menu` على الموبايل (`224px–310px`).
 
 ---
 

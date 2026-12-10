@@ -51,6 +51,7 @@ function createChartSandbox(viewportWidth = 427) {
   const storage = new Map();
   const createdPriceLines = [];
   const mainLineSeriesOpts = [];
+  const mainChartCreateOpts = [];
   let lastLogicalRange = { from: 0, to: 50 };
 
   function makeSeries(name) {
@@ -167,8 +168,9 @@ function createChartSandbox(viewportWidth = 427) {
     LightweightCharts: {
       CrosshairMode: { Normal: 0 },
       LineStyle: { Dashed: 2, Dotted: 3 },
-      createChart: (containerEl) => {
+      createChart: (containerEl, chartOpts) => {
         const isMain = !containerEl || containerEl.id === 'lwMainChart';
+        if (isMain && chartOpts) mainChartCreateOpts.push(chartOpts);
         return {
           addCandlestickSeries: () => candleSeries,
           addAreaSeries: () => sessionLineSeries,
@@ -214,6 +216,7 @@ function createChartSandbox(viewportWidth = 427) {
     sessionLineSeries,
     volumeSeries,
     mainLineSeriesOpts,
+    mainChartCreateOpts,
     mockWorker,
     workerMsgs,
     getLastLogicalRange: () => lastLogicalRange
@@ -316,7 +319,8 @@ async function run() {
 
   // 3. Chart Engine & Quant Worker Dynamic Contracts
   {
-    const { engine, candleSeries, sessionLineSeries, mainLineSeriesOpts, mockWorker, workerMsgs, getLastLogicalRange } = createChartSandbox(427);
+    const { engine, candleSeries, sessionLineSeries, mainLineSeriesOpts, mainChartCreateOpts, mockWorker, workerMsgs, getLastLogicalRange } = createChartSandbox(427);
+    assert.ok(mainChartCreateOpts.length >= 1 && mainChartCreateOpts[0].layout?.background?.color === 'transparent', 'mainChart must use transparent background so behind-candles canvas renders behind candlesticks');
     const alignedEnd = Math.floor(Date.now() / 60000) * 60;
     const candles = makeCandles(60, 30, 60, alignedEnd - 3600);
     engine.activeIndicators.ichimoku = true;
@@ -504,6 +508,41 @@ async function run() {
     for (let idx = 1; idx < sortedYs.length; idx++) {
       assert.ok(sortedYs[idx] - sortedYs[idx - 1] >= 14, `Adjacent trade labels must keep >=14px clearance (got ${sortedYs[idx] - sortedYs[idx - 1]}px)`);
     }
+
+    // Verify 3-layer behind-candles VIP Liquidity Zones: zone bands render strictly on bgCtx, zero text over candles, compact Δ pills on fgCtx
+    const liqCandles = [];
+    for (let i = 0; i < 45; i++) {
+      liqCandles.push({ time: alignedEnd - (45 - i) * 300, open: 50, high: 50.4, low: 49.6, close: 50, volume: 100000 });
+    }
+    liqCandles[14] = { time: liqCandles[14].time, open: 54.0, high: 56.0, low: 53.5, close: 55.0, volume: 320000 };
+    liqCandles[28] = { time: liqCandles[28].time, open: 46.0, high: 46.5, low: 44.0, close: 45.0, volume: 310000 };
+    engine.activeTradeSetup = null;
+    engine.showTradeSetupOverlay = false;
+    engine.activeIndicators = { vip_liquidity: true };
+    engine.setData(liqCandles, false, '5', 'COMI');
+    let bgLiqFillRects = 0;
+    let fgLiqFillRects = 0;
+    const bgLiqTexts = [];
+    const fgLiqTexts = [];
+    const mkSpyCtx = (fillCounterFn, textLog) => new Proxy({
+      measureText: (t) => ({ width: String(t || '').length * 6 }),
+      createLinearGradient: () => ({ addColorStop() { } }),
+      fillRect: fillCounterFn,
+      fillText: (txt) => textLog.push(String(txt))
+    }, {
+      get(target, prop) { return (prop in target) ? target[prop] : () => { }; }
+    });
+    const bgLiqSpy = mkSpyCtx(() => { bgLiqFillRects++; }, bgLiqTexts);
+    const fgLiqSpy = mkSpyCtx(() => { fgLiqFillRects++; }, fgLiqTexts);
+    engine.drawVipOverlays(fgLiqSpy, 900, 420, bgLiqSpy);
+    assert.ok(bgLiqFillRects > 0, 'VIP Liquidity Zones bands must render on behind-candles bgCtx');
+    assert.strictEqual(fgLiqFillRects, 0, 'VIP Liquidity Zones must NOT draw opaque fillRect boxes on foreground ctx over candles');
+    assert.strictEqual(bgLiqTexts.length, 0, 'Behind-candles zone layer must not draw text over candles');
+    assert.ok(!fgLiqTexts.some(t => t.includes('Bull %') || t.includes('Bear %')), 'Obtrusive Bull%/Bear% labels must NOT be painted over candles');
+    assert.ok(fgLiqTexts.some(t => t.startsWith('Δ ')), 'Compact margin Δ callout pill must render on fgCtx');
+
+    const chartCss = fs.readFileSync(path.join(ROOT, 'public', 'style.css'), 'utf8');
+    assert.ok(chartCss.includes('.chart-bg-overlay-canvas') && chartCss.includes('#lwMainChart > .tv-lightweight-charts') && chartCss.includes('z-index: 4;') && chartCss.includes('z-index: 2;') && chartCss.includes('z-index: 1 !important;'), 'style.css must layer watermark (z=1) & bg canvas (z=2) behind LightweightCharts candles (z=4)');
 
     // Execute quant-worker.js in Worker sandbox to verify RVOL exclusion + RS prior close
     const workerSrc = fs.readFileSync(path.join(ROOT, 'public', 'quant-worker.js'), 'utf8');
