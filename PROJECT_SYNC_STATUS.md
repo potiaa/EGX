@@ -1,9 +1,9 @@
 # حالة مزامنة المشروع والتحديثات الأخيرة (Project Sync Status)
 
 **تاريخ آخر تحديث:** 10 ديسمبر 2026  
-**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — محدث بمعمارية الشارت ثلاثية الطبقات ومناطق السيولة خلف الشموع `?v=26.10` + نظام الشارت مضاد التصادم وإصلاحات الموبايل الشاملة `24eafd6` / `?v=26.9` + المنظومة الاستراتيجية `v2_ultimate` `94a864e`)  
+**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — محدث بمعمارية الشارت ثلاثية الطبقات ومناطق السيولة خلف الشموع `992d69b` / `?v=26.10` + نظام الشارت مضاد التصادم وإصلاحات الموبايل الشاملة `24eafd6` / `?v=26.9` + المنظومة الاستراتيجية `v2_ultimate` `94a864e`)  
 **المسار الفعلي المعتمد:** `C:\Users\cavo center\Desktop\REA` (ممنوع استخدام OneDrive نهائياً)  
-**النسخة الاحتياطية للاسترجاع للخوارزمية القديمة (`v1`):** `C:\Users\cavo center\Desktop\REA\backups\v1_algorithm_backup` (`BACKUP_MANIFEST.json` + `track_record_before_reset.json` — خارج `GitHub`) | **نسخ المشروع الكبرى:** `C:\Users\cavo center\Desktop\REA_Backups` (`REA_Backup_2026-12-07_f7f6409.zip`)  
+**النسخة الاحتياطية للاسترجاع للخوارزمية القديمة (`v1`):** `C:\Users\cavo center\Desktop\REA\backups\v1_algorithm_backup` (`BACKUP_MANIFEST.json` + `track_record_before_reset.json` — خارج `GitHub`) | **نسخ المشروع الكبرى:** `C:\Users\cavo center\Desktop\REA_Backups` (`REA_Backup_2026-12-10_992d69b.zip` — `53.19 MB` / `2,279` ملفاً)  
 **المرجع التاريخي والهندسي الكامل:** [`PLATFORM_HANDOFF_HISTORY.md`](file:///C:/Users/cavo%20center/Desktop/REA/PLATFORM_HANDOFF_HISTORY.md) | **قواعد الاستمرارية:** [`AGENTS.md`](file:///C:/Users/cavo%20center/Desktop/REA/AGENTS.md) | **ملف الإعداد العام:** [`GEMINI.md`](file:///C:/Users/cavo%20center/Desktop/REA/GEMINI.md) | **قائمة متابعة المراجعة:** [`AUDIT_FIX_CHECKLIST.md`](file:///C:/Users/cavo%20center/Desktop/REA/AUDIT_FIX_CHECKLIST.md)
 
 ---
