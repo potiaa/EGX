@@ -50,6 +50,7 @@ function createChartSandbox(viewportWidth = 427) {
 
   const storage = new Map();
   const createdPriceLines = [];
+  const mainLineSeriesOpts = [];
   let lastLogicalRange = { from: 0, to: 50 };
 
   function makeSeries(name) {
@@ -99,7 +100,10 @@ function createChartSandbox(viewportWidth = 427) {
   };
 
   const elements = new Map();
-  const mockCtx = new Proxy({ measureText: (t) => ({ width: String(t || '').length * 6 }) }, {
+  const mockCtx = new Proxy({
+    measureText: (t) => ({ width: String(t || '').length * 6 }),
+    createLinearGradient: () => ({ addColorStop() { } })
+  }, {
     get(target, prop) { return (prop in target) ? target[prop] : () => { }; }
   });
   const makeEl = (id) => ({
@@ -163,11 +167,16 @@ function createChartSandbox(viewportWidth = 427) {
     LightweightCharts: {
       CrosshairMode: { Normal: 0 },
       LineStyle: { Dashed: 2, Dotted: 3 },
-      createChart: () => ({
-        addCandlestickSeries: () => candleSeries,
-        addAreaSeries: () => sessionLineSeries,
-        addHistogramSeries: () => volumeSeries,
-        addLineSeries: () => makeSeries('line'),
+      createChart: (containerEl) => {
+        const isMain = !containerEl || containerEl.id === 'lwMainChart';
+        return {
+          addCandlestickSeries: () => candleSeries,
+          addAreaSeries: () => sessionLineSeries,
+          addHistogramSeries: () => volumeSeries,
+          addLineSeries: (opts) => {
+            if (isMain) mainLineSeriesOpts.push(opts || {});
+            return makeSeries('line');
+          },
         removeSeries: () => { },
         applyOptions: () => { },
         resize: () => { },
@@ -189,7 +198,8 @@ function createChartSandbox(viewportWidth = 427) {
           coordinateToTime: (x) => 1775000000 + Math.round(x) * 300,
           coordinateToLogical: (x) => Math.round(x / 10)
         })
-      })
+      };
+      }
     }
   };
 
@@ -203,6 +213,7 @@ function createChartSandbox(viewportWidth = 427) {
     candleSeries,
     sessionLineSeries,
     volumeSeries,
+    mainLineSeriesOpts,
     mockWorker,
     workerMsgs,
     getLastLogicalRange: () => lastLogicalRange
@@ -305,7 +316,7 @@ async function run() {
 
   // 3. Chart Engine & Quant Worker Dynamic Contracts
   {
-    const { engine, candleSeries, sessionLineSeries, mockWorker, workerMsgs, getLastLogicalRange } = createChartSandbox(427);
+    const { engine, candleSeries, sessionLineSeries, mainLineSeriesOpts, mockWorker, workerMsgs, getLastLogicalRange } = createChartSandbox(427);
     const alignedEnd = Math.floor(Date.now() / 60000) * 60;
     const candles = makeCandles(60, 30, 60, alignedEnd - 3600);
     engine.activeIndicators.ichimoku = true;
@@ -437,9 +448,62 @@ async function run() {
     });
     const beAxisLine = candleSeries._priceLines.find(pl => pl.title === 'BE');
     assert.ok(beAxisLine && beAxisLine.color === '#f59e0b', 'TP1/BE state must update axis stop price line title=BE and color=#f59e0b');
+    assert.strictEqual(beAxisLine.axisLabelVisible, false, 'Trade price lines must disable duplicate LightweightCharts protruding axis banners');
     engine.drawVipOverlays(tradeSpyCtx, 900, 420);
     assert.ok(renderedLabels.some(l => l.includes('TP1') && l.includes('✓')), 'TP1 reached state must display checkmark badge on TP1');
     assert.ok(renderedLabels.some(l => l.includes('SL→BE')), 'BE locked state must display SL→BE label');
+
+    // Verify main-chart indicators silence Y-axis lastValue clutter AND tightly clustered BE > ENTRY stack without vertical overlap
+    mainLineSeriesOpts.length = 0;
+    engine.activeIndicators = { ema20: true, vwap: true, supertrend: true, vip_mvwap: true };
+    engine.renderAllIndicators();
+    assert.ok(mainLineSeriesOpts.length >= 4, 'Main chart must create indicator line series');
+    assert.ok(mainLineSeriesOpts.every(o => o.lastValueVisible === false && o.priceLineVisible === false), 'All main-chart indicator series must set lastValueVisible:false & priceLineVisible:false to prevent axis clutter');
+
+    const tightCandles = makeCandles(32, 18.23, 300, alignedEnd - 9600);
+    tightCandles[tightCandles.length - 1].close = 18.23;
+    engine.activeIndicators = {};
+    engine.setData(tightCandles, false, '5', 'COMI');
+    engine.setTradeSetupOverlay({
+      signalTime: tightCandles[15].time,
+      entry: 17.55,
+      tp1: 18.43,
+      tp2: 18.96,
+      sl: 16.90,
+      trailingSl: 17.73,
+      lifecycleStatus: 'TP1',
+      tp1Reached: true,
+      netTp1Pct: 4.46,
+      rrRatio: 1.46,
+      riskPct: 3.7
+    });
+    const labelPlacements = [];
+    const tightSpyCtx = new Proxy({
+      measureText: (t) => ({ width: String(t || '').length * 6 }),
+      createLinearGradient: () => ({ addColorStop() { } }),
+      fillRect: () => { tradeFillRects++; },
+      strokeRect: () => { tradeStrokeRects++; },
+      fillText: (txt, x, y) => {
+        if (tightSpyCtx.textAlign === 'right') {
+          labelPlacements.push({ text: String(txt), y: Number(y) });
+        }
+      }
+    }, {
+      get(target, prop) { return (prop in target) ? target[prop] : () => { }; }
+    });
+    tradeFillRects = 0;
+    tradeStrokeRects = 0;
+    engine.drawVipOverlays(tightSpyCtx, 415, 430);
+    assert.strictEqual(tradeFillRects, 0, 'Tight anti-collision overlay must NOT use fillRect');
+    assert.strictEqual(tradeStrokeRects, 0, 'Tight anti-collision overlay must NOT use strokeRect');
+    const bePlaced = labelPlacements.find(p => p.text.includes('SL→BE'));
+    const entryPlaced = labelPlacements.find(p => p.text.includes('ENTRY'));
+    assert.ok(bePlaced && entryPlaced, 'Both SL→BE and ENTRY labels must render in tight mobile layout');
+    assert.ok(bePlaced.y < entryPlaced.y, `SL→BE (17.73) must stay visually above ENTRY (17.55) without crossover (got BE=${bePlaced.y}, ENTRY=${entryPlaced.y})`);
+    const sortedYs = labelPlacements.map(p => p.y).sort((a, b) => a - b);
+    for (let idx = 1; idx < sortedYs.length; idx++) {
+      assert.ok(sortedYs[idx] - sortedYs[idx - 1] >= 14, `Adjacent trade labels must keep >=14px clearance (got ${sortedYs[idx] - sortedYs[idx - 1]}px)`);
+    }
 
     // Execute quant-worker.js in Worker sandbox to verify RVOL exclusion + RS prior close
     const workerSrc = fs.readFileSync(path.join(ROOT, 'public', 'quant-worker.js'), 'utf8');
@@ -636,6 +700,14 @@ async function run() {
     appSandbox.__testExports.selectStockForChart('egx:etel');
     assert.strictEqual(storageMap.get('egx_last_symbol'), 'ETEL', 'selectStockForChart must normalize and store selected stock symbol');
     assert.ok(fetchUrls.some(u => u.includes('/api/candles') && u.includes('ETEL')), 'selectStockForChart must trigger candles fetch for selected stock');
+
+    // Verify v26.9 Mobile Chart Header & Mobile Audit contracts (Fullscreen + More Menu + Sticky Ticker + Auction Grid)
+    const html4 = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+    const css4 = fs.readFileSync(path.join(ROOT, 'public', 'style.css'), 'utf8');
+    const app4 = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+    assert.ok(html4.includes('id="btnChartFullscreen"') && html4.includes('id="btnChartMobileMore"') && html4.includes('id="tvMoreDropdownMenu"'), 'Mobile chart header must include Fullscreen & More dropdown controls');
+    assert.ok(app4.includes('function toggleChartMoreDropdown') && app4.includes('function syncFullscreenUiState'), 'app.js must implement toggleChartMoreDropdown & syncFullscreenUiState');
+    assert.ok(css4.includes('top: 76px !important') && css4.includes('height: 100dvh !important') && css4.includes('grid-column: 1 / -1 !important'), 'style.css must position mobileStickyTicker below navbar, enforce 100dvh mobile fullscreen, and span auction drawer toggle');
     console.log('PASS [4]: Frontend app.js top-level hideSpoofMeterCard, selectStockForChart & hybrid depth verified');
   }
 

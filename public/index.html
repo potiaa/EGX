@@ -30,9 +30,9 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   
-  <link rel="stylesheet" href="/tokens.css?v=26.3">
-  <link rel="stylesheet" href="/base.css?v=26.3">
-  <link rel="stylesheet" href="/style.css?v=26.5">
+  <link rel="stylesheet" href="/tokens.css?v=26.9">
+  <link rel="stylesheet" href="/base.css?v=26.9">
+  <link rel="stylesheet" href="/style.css?v=26.9">
 </head>
 <body>
 
@@ -369,8 +369,37 @@
                   <button class="tv-bar-icon-btn" id="btnToggleVolProfile" onclick="CustomChartEngine.toggleVolumeProfile()" title="بروفايل الحجم POC"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></button>
                   <button class="tv-bar-icon-btn tv-camera-btn" onclick="CustomChartEngine.takeChartSnapshot()" title="لقطة شاشة عالية الدقة للشارت"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
                   <button class="tv-bar-icon-btn" onclick="openExcelModal()" title="تحميل الشموع إكسيل CSV"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button>
-                  <button class="tv-bar-icon-btn" onclick="toggleChartFullscreen()" title="ملء الشاشة"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg></button>
+                  <button class="tv-bar-icon-btn" id="btnChartFullscreen" onclick="toggleChartFullscreen()" title="ملء الشاشة" aria-pressed="false"><svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg></button>
                   <button class="tv-bar-icon-btn" id="btnToggleTradingDock" onclick="toggleProPanel()" title="لوحة الأوامر وعمق السوق">◀</button>
+                  <!-- قائمة أدوات الشارت الإضافية المدمجة للموبايل -->
+                  <div class="tv-more-dropdown-wrap" id="tvMoreDropdownWrap">
+                    <button type="button" class="tv-bar-icon-btn tv-more-btn" id="btnChartMobileMore" onclick="toggleChartMoreDropdown(event)" title="المزيد من أدوات الشارت" aria-expanded="false" aria-controls="tvMoreDropdownMenu">
+                      <svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="19" r="1.5" fill="currentColor"/></svg>
+                    </button>
+                    <div class="tv-tf-dropdown-menu tv-more-dropdown-menu hidden" id="tvMoreDropdownMenu" role="menu">
+                      <button type="button" class="tv-tf-menu-item tv-more-menu-item" role="menuitem" onclick="closeChartMoreDropdown(); CustomChartEngine.toggleVolumeProfile()">
+                        <svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+                        <span>بروفايل الحجم (<span dir="ltr">POC</span>)</span>
+                      </button>
+                      <button type="button" class="tv-tf-menu-item tv-more-menu-item" role="menuitem" onclick="closeChartMoreDropdown(); CustomChartEngine.takeChartSnapshot()">
+                        <svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                        <span>لقطة شاشة للشارت</span>
+                      </button>
+                      <button type="button" class="tv-tf-menu-item tv-more-menu-item" role="menuitem" onclick="closeChartMoreDropdown(); openExcelModal()">
+                        <svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                        <span>تحميل الشموع (<span dir="ltr">CSV</span>)</span>
+                      </button>
+                      <button type="button" class="tv-tf-menu-item tv-more-menu-item" role="menuitem" onclick="closeChartMoreDropdown(); toggleChartTradeSetup()">
+                        <svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg>
+                        <span>إظهار / إخفاء الصفقة</span>
+                      </button>
+                      <div class="tv-more-divider"></div>
+                      <div class="tv-more-undo-row">
+                        <button type="button" class="tv-more-mini-btn" onclick="closeChartMoreDropdown(); CustomChartEngine.undoDrawing()" title="تراجع">↩ تراجع</button>
+                        <button type="button" class="tv-more-mini-btn" onclick="closeChartMoreDropdown(); CustomChartEngine.redoDrawing()" title="إعادة">↪ إعادة</button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -1740,7 +1769,7 @@
   </nav>
 
   <!-- شريط سعر عائم نحيف للموبايل عند التمرير -->
-  <div id="mobileStickyTicker" class="mobile-sticky-ticker hidden">
+  <div id="mobileStickyTicker" class="mobile-sticky-ticker hidden" role="button" tabindex="0" onclick="scrollToMobileSection('chartStudioContainer')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();scrollToMobileSection('chartStudioContainer');}" title="العودة إلى الشارت">
     <span class="mst-dot">●</span>
     <strong id="mstSymbol">COMI</strong>
     <span id="mstPrice" class="mst-price" dir="ltr">--</span>
@@ -1749,8 +1778,8 @@
 
 
   <!-- سكريبتات الواجهة ومحرك الشارت -->
-  <script src="/chart-engine.js?v=26.8"></script>
-  <script src="/app.js?v=26.7"></script>
+  <script src="/chart-engine.js?v=26.9"></script>
+  <script src="/app.js?v=26.9"></script>
 
   <!-- نافذة بطاقة بصمة السهم التاريخية (Stock DNA Card) -->
   <div class="modal-backdrop hidden" id="stockDnaModal">

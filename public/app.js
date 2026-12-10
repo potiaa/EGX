@@ -544,6 +544,8 @@ function dismissFloatingMenusAndTooltipsClient() {
       m.classList.add('hidden');
       m.classList.remove('force-open');
     });
+    const moreBtn = document.getElementById('btnChartMobileMore');
+    if (moreBtn) moreBtn.setAttribute('aria-expanded', 'false');
   }
 }
 
@@ -637,6 +639,7 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
 let isFetchingStocks = false;
 let isFetchingLiveFeed = false;
 let isFetchingDepth = false;
+let isFetchingTrades = false;
 let isFetchingMarketSummary = false;
 let isFetchingQuant = false;
 let stableMarketLiquidity = 0;
@@ -2384,6 +2387,7 @@ function toggleTfDropdown(e) {
   }
   const indMenu = document.getElementById('tvIndDropdownMenu');
   if (indMenu && !indMenu.classList.contains('hidden')) closeIndicatorsDropdown();
+  closeChartMoreDropdown();
   if (!tfMenu) return;
 
   const isClosed = tfMenu.classList.contains('hidden') || !tfMenu.classList.contains('force-open');
@@ -2406,6 +2410,7 @@ function toggleCandleDropdown(e) {
   }
   const indMenu = document.getElementById('tvIndDropdownMenu');
   if (indMenu && !indMenu.classList.contains('hidden')) closeIndicatorsDropdown();
+  closeChartMoreDropdown();
   if (!cndMenu) return;
 
   const isClosed = cndMenu.classList.contains('hidden') || !cndMenu.classList.contains('force-open');
@@ -2444,7 +2449,43 @@ document.addEventListener('click', (e) => {
       m.style.left = '';
     }
   }
+  const moreWrap = document.getElementById('tvMoreDropdownWrap');
+  if (moreWrap && !moreWrap.contains(e.target)) {
+    closeChartMoreDropdown();
+  }
 });
+
+function closeChartMoreDropdown() {
+  const m = document.getElementById('tvMoreDropdownMenu');
+  const btn = document.getElementById('btnChartMobileMore');
+  if (m) {
+    m.classList.add('hidden');
+    m.classList.remove('force-open');
+  }
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
+function toggleChartMoreDropdown(e) {
+  if (e) e.stopPropagation();
+  const tfMenu = document.getElementById('tvTfDropdownMenu');
+  const cndMenu = document.getElementById('tvCandleDropdownMenu');
+  if (tfMenu) { tfMenu.classList.add('hidden'); tfMenu.classList.remove('force-open'); }
+  if (cndMenu) { cndMenu.classList.add('hidden'); cndMenu.classList.remove('force-open'); }
+  const indMenu = document.getElementById('tvIndDropdownMenu');
+  if (indMenu && !indMenu.classList.contains('hidden')) closeIndicatorsDropdown();
+
+  const m = document.getElementById('tvMoreDropdownMenu');
+  const btn = document.getElementById('btnChartMobileMore');
+  if (!m) return;
+  const shouldOpen = m.classList.contains('hidden') || !m.classList.contains('force-open');
+  if (shouldOpen) {
+    m.classList.remove('hidden');
+    m.classList.add('force-open');
+    if (btn) btn.setAttribute('aria-expanded', 'true');
+  } else {
+    closeChartMoreDropdown();
+  }
+}
 
 // ============================================================================
 // القائمة المنسدلة الاحترافية للمؤشرات الفنية (Indicators Dropdown Menu)
@@ -2458,6 +2499,7 @@ function toggleIndicatorsDropdown(event) {
   const cndMenu = document.getElementById('tvCandleDropdownMenu');
   if (tfMenu) tfMenu.classList.add('hidden');
   if (cndMenu) cndMenu.classList.add('hidden');
+  closeChartMoreDropdown();
 
   // على شاشات الموبايل: فتح النافذة السفلية المخصصة للموبايل مباشرة لتجربة استخدام فائقة السلاسة
   if (window.innerWidth <= 768) {
@@ -2676,36 +2718,65 @@ function showToast(msg) {
 // ========================================================
 // 5. ميزة ملء الشاشة للشارت (Fullscreen)
 // ========================================================
+function syncFullscreenUiState(isActive) {
+  const chartEl = document.getElementById('chartStudioContainer');
+  const fsBtn = document.getElementById('btnChartFullscreen');
+  if (chartEl) chartEl.classList.toggle('fullscreen-active', Boolean(isActive));
+  if (document && document.body) document.body.classList.toggle('chart-fs-open', Boolean(isActive));
+  if (fsBtn) {
+    fsBtn.classList.toggle('is-active', Boolean(isActive));
+    fsBtn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+    fsBtn.setAttribute('title', isActive ? 'إنهاء ملء الشاشة' : 'ملء الشاشة');
+    fsBtn.innerHTML = isActive
+      ? '<svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>'
+      : '<svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>';
+  }
+  if (currentChartEngine === 'custom' && typeof CustomChartEngine !== 'undefined') {
+    setTimeout(() => CustomChartEngine.resize(), 60);
+    setTimeout(() => CustomChartEngine.resize(), 240);
+  }
+}
+
 function toggleChartFullscreen() {
   const chartEl = document.getElementById('chartStudioContainer');
   if (!chartEl) return;
+  closeChartMoreDropdown();
+
+  const isMobileVp = typeof window !== 'undefined' && window.innerWidth <= 768;
+  if (isMobileVp) {
+    const nextState = !chartEl.classList.contains('fullscreen-active');
+    syncFullscreenUiState(nextState);
+    return;
+  }
 
   if (!document.fullscreenElement) {
     if (chartEl.requestFullscreen) {
-      chartEl.requestFullscreen().catch(() => {
-        chartEl.classList.toggle('fullscreen-active');
+      chartEl.requestFullscreen().then(() => {
+        syncFullscreenUiState(true);
+      }).catch(() => {
+        syncFullscreenUiState(!chartEl.classList.contains('fullscreen-active'));
       });
     } else {
-      chartEl.classList.toggle('fullscreen-active');
+      syncFullscreenUiState(!chartEl.classList.contains('fullscreen-active'));
     }
   } else {
     if (document.exitFullscreen) {
       document.exitFullscreen();
     }
-    chartEl.classList.remove('fullscreen-active');
+    syncFullscreenUiState(false);
   }
 }
 
 document.addEventListener('fullscreenchange', () => {
-  const chartEl = document.getElementById('chartStudioContainer');
-  if (!chartEl) return;
-  if (!document.fullscreenElement) {
-    chartEl.classList.remove('fullscreen-active');
-  } else {
-    chartEl.classList.add('fullscreen-active');
-  }
-  if (currentChartEngine === 'custom') {
-    setTimeout(() => CustomChartEngine.resize(), 100);
+  syncFullscreenUiState(Boolean(document.fullscreenElement));
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e && e.key === 'Escape') {
+    const chartEl = document.getElementById('chartStudioContainer');
+    if (chartEl && chartEl.classList.contains('fullscreen-active') && !document.fullscreenElement) {
+      syncFullscreenUiState(false);
+    }
   }
 });
 

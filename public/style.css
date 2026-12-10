@@ -3404,7 +3404,7 @@ body {
   right: 0;
   margin-top: 6px;
   width: 320px;
-  max-width: 90vw;
+  max-width: calc(100% - 16px);
   background: rgba(10, 15, 26, 0.96);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
@@ -3636,7 +3636,7 @@ body {
     right: auto !important;
     bottom: auto !important;
     transform: translate(-50%, -50%) !important;
-    width: min(340px, 94vw) !important;
+    width: min(340px, calc(100% - 16px)) !important;
     max-height: 80vh !important;
     box-shadow: 0 20px 50px rgba(0, 0, 0, 0.9) !important;
     border: 1px solid rgba(56, 189, 248, 0.35) !important;
@@ -3977,6 +3977,7 @@ body {
   border-radius: 4px;
   cursor: pointer;
   text-align: right;
+  white-space: nowrap;
   transition: all 0.12s;
   display: flex;
   align-items: center;
@@ -4721,7 +4722,7 @@ body {
   .tv-context-bar {
     height: 34px;
     padding: 0 4px;
-    max-width: calc(100vw - 12px);
+    max-width: calc(100% - 12px);
     overflow-x: auto;
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
@@ -4738,7 +4739,7 @@ body {
   }
   .clt-flyout-menu {
     min-width: 190px;
-    max-width: calc(100vw - 52px);
+    max-width: calc(100% - 52px);
   }
 }
 
@@ -7836,16 +7837,15 @@ body {
   align-items: center;
   justify-content: center;
   gap: 3px;
-  height: 22px;
-  padding: 0 6px;
-  border-radius: 5px 0 0 5px;
-  font-family: var(--font-mono, 'JetBrains Mono', monospace);
-  font-size: 11.5px;
+  height: 20px;
+  padding: 0 4px;
+  border-radius: 4px 0 0 4px;
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
   font-weight: 800;
-  color: #ffffff;
-  pointer-events: none;
-  letter-spacing: 0.2px;
-  transition: background 0.15s ease, box-shadow 0.15s ease;
+  color: var(--ink-primary);
+  letter-spacing: 0.15px;
+  transition: background-color var(--dur-micro) var(--ease-out), box-shadow var(--dur-micro) var(--ease-out);
   will-change: top;
 }
 
@@ -7854,27 +7854,22 @@ body {
 }
 
 .live-price-scale-badge.is-bull {
-  background: linear-gradient(135deg, rgba(5, 150, 105, 0.88) 0%, rgba(16, 185, 129, 0.92) 100%);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid rgba(110, 231, 183, 0.6);
+  background: linear-gradient(135deg, rgba(5, 150, 105, 0.92) 0%, rgba(16, 185, 129, 0.96) 100%);
+  border: 1px solid rgba(110, 231, 183, 0.65);
   border-right: 3px solid #a7f3d0;
-  box-shadow: 0 0 12px rgba(16, 185, 129, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  box-shadow: 0 2px 10px rgba(16, 185, 129, 0.35);
 }
 
 .live-price-scale-badge.is-bear {
-  background: linear-gradient(135deg, rgba(225, 29, 72, 0.88) 0%, rgba(239, 68, 68, 0.92) 100%);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid rgba(253, 164, 175, 0.6);
+  background: linear-gradient(135deg, rgba(225, 29, 72, 0.92) 0%, rgba(239, 68, 68, 0.96) 100%);
+  border: 1px solid rgba(253, 164, 175, 0.65);
   border-right: 3px solid #fecdd3;
-  box-shadow: 0 0 12px rgba(239, 68, 68, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  box-shadow: 0 2px 10px rgba(239, 68, 68, 0.35);
 }
 
 .live-price-scale-badge .lps-icon {
-  font-size: 9px;
+  font-size: 8.5px;
   line-height: 1;
-  filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.6));
 }
 
 /* Floating Scroll-to-RealTime Button on Chart */
@@ -11180,6 +11175,387 @@ html body .alpha-row.is-active-stock::before {
     min-height: 0 !important;
     max-height: 235px !important;
     overflow-y: auto !important;
+  }
+}
+
+/* ==========================================================================
+   v26.9: Zero-Overflow Mobile Chart Toolbar, Fullscreen Fix & Full Mobile Polish
+   ========================================================================== */
+.tv-more-dropdown-wrap {
+  position: relative;
+  display: none;
+  align-items: center;
+}
+
+.tv-more-dropdown-menu {
+  left: 0;
+  right: auto;
+  min-width: 196px;
+  padding: 5px;
+  gap: 2px;
+}
+
+.tv-more-menu-item {
+  width: 100%;
+  background: transparent;
+  border: none;
+  border-radius: var(--rad-sm);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: inherit;
+  color: var(--ink-primary);
+}
+
+.tv-more-divider {
+  height: 1px;
+  background: var(--border-hairline);
+  margin: 4px 6px;
+}
+
+.tv-more-undo-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  padding: 2px 4px;
+}
+
+.tv-more-mini-btn {
+  height: 32px;
+  border-radius: var(--rad-sm);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface-2);
+  color: var(--ink-primary);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out);
+}
+
+.tv-more-mini-btn:hover {
+  background: var(--bg-surface-3);
+  border-color: var(--border-strong);
+}
+
+#btnChartFullscreen.is-active {
+  background: var(--sig-accent-soft) !important;
+  border-color: var(--sig-accent) !important;
+  color: var(--sig-accent) !important;
+}
+
+@media (max-width: 768px) {
+  body {
+    padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  /* 1. Zero-Overflow Mobile Chart Top Bar (Search + TF + Candles + fx + Engine + Fullscreen + More) */
+  html body .chart-unified-tv-header {
+    position: relative !important;
+    height: 40px !important;
+    min-height: 40px !important;
+    max-height: 40px !important;
+    padding: 0 5px !important;
+    gap: 4px !important;
+    justify-content: space-between !important;
+    overflow: visible !important;
+    z-index: 520 !important;
+  }
+
+  html body .tv-bar-right-group,
+  html body .tv-bar-left-group {
+    gap: 3px !important;
+    min-width: 0 !important;
+  }
+
+  html body .chart-unified-tv-header .tv-bar-sep,
+  html body .tv-bar-right-group > .tv-bar-icon-btn,
+  html body #btnToggleVolProfile,
+  html body .tv-camera-btn,
+  html body .tv-bar-left-group > button[onclick*="openExcelModal"],
+  html body #btnToggleTradingDock {
+    display: none !important;
+  }
+
+  html body .tv-more-dropdown-wrap {
+    display: inline-flex !important;
+  }
+
+  html body .chart-inline-sym-search {
+    position: static !important;
+    margin: 0 !important;
+  }
+
+  html body .chart-bar-search-input {
+    width: 66px !important;
+    min-width: 66px !important;
+    max-width: 66px !important;
+    height: 30px !important;
+    padding: 2px 18px 2px 4px !important;
+    font-size: 11px !important;
+    font-weight: 800 !important;
+    border-radius: var(--rad-sm) !important;
+  }
+
+  html body .chart-bar-search-input:focus {
+    width: 66px !important;
+    border-color: var(--sig-accent) !important;
+  }
+
+  html body .chart-bar-search-icon {
+    right: 4px !important;
+  }
+
+  html body #chartBarSearchDropdown {
+    position: absolute !important;
+    top: calc(100% + 3px) !important;
+    right: 4px !important;
+    left: 4px !important;
+    width: auto !important;
+    max-width: calc(100% - 8px) !important;
+    max-height: 290px !important;
+    z-index: 20250 !important;
+  }
+
+  html body #tvCurrentTfBtn {
+    height: 30px !important;
+    padding: 0 7px !important;
+    min-width: 44px !important;
+    max-width: 78px !important;
+    font-size: 11px !important;
+    gap: 3px !important;
+  }
+
+  html body #tvCurrentTfLabel {
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+    min-width: 0 !important;
+  }
+
+  html body #tvCandleCurrentBtn {
+    height: 30px !important;
+    min-width: 34px !important;
+    padding: 0 6px !important;
+    font-size: 11px !important;
+  }
+
+  html body #btnChartIndicatorsModal {
+    height: 30px !important;
+    min-width: 38px !important;
+    padding: 0 6px !important;
+    font-size: 11.5px !important;
+  }
+
+  html body .engine-toggle-group {
+    height: 30px !important;
+    padding: 2px !important;
+    border-radius: var(--rad-sm) !important;
+  }
+
+  html body .engine-btn {
+    height: 24px !important;
+    padding: 0 6px !important;
+    font-size: 10.5px !important;
+  }
+
+  html body #btnChartFullscreen,
+  html body #btnChartMobileMore {
+    display: inline-flex !important;
+    width: 30px !important;
+    height: 30px !important;
+    min-width: 30px !important;
+    padding: 0 !important;
+    align-items: center !important;
+    justify-content: center !important;
+  }
+
+  html body #tvMoreDropdownMenu {
+    position: absolute !important;
+    top: calc(100% + 3px) !important;
+    left: 0 !important;
+    right: auto !important;
+    min-width: 196px !important;
+    max-width: calc(100% - 12px) !important;
+    z-index: 20200 !important;
+  }
+
+  html body .tv-more-menu-item {
+    min-height: 36px !important;
+    padding: 7px 10px !important;
+    font-size: 12px !important;
+  }
+
+  /* 2. Mobile Fullscreen Mode Fix (100dvh, clean exit, hide bottom nav) */
+  html body .chart-studio.fullscreen-active {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    z-index: 15000 !important;
+    padding: env(safe-area-inset-top, 4px) 4px env(safe-area-inset-bottom, 4px) 4px !important;
+    background: var(--bg-void) !important;
+    border-radius: 0 !important;
+    border: none !important;
+    display: flex !important;
+    flex-direction: column !important;
+  }
+
+  html body .chart-studio.fullscreen-active .chart-pro-layout {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    height: 100% !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 0 !important;
+  }
+
+  html body .chart-studio.fullscreen-active .chart-canvas-column {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    height: 100% !important;
+    display: flex !important;
+    flex-direction: column !important;
+  }
+
+  html body .chart-studio.fullscreen-active #customChartWrapper,
+  html body .chart-studio.fullscreen-active #tvChartWrapper {
+    flex: 1 1 auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    border-radius: 0 !important;
+  }
+
+  html body .chart-studio.fullscreen-active #aiTacticalDock,
+  html body .chart-studio.fullscreen-active .pro-trading-panel,
+  body.chart-fs-open #mobileBottomNav,
+  body.chart-fs-open #mobileStickyTicker {
+    display: none !important;
+  }
+
+  /* 3. Fix Floating Ticker Position Below Navbar (Top Bar 34px + Navbar 42px = 76px) */
+  html body .mobile-sticky-ticker {
+    top: 76px !important;
+    z-index: 9980 !important;
+    height: 30px !important;
+    padding: 0 12px !important;
+    background: rgba(8, 13, 22, 0.94) !important;
+    border-bottom: 1px solid var(--border-strong) !important;
+    cursor: pointer !important;
+  }
+
+  /* 4. Fix Auction Ribbon 4-Element / 3-Column Layout Balance */
+  html body .auction-iep-ribbon .btn-auction-drawer-toggle {
+    grid-column: 1 / -1 !important;
+    width: 100% !important;
+    min-height: 28px !important;
+    justify-content: center !important;
+    margin-top: 2px !important;
+    font-size: 11px !important;
+    border-radius: var(--rad-sm) !important;
+  }
+
+  /* 5. Remove Clashing max-height: 520px Clipping Order Book + Trades Panel */
+  html body .pro-trading-panel {
+    max-height: none !important;
+    height: auto !important;
+  }
+
+  html body .pro-trading-panel.is-collapsed {
+    height: auto !important;
+  }
+
+  /* 6. Scroll Margin Compensation for Pinned Headers & Safe-Area Bottom Nav */
+  #chartStudioContainer,
+  #proTradingPanel,
+  #sideWatchlistList,
+  #sectorsHeatmapGrid,
+  #screenerSection {
+    scroll-margin-top: 84px !important;
+  }
+
+  html body .mobile-bottom-nav {
+    z-index: 9970 !important;
+    height: calc(58px + env(safe-area-inset-bottom, 0px)) !important;
+    padding-bottom: env(safe-area-inset-bottom, 0px) !important;
+  }
+
+  html body .mobile-nav-btn {
+    position: relative !important;
+    min-height: 44px !important;
+  }
+
+  html body .mobile-nav-btn.active::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 22%;
+    right: 22%;
+    height: 2px;
+    border-radius: var(--rad-pill);
+    background: var(--sig-accent);
+  }
+
+  /* 7. Clean 2-Column AI Tactical Dock Action Grid & Mobile Modal Safe Clearance */
+  html body .ai-tactical-dock .ai-dock-actions {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+    width: 100% !important;
+  }
+
+  html body .ai-tactical-dock .ai-dock-actions .ai-dock-btn {
+    width: 100% !important;
+    justify-content: center !important;
+    min-height: 36px !important;
+    padding: 0 8px !important;
+  }
+
+  html body .ai-tactical-dock .ai-dock-actions #btnToggleTradeOverlay {
+    grid-column: 1 / -1 !important;
+  }
+
+  html body .modal-backdrop:not(#indicatorsModal) {
+    padding: 12px 8px calc(72px + env(safe-area-inset-bottom, 0px)) 8px !important;
+  }
+
+  html body .modal-box.modal-lg-egx,
+  html body .modal-box.conn-modal-box {
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: calc(100dvh - 92px) !important;
+  }
+
+  html body .live-price-scale-badge {
+    height: 18px !important;
+    font-size: 10px !important;
+    padding: 0 3px !important;
+  }
+}
+
+@media (max-width: 385px) {
+  html body .chart-bar-search-input,
+  html body .chart-bar-search-input:focus {
+    width: 56px !important;
+    min-width: 56px !important;
+    max-width: 56px !important;
+    font-size: 10.5px !important;
+  }
+
+  html body #tvCurrentTfBtn {
+    max-width: 64px !important;
+    padding: 0 5px !important;
+  }
+
+  html body .engine-btn {
+    padding: 0 4px !important;
+    font-size: 10px !important;
   }
 }
 

@@ -1,7 +1,7 @@
 # حالة مزامنة المشروع والتحديثات الأخيرة (Project Sync Status)
 
 **تاريخ آخر تحديث:** 10 ديسمبر 2026  
-**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — محدث بالترقية الاستراتيجية `v2_ultimate` التزام `94a864e` بجانب تصميم الشارت الهجين `?v=26.8` ودفتر الأوامر الهجين `?v=26.7`)  
+**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — محدث بنظام الشارت مضاد التصادم وإصلاحات الموبايل الشاملة `?v=26.9` بجانب الترقية الاستراتيجية `v2_ultimate` التزام `94a864e` وتصميم الشارت الهجين `?v=26.8` ودفتر الأوامر الهجين `?v=26.7`)  
 **المسار الفعلي المعتمد:** `C:\Users\cavo center\Desktop\REA` (ممنوع استخدام OneDrive نهائياً)  
 **النسخة الاحتياطية للاسترجاع للخوارزمية القديمة (`v1`):** `C:\Users\cavo center\Desktop\REA\backups\v1_algorithm_backup` (`BACKUP_MANIFEST.json` + `track_record_before_reset.json` — خارج `GitHub`) | **نسخ المشروع الكبرى:** `C:\Users\cavo center\Desktop\REA_Backups` (`REA_Backup_2026-12-07_f7f6409.zip`)  
 **المرجع التاريخي والهندسي الكامل:** [`PLATFORM_HANDOFF_HISTORY.md`](file:///C:/Users/cavo%20center/Desktop/REA/PLATFORM_HANDOFF_HISTORY.md) | **قواعد الاستمرارية:** [`AGENTS.md`](file:///C:/Users/cavo%20center/Desktop/REA/AGENTS.md) | **ملف الإعداد العام:** [`GEMINI.md`](file:///C:/Users/cavo%20center/Desktop/REA/GEMINI.md) | **قائمة متابعة المراجعة:** [`AUDIT_FIX_CHECKLIST.md`](file:///C:/Users/cavo%20center/Desktop/REA/AUDIT_FIX_CHECKLIST.md)
@@ -50,6 +50,10 @@
    - **عمق السوق المطور `L2 V2` (`engine/quant.js`):** `Stoikov 3-Level Microprice` + اقتراح الدخول المعلق `suggestedLimitEntry`، `Multi-Level OFI`، كاشف الجبل الجليدي `Bookmap Iceberg`، وسمّية التدفق `VisualHFT VPIN`، مع تسعير `SL/TP` بالـ `Daily ATR` وجذر أيام التسوية (`T0 0.88x` / `T1 0.92x` / `T2 1.02x`) وفلتر الجدران المؤسسية الذكية (`Smart Mega-Walls`) و`60D Volume Profile 70% VAH` و`Kaufman ER20` وحارس نزيف القطاع `sectorChangePct <= -0.90%` وفيتو `MVWAP + TTM Squeeze`.
    - **إدارة الصفقات والسيطرة على الصفقات المفتوحة (`engine/aiAnalyst.js`, `server.js`):** `Holly AI Profit-Save`، `Midpoint TP1 Lock`، `1.35x ATR Chandelier Runner`، تفعيل `earlyExitWarning` لقفل `65%` من الربح المفتوح، إشعار `LIVE_UPDATE (75%)`، الحاجز الزمني `20` جلسة (`TIME_STOP`)، ترقية الصفقات الموروثة تلقائياً عبر `hydrateV2SignalFields`، وأولوية المتابعة اللحظية لكل الصفقات المفتوحة في `WatchlistAutoTracker` و`/api/ai/session-pulse` و`YounitEngine.coreQuoteSymbols` مع تفعيل `Safe Half-Kelly` وسقف القطاع `35%`.
    - **بطاقات تليجرام البصرية وتصفير المغلقة (`engine/telegram.js`):** بطاقات مختصرة ووافية لكل أحداث الصفقة الـ `10` + نبض الصفقات المفتوحة `sendActiveTradesPulse`، وتصفير الصفقات المغلقة السابقة (`resetClosedSignals` + مسار `POST /api/ai/reset-closed-trades` + حارس `resetClosedBeforeMs`) مع إبقاء قاطع الخسارة مفعّلاً بالكامل `100%`.
+
+9. **إزالة زحمة وتداخل الشارت + شريط الشارت العلوي للموبايل + إصلاحات الموبايل الشاملة (`?v=26.9` — 10 ديسمبر 2026):**
+   - **نظام المحور النظيف مضاد التصادم (`public/chart-engine.js`):** إيقاف البطاقات المكررة على المحور الأيمن (`lastValueVisible: false` و`priceLineVisible: false` لمؤشرات الشارت الرئيسي و`volumeSeries`) و`axisLabelVisible: false` على `tradePriceLines`، واستبدالها بشارات زجاجية داكنة مصفوفة عبر مُحلِّل تصادم رأسي يحافظ على ترتيب `TP2 / TP1 / SL→BE / ENTRY` دون تقاطع أو تداخل مع `#livePriceScaleBadge`.
+   - **شريط الشارت العلوي وتجربة الموبايل (`public/index.html`, `public/app.js`, `public/style.css`):** إظهار زر `ملء الشاشة #btnChartFullscreen` وقائمة `المزيد #tvMoreDropdownMenu` بالكامل داخل `427px` دون قص، وتصحيح وضع `100dvh` لملء الشاشة، ووضع `#mobileStickyTicker` عند `top: 76px` أسفل `.navbar`، وموازنة `#auctionIepRibbon`، وإزالة قص `.pro-trading-panel`، وتعريف `let isFetchingTrades = false;` لإزالة خطأ الكونسول (`0` أخطاء بعد تسجيل الدخول).
 
 ---
 
