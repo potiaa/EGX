@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-10T14:21:49.481Z",
+  "updatedAt": "2026-12-11T03:48:28.579Z",
   "resetClosedBeforeMs": 1796860319613,
   "signals": [
     {
@@ -56,7 +56,7 @@
       "lifecycleStatus": "Active",
       "tp1Reached": false,
       "tp2Reached": false,
-      "earlyExitWarning": false,
+      "earlyExitWarning": true,
       "pnlPct": 0,
       "lastPrice": 87.65,
       "createdAt": 1796634202534,
@@ -72,15 +72,16 @@
       "earlyExitLocked": false,
       "nearTp1Notified": false,
       "nearTp2Notified": false,
-      "earlyExitWarnedAt": null,
+      "earlyExitWarnedAt": 1796960908579,
       "v2Managed": true,
       "l2Snapshot": {
-        "microprice": 0,
-        "microSkewPct": 0,
+        "microprice": 87.791,
+        "microSkewPct": 44.1,
         "ofi": 0,
         "iceberg": "NONE",
-        "vpin": 0.31
-      }
+        "vpin": 0.418
+      },
+      "earlyExitReason": "انحراف سلبي تراكمي (CVD)"
     },
     {
       "id": "SIG_CANA_20261203_3355",
