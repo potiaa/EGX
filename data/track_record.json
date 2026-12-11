@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-11T03:48:28.579Z",
+  "updatedAt": "2026-12-11T22:01:03.155Z",
   "resetClosedBeforeMs": 1796860319613,
   "signals": [
     {
@@ -56,9 +56,9 @@
       "lifecycleStatus": "Active",
       "tp1Reached": false,
       "tp2Reached": false,
-      "earlyExitWarning": true,
+      "earlyExitWarning": false,
       "pnlPct": 0,
-      "lastPrice": 87.65,
+      "lastPrice": 88.03,
       "createdAt": 1796634202534,
       "tp1HitAt": null,
       "tp2HitAt": null,
@@ -72,16 +72,15 @@
       "earlyExitLocked": false,
       "nearTp1Notified": false,
       "nearTp2Notified": false,
-      "earlyExitWarnedAt": 1796960908579,
+      "earlyExitWarnedAt": null,
       "v2Managed": true,
       "l2Snapshot": {
-        "microprice": 87.791,
-        "microSkewPct": 44.1,
+        "microprice": 0,
+        "microSkewPct": 0,
         "ofi": 0,
         "iceberg": "NONE",
-        "vpin": 0.418
-      },
-      "earlyExitReason": "انحراف سلبي تراكمي (CVD)"
+        "vpin": 0
+      }
     },
     {
       "id": "SIG_CANA_20261203_3355",
@@ -143,7 +142,7 @@
       "tp2Reached": false,
       "earlyExitWarning": true,
       "pnlPct": 0,
-      "lastPrice": 32.72,
+      "lastPrice": 32.75,
       "createdAt": 1796289991586,
       "tp1HitAt": null,
       "tp2HitAt": null,
@@ -157,14 +156,14 @@
       "earlyExitLocked": false,
       "nearTp1Notified": false,
       "nearTp2Notified": false,
-      "earlyExitWarnedAt": 1796912509480,
+      "earlyExitWarnedAt": 1796903535569,
       "v2Managed": true,
       "l2Snapshot": {
-        "microprice": 32.969,
-        "microSkewPct": 43.7,
-        "ofi": 306888,
+        "microprice": 0,
+        "microSkewPct": 0,
+        "ofi": 0,
         "iceberg": "NONE",
-        "vpin": 1.483
+        "vpin": 1.457
       },
       "earlyExitReason": "رصد سمّية تدفق بيعي (VPIN)"
     },
@@ -288,7 +287,7 @@
       "tp1": 12.03,
       "tp2": 12.5,
       "sl": 10.86,
-      "trailingSl": 11.77,
+      "trailingSl": 11.8,
       "grossTp1Pct": 6.93,
       "netTp1Pct": 6.38,
       "grossTp2Pct": 11.11,
@@ -330,13 +329,13 @@
       "nearTp2Notified": false,
       "earlyExitWarnedAt": null,
       "v2Managed": true,
-      "lastTransition": "TRAILING_UP",
+      "lastTransition": "EARLY_EXIT_LOCK",
       "l2Snapshot": {
-        "microprice": 0,
-        "microSkewPct": 0,
+        "microprice": 12.02,
+        "microSkewPct": -22.4,
         "ofi": 0,
         "iceberg": "NONE",
-        "vpin": 0.395
+        "vpin": 0.545
       },
       "earlyExitReason": "انحراف سلبي تراكمي (CVD)"
     },
@@ -419,11 +418,11 @@
       "earlyExitWarnedAt": null,
       "v2Managed": true,
       "l2Snapshot": {
-        "microprice": 0,
-        "microSkewPct": 0,
+        "microprice": 18.353,
+        "microSkewPct": -41.9,
         "ofi": 0,
         "iceberg": "NONE",
-        "vpin": 0.341
+        "vpin": 0
       },
       "earlyExitReason": "انقلاب تدفق الأوامر (OFI) مع ضغط هبوطي"
     }
