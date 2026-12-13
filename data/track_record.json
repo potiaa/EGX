@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-13T08:04:06.664Z",
+  "updatedAt": "2026-12-13T08:09:36.565Z",
   "resetClosedBeforeMs": 1796860319613,
   "signals": [
     {
@@ -52,18 +52,18 @@
       "tp1Label": "هدف لحظي T+0",
       "tp2Label": "هدف قصير الأجل (2-4 جلسات)",
       "t0Note": "مؤهل للمضاربة اللحظية T+0 في نفس الجلسة وللاحتفاظ قصير الأجل",
-      "status": "OPEN",
-      "lifecycleStatus": "Active",
+      "status": "SL_HIT",
+      "lifecycleStatus": "SL",
       "tp1Reached": false,
       "tp2Reached": false,
       "earlyExitWarning": false,
-      "pnlPct": 0,
-      "lastPrice": 87.11,
+      "pnlPct": -3.05,
+      "lastPrice": 86.02,
       "createdAt": 1796634202534,
       "tp1HitAt": null,
       "tp2HitAt": null,
-      "closedAt": null,
-      "closeReason": null,
+      "closedAt": 1797149376565,
+      "closeReason": "تحقق وقف الخسارة (SL)",
       "notifiedEvents": {},
       "_isNew": true,
       "dailyAtrPct": 2.84,
@@ -80,7 +80,8 @@
         "ofi": 0,
         "iceberg": "NONE",
         "vpin": 0
-      }
+      },
+      "lastTransition": "SL"
     },
     {
       "id": "SIG_CANA_20261203_3355",
@@ -142,7 +143,7 @@
       "tp2Reached": false,
       "earlyExitWarning": true,
       "pnlPct": 0,
-      "lastPrice": 33,
+      "lastPrice": 32.75,
       "createdAt": 1796289991586,
       "tp1HitAt": null,
       "tp2HitAt": null,
@@ -309,7 +310,7 @@
       "tp2Reached": false,
       "earlyExitWarning": true,
       "pnlPct": 6.38,
-      "lastPrice": 12.16,
+      "lastPrice": 12.05,
       "createdAt": 1796029165502,
       "tp1HitAt": 1796889763027,
       "tp2HitAt": null,
@@ -397,7 +398,7 @@
       "tp2Reached": false,
       "earlyExitWarning": true,
       "pnlPct": 4.46,
-      "lastPrice": 18.44,
+      "lastPrice": 18.4,
       "createdAt": 1796029108195,
       "tp1HitAt": 1796126141462,
       "tp2HitAt": null,
@@ -422,7 +423,7 @@
         "microSkewPct": -41.9,
         "ofi": 0,
         "iceberg": "NONE",
-        "vpin": 1.341
+        "vpin": 0.722
       },
       "earlyExitReason": "رصد سمّية تدفق بيعي (VPIN)"
     }
