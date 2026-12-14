@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-13T17:14:07.022Z",
+  "updatedAt": "2026-12-14T07:00:02.901Z",
   "resetClosedBeforeMs": 1796860319613,
   "signals": [
     {
@@ -159,12 +159,12 @@
       "earlyExitLocked": false,
       "nearTp1Notified": false,
       "nearTp2Notified": false,
-      "earlyExitWarnedAt": 1797182047022,
+      "earlyExitWarnedAt": 1797231602901,
       "v2Managed": true,
       "l2Snapshot": {
         "microprice": 0,
         "microSkewPct": 0,
-        "ofi": 0,
+        "ofi": -164887,
         "iceberg": "NONE",
         "vpin": 1.419
       },
