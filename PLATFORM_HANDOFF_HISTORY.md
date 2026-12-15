@@ -20,6 +20,8 @@
    - المفاتيح السرية (`COARENA_API_KEY`, `GEMINI_API_KEY`, `YOUNIT_API_KEY`, `HALAN_ACCESS_TOKEN`, `TELEGRAM_BOT_TOKEN`, `GITHUB_TOKEN`) تُقرأ حصرياً من `.env` المحلي أو متغيرات بيئة `Render`، ويُمنع كتابتها نصياً داخل أي ملف متتبع في `Git`.
 5. **إدارة النسخ الاحتياطية (On-Demand Major Backups Only):**
    - يُمنع إنشاء نسخ احتياطية تلقائية مع التعديلات الروتينية؛ فقط بعد المحطات الكبرى يُقترح عمل نسخة احتياطية ولا تُنفذ إلا بعد موافقة المستخدم.
+6. **نافذة متصفح كروم المستقلة والإغلاق الفوري بعد الفحص (Dedicated Chrome Window & Auto-Close):**
+   - عند الحاجة للفحص بواسطة متصفح Google Chrome على جهاز المستخدم، يجب دائماً فتح نافذة متصفح جديدة خاصة ومستقلة للفحص ثم إغلاقها بالكامل فور الانتهاء.
 
 ---
 
@@ -483,3 +485,4 @@
 - **قاعدة منع التراجع `#24` (`Index Integer Formatting`, `Wick Guard` & `Dropdown Body Portal`):**
   - يُمنع إرجاع `#tvIndDropdownMenu` داخل حاوية تحمل `backdrop-filter` عند التموضع الثابت أو إزالة `menu.contains(e.target)` من مستمع النقر، ويُمنع حذف حارس `Math.max(prevHigh, baseOpen, numPrice)` / `Math.min(prevLow, baseOpen, numPrice)` من `updateLiveTick` أو `enrichCandlesWithHalanRealtime`، كما يجب بقاء `priceFormat.precision = 0` للمؤشرات المصرية و`YounitEngine.indicesStats` أولاً في `getLiveIndexQuote`.
 - **التحقق الشامل (`?v=26.13`):** اجتياز `node -c`، `chart_patterns_engine_test.js` (`3/3`)، `dynamic_audit_regression_test.js` (`9/9` متضمناً فحوصات الذيول و`EGX30` بدون كسور)، `pro_chart_upgrades_test.js` (`6/6`)، `mobile_ohlc_touch_test.js`، `ui_ergonomics_audit.js` (`9/9`)، `phase1..4`، `trades_matching_test`، `younit_hybrid_test`، `stock_dna_upgrades_test`، `tests/e2e/runner.js` (`275/275`)، وفحص المتصفح الحي على `1440×900` و`1024×768` و`Honor Magic 8 Pro 427×933` (`0` أخطاء JS بعد تسجيل الدخول، `#tvIndDropdownMenu` داخل الشاشة بعرض `340px`، ومطابقة `EGX30` عند `49,568` بدون أي كسور عشرية وبذيول سليمة).
+- **النسخة الاحتياطية الكاملة (`v26.13`):** تم حفظ نسخة احتياطية كاملة ومفحوصة للمشروع في `C:\Users\cavo center\Desktop\REA_Backups\REA_Backup_2026-12-15_6064e05.zip` (`53.23 MB` / `2,283` ملفاً).

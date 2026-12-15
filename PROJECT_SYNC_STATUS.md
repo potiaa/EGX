@@ -3,7 +3,7 @@
 **تاريخ آخر تحديث:** 15 ديسمبر 2026  
 **المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — محدث بنسخة `?v=26.13` لإصلاح نوافذ المؤشرات وإعداداتها داخل حدود الشاشة + توحيد أسعار المؤشرات بدون كسور عشرية + حماية ذيول الشمعة الحالية، مبنياً على `?v=26.12` + `?v=26.11` + `992d69b` / `?v=26.10` + `v2_ultimate` `94a864e`)  
 **المسار الفعلي المعتمد:** `C:\Users\cavo center\Desktop\REA` (ممنوع استخدام OneDrive نهائياً)  
-**النسخة الاحتياطية للاسترجاع للخوارزمية القديمة (`v1`):** `C:\Users\cavo center\Desktop\REA\backups\v1_algorithm_backup` (`BACKUP_MANIFEST.json` + `track_record_before_reset.json` — خارج `GitHub`) | **نسخ المشروع الكبرى:** `C:\Users\cavo center\Desktop\REA_Backups` (`REA_Backup_2026-12-10_992d69b.zip` — `53.19 MB` / `2,279` ملفاً)  
+**النسخة الاحتياطية للاسترجاع للخوارزمية القديمة (`v1`):** `C:\Users\cavo center\Desktop\REA\backups\v1_algorithm_backup` (`BACKUP_MANIFEST.json` + `track_record_before_reset.json` — خارج `GitHub`) | **نسخ المشروع الكبرى:** `C:\Users\cavo center\Desktop\REA_Backups` (`REA_Backup_2026-12-15_6064e05.zip` — `53.23 MB` / `2,283` ملفاً)  
 **المرجع التاريخي والهندسي الكامل:** [`PLATFORM_HANDOFF_HISTORY.md`](file:///C:/Users/cavo%20center/Desktop/REA/PLATFORM_HANDOFF_HISTORY.md) | **قواعد الاستمرارية:** [`AGENTS.md`](file:///C:/Users/cavo%20center/Desktop/REA/AGENTS.md) | **ملف الإعداد العام:** [`GEMINI.md`](file:///C:/Users/cavo%20center/Desktop/REA/GEMINI.md) | **قائمة متابعة المراجعة:** [`AUDIT_FIX_CHECKLIST.md`](file:///C:/Users/cavo%20center/Desktop/REA/AUDIT_FIX_CHECKLIST.md)
 
 ---
