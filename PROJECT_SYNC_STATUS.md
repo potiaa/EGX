@@ -1,7 +1,7 @@
 # حالة مزامنة المشروع والتحديثات الأخيرة (Project Sync Status)
 
 **تاريخ آخر تحديث:** 15 ديسمبر 2026  
-**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — محدث بنسخة `?v=26.12` لدمج محرك أنماط الشموع `Price Action` والنماذج الكلاسيكية والمستهدفات على الشارت، مبنياً على `?v=26.11` + `992d69b` / `?v=26.10` + `24eafd6` / `?v=26.9` + `v2_ultimate` `94a864e`)  
+**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — محدث بنسخة `?v=26.13` لإصلاح نوافذ المؤشرات وإعداداتها داخل حدود الشاشة + توحيد أسعار المؤشرات بدون كسور عشرية + حماية ذيول الشمعة الحالية، مبنياً على `?v=26.12` + `?v=26.11` + `992d69b` / `?v=26.10` + `v2_ultimate` `94a864e`)  
 **المسار الفعلي المعتمد:** `C:\Users\cavo center\Desktop\REA` (ممنوع استخدام OneDrive نهائياً)  
 **النسخة الاحتياطية للاسترجاع للخوارزمية القديمة (`v1`):** `C:\Users\cavo center\Desktop\REA\backups\v1_algorithm_backup` (`BACKUP_MANIFEST.json` + `track_record_before_reset.json` — خارج `GitHub`) | **نسخ المشروع الكبرى:** `C:\Users\cavo center\Desktop\REA_Backups` (`REA_Backup_2026-12-10_992d69b.zip` — `53.19 MB` / `2,279` ملفاً)  
 **المرجع التاريخي والهندسي الكامل:** [`PLATFORM_HANDOFF_HISTORY.md`](file:///C:/Users/cavo%20center/Desktop/REA/PLATFORM_HANDOFF_HISTORY.md) | **قواعد الاستمرارية:** [`AGENTS.md`](file:///C:/Users/cavo%20center/Desktop/REA/AGENTS.md) | **ملف الإعداد العام:** [`GEMINI.md`](file:///C:/Users/cavo%20center/Desktop/REA/GEMINI.md) | **قائمة متابعة المراجعة:** [`AUDIT_FIX_CHECKLIST.md`](file:///C:/Users/cavo%20center/Desktop/REA/AUDIT_FIX_CHECKLIST.md)
@@ -67,6 +67,10 @@
 12. **محرك أنماط الشموع `Price Action` والنماذج الكلاسيكية + المستهدفات على الشارت (`?v=26.12` — 15 ديسمبر 2026):**
     - **محرك مستقل (`public/chart-patterns.js`):** `EGXPatternEngine` للكشف عن `20+` نمط شموع و`8` نماذج كلاسيكية (الرأس والكتفين والعكسي، الكوب والعروة، القمم/القيعان المزدوجة، المثلثات، الأوتاد، والأعلام) مع حساب خط العنق والمستهدف ونقطة الإلغاء على أي فريم مفتوح دون المساس بخوارزمية التوصيات الذكية.
     - **التكامل مع الشارت والواجهة (`public/chart-engine.js`, `public/index.html`, `public/style.css`, `public/app.js`):** مؤشران جديدان `vip_price_action` و`vip_chart_patterns` (`الكل (22)`، `VIP (12)`، وإعدادات كاملة + أزرار تبديل في قائمة المزيد)، مع رسم التظليل خلف الشموع (`bgCtx`) ومنع تداخل الكبسولات ووسم `OHLC` وإصلاح عرض قائمة المؤشرات (`320px`) وخطأ الفريم الأسبوعي `Value is null` (قاعدة منع التراجع `#23`).
+
+13. **نوافذ المؤشرات، توحيد أسعار المؤشرات بدون كسور عشرية، وحماية ذيول الشمعة الحالية (`?v=26.13` — 15 ديسمبر 2026):**
+    - **نوافذ وقوائم المؤشرات (`public/app.js`, `public/style.css`, `public/index.html`):** نقل `#tvIndDropdownMenu` إلى `document.body` في `positionIndicatorsDropdownMenu()` لتلافي قص `backdrop-filter` وإبقاؤها بـ `340px` داخل أي شاشة، وضبط `#indicatorsModal` و`#indicatorSettingsModal` (`94dvw`, `84dvh`, `z-index: 100002`, `flex-wrap`) على الديسكتوب وموبايل `Honor Magic 8 Pro 427×933`.
+    - **توحيد المؤشرات المصرية بدون كسور وحماية الذيول (`server.js`, `public/app.js`, `public/chart-engine.js`):** توحيد `getLiveIndexQuote` و`/api/stocks` و`/api/market-summary` عبر `YounitEngine.indicesStats` أولاً ومزامنتها بالواجهة (`syncActiveIndexChartFromHighlightCards`)، وإلغاء الكسور العشرية للمؤشرات المصرية في المحور و`#livePriceScaleBadge` و`OHLC` والشارت مع الحفاظ التام على الذيول في `updateLiveTick` و`enrichCandlesWithHalanRealtime` (قاعدة منع التراجع `#24`).
 
 ---
 

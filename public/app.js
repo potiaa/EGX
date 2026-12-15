@@ -703,6 +703,57 @@ function isIndexSymbol(sym) {
   return clean === 'EGX30' || clean === 'EGX70' || clean === 'EGX70EWI' || clean === 'EGX100' || clean === 'EGX100EWI' || clean === 'EGX33' || clean === 'EGX33SHR' || clean === 'EGX30CAPPED' || clean === 'TAMAYUZ' || clean === 'GOLD' || clean === 'TVC:GOLD' || clean === 'USDEGP' || clean === 'FX_IDC:USDEGP';
 }
 
+function isEgxIndexOnlyClient(sym) {
+  if (!sym) return false;
+  const clean = String(sym).replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+  return clean === 'EGX30' || clean === 'EGX70' || clean === 'EGX70EWI' || clean === 'EGX100' || clean === 'EGX100EWI' || clean === 'EGX33' || clean === 'EGX33SHR' || clean === 'EGX30CAPPED' || clean === 'TAMAYUZ';
+}
+
+function formatEgxIndexIntClient(val) {
+  const num = Number(val);
+  if (!Number.isFinite(num) || num <= 0) return '--';
+  return Math.round(num).toLocaleString('en-US', { maximumFractionDigits: 0 });
+}
+
+function syncActiveIndexChartFromHighlightCards() {
+  try {
+    if (typeof currentChartSymbol === 'undefined' || !highlightCards) return;
+    const cleanSym = String(currentChartSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+    if (!isEgxIndexOnlyClient(cleanSym)) return;
+
+    let q = null;
+    if (cleanSym === 'EGX30') q = highlightCards.egx30;
+    else if (cleanSym === 'EGX70' || cleanSym === 'EGX70EWI') q = highlightCards.egx70;
+    else if (cleanSym === 'EGX100' || cleanSym === 'EGX100EWI') q = highlightCards.egx100;
+    if (!q || !(Number(q.price) > 0)) return;
+
+    const liveP = Number(q.price);
+    const chgPct = Number(q.change || 0);
+    const priceEl = document.getElementById('proPanelPrice');
+    const chgEl = document.getElementById('proPanelChange');
+    const mstPrice = document.getElementById('mstPrice');
+    const mstChg = document.getElementById('mstChange');
+    const formatted = `${formatEgxIndexIntClient(liveP)} نقطة`;
+
+    if (priceEl) priceEl.innerText = formatted;
+    if (mstPrice) mstPrice.innerText = formatted;
+
+    const sign = chgPct >= 0 ? '+' : '';
+    if (chgEl) {
+      chgEl.className = 'pro-sym-change ' + (chgPct >= 0 ? 'up' : 'down');
+      chgEl.innerText = `${sign}${chgPct.toFixed(2)}%`;
+    }
+    if (mstChg) {
+      mstChg.className = 'mst-change ' + (chgPct >= 0 ? 'up' : 'down');
+      mstChg.innerText = `${sign}${chgPct.toFixed(2)}%`;
+    }
+
+    if (typeof CustomChartEngine !== 'undefined' && typeof CustomChartEngine.updateLiveTick === 'function') {
+      CustomChartEngine.updateLiveTick(liveP, 0, null, null, cleanSym);
+    }
+  } catch (e) {}
+}
+
 function updatePinnedBarLiquidity(val) {
   const mLiquidity = document.getElementById('mMarketLiquidity');
   if (!mLiquidity) return;
@@ -1645,6 +1696,7 @@ async function fetchMarketData() {
 
     updateMarketStats();
     renderTopIndices();
+    syncActiveIndexChartFromHighlightCards();
     renderLeadersList();
     renderSideWatchlist();
     renderSectorsHeatmap();
@@ -2032,7 +2084,7 @@ function selectStockForChart(symbol) {
         const up = idxQuote ? (idxQuote.price || 0) : 0;
         priceEl.innerText = (Number(up) > 0 ? Number(up).toFixed(2) : '--') + ' ج.م';
       } else {
-        const p = typeof idxQuote.price === 'number' ? idxQuote.price.toLocaleString('ar-EG', { maximumFractionDigits: 1 }) : idxQuote.price;
+        const p = typeof idxQuote.price === 'number' ? formatEgxIndexIntClient(idxQuote.price) : idxQuote.price;
         priceEl.innerText = `${p} نقطة`;
       }
       const chg = Number(idxQuote.change || 0);
@@ -2324,6 +2376,7 @@ async function loadCustomChartCandles(isUserAction = false) {
       if (!unchanged || !cachedCandles) {
         CustomChartEngine.setData(data.candles, isNew && !cachedCandles, reqInterval, requestedSym);
       }
+      syncActiveIndexChartFromHighlightCards();
 
       // مزامنة ورسم خطوط التنبيهات الخاصة بهذا السهم على الشارت
       const stockAlerts = activeTargetAlerts.filter(a => a.symbol === rawSymbol && !a.triggered);
@@ -2496,6 +2549,42 @@ function toggleChartMoreDropdown(e) {
 let currentIndDropTab = 'all'; // 'all', 'std', 'vip'
 let currentIndDropSearch = '';
 
+function positionIndicatorsDropdownMenu() {
+  const menu = document.getElementById('tvIndDropdownMenu');
+  const btn = document.getElementById('btnChartIndicatorsModal');
+  if (!menu || !btn || menu.classList.contains('hidden')) return;
+  if (window.innerWidth <= 768) {
+    menu.style.position = '';
+    menu.style.left = '';
+    menu.style.right = '';
+    menu.style.top = '';
+    menu.style.marginTop = '';
+    menu.style.width = '';
+    menu.style.maxWidth = '';
+    menu.style.maxHeight = '';
+    menu.style.zIndex = '';
+    return;
+  }
+  if (typeof document !== 'undefined' && document.body && menu.parentElement !== document.body) {
+    document.body.appendChild(menu);
+  }
+  const rect = btn.getBoundingClientRect();
+  const vw = window.innerWidth || document.documentElement.clientWidth || 1200;
+  const vh = window.innerHeight || document.documentElement.clientHeight || 800;
+  const menuW = Math.min(340, Math.max(260, vw - 16));
+  const leftPos = Math.max(8, Math.min(vw - menuW - 8, rect.right - menuW));
+  const topPos = Math.max(8, Math.min(vh - 220, rect.bottom + 6));
+  menu.style.position = 'fixed';
+  menu.style.marginTop = '0';
+  menu.style.width = `${menuW}px`;
+  menu.style.maxWidth = `${vw - 16}px`;
+  menu.style.left = `${Math.round(leftPos)}px`;
+  menu.style.right = 'auto';
+  menu.style.top = `${Math.round(topPos)}px`;
+  menu.style.maxHeight = `${Math.max(220, Math.floor(vh - topPos - 12))}px`;
+  menu.style.zIndex = '20250';
+}
+
 function toggleIndicatorsDropdown(event) {
   if (event) event.stopPropagation();
   const tfMenu = document.getElementById('tvTfDropdownMenu');
@@ -2521,6 +2610,7 @@ function toggleIndicatorsDropdown(event) {
   }
   renderIndicatorsDropdownList();
   menu.classList.remove('hidden');
+  positionIndicatorsDropdownMenu();
   const searchInp = document.getElementById('indDropSearchInput');
   if (searchInp) {
     searchInp.value = '';
@@ -2528,6 +2618,13 @@ function toggleIndicatorsDropdown(event) {
     setTimeout(() => searchInp.focus(), 60);
   }
 }
+
+window.addEventListener('resize', () => {
+  positionIndicatorsDropdownMenu();
+});
+window.addEventListener('scroll', () => {
+  positionIndicatorsDropdownMenu();
+}, { passive: true });
 
 function closeIndicatorsDropdown(event) {
   if (event) event.stopPropagation();
@@ -2609,7 +2706,8 @@ function toggleIndicatorFromDropdown(key, event) {
 
 window.addEventListener('click', (e) => {
   const wrap = document.getElementById('tvIndDropdownWrap');
-  if (wrap && !wrap.contains(e.target)) {
+  const menu = document.getElementById('tvIndDropdownMenu');
+  if (wrap && !wrap.contains(e.target) && (!menu || !menu.contains(e.target))) {
     closeIndicatorsDropdown();
   }
 });
@@ -3764,7 +3862,7 @@ async function refreshLivePriceAndTick() {
         priceEl.innerText = `${livePrice.toFixed(2)} ج.م`;
       } else {
         priceEl.innerText = isIdx 
-          ? `${livePrice.toLocaleString('ar-EG', { maximumFractionDigits: 1 })} نقطة` 
+          ? `${formatEgxIndexIntClient(livePrice)} نقطة` 
           : `${formatPriceDecimalsClient(livePrice)} ج.م`;
       }
     }
@@ -3787,7 +3885,7 @@ async function refreshLivePriceAndTick() {
         mstPrice.innerText = `${livePrice.toFixed(2)} ج.م`;
       } else {
         mstPrice.innerText = isIdx 
-          ? `${livePrice.toLocaleString('ar-EG', { maximumFractionDigits: 1 })} نقطة` 
+          ? `${formatEgxIndexIntClient(livePrice)} نقطة` 
           : `${formatPriceDecimalsClient(livePrice)} ج.م`;
       }
     }
@@ -4101,6 +4199,7 @@ async function pollMarketSummary() {
     }
     if (res.younitStatus) updateLiveStreamUI(res.younitStatus);
     renderTopIndices();
+    syncActiveIndexChartFromHighlightCards();
   } catch(e) {
     logThrottledPollWarn('MarketSummary', e);
   } finally {

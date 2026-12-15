@@ -3699,27 +3699,48 @@ RealtimeSymbolHub.ensureStarted();
 async function getLiveIndexQuote(cleanSym) {
   const symUpper = (cleanSym || '').toUpperCase();
   const liveWs = TVLiveStream.getQuote(symUpper);
-  if (liveWs && liveWs.price > 0) {
-    let ticker = 'EGX:EGX30';
-    if (symUpper === 'EGX70' || symUpper === 'EGX70EWI') ticker = 'EGX:EGX70EWI';
-    else if (symUpper === 'EGX100' || symUpper === 'EGX100EWI') ticker = 'EGX:EGX100EWI';
-    else if (symUpper === 'EGX30CAPPED') ticker = 'EGX:EGX30CAPPED';
-    else if (symUpper === 'TAMAYUZ') ticker = 'EGX:TAMAYUZ';
-    return {
-      symbol: ticker,
-      name: ticker,
-      price: liveWs.price,
-      change: liveWs.changePct || 0,
-      changeAbs: liveWs.changeAbs || 0,
-      volume: liveWs.volume || 0
-    };
-  }
 
   let ticker = 'EGX:EGX30';
   if (symUpper === 'EGX70' || symUpper === 'EGX70EWI') ticker = 'EGX:EGX70EWI';
   else if (symUpper === 'EGX100' || symUpper === 'EGX100EWI') ticker = 'EGX:EGX100EWI';
   else if (symUpper === 'EGX30CAPPED') ticker = 'EGX:EGX30CAPPED';
   else if (symUpper === 'TAMAYUZ') ticker = 'EGX:TAMAYUZ';
+
+  // الأولوية الأولى الموحّدة: بث YounitEngine المباشر (نفس مصدر الشريط المثبت العلوي) لمنع تضارب الأسعار
+  const yIdx = (typeof YounitEngine !== 'undefined' && YounitEngine.indicesStats)
+    ? ((symUpper === 'EGX30')
+      ? YounitEngine.indicesStats.egx30
+      : ((symUpper === 'EGX70' || symUpper === 'EGX70EWI') ? YounitEngine.indicesStats.egx70 : null))
+    : null;
+  if (yIdx && Number(yIdx.value) > 0) {
+    const val = Number(yIdx.value);
+    const chgPct = Number(yIdx.changePct || 0);
+    const changeAbs = chgPct ? Number((val - val / (1 + chgPct / 100)).toFixed(2)) : 0;
+    return {
+      symbol: ticker,
+      name: ticker,
+      price: val,
+      change: chgPct,
+      changeAbs,
+      high: (liveWs && Number(liveWs.high) > 0) ? Number(liveWs.high) : 0,
+      low: (liveWs && Number(liveWs.low) > 0) ? Number(liveWs.low) : 0,
+      volume: (liveWs && Number(liveWs.volume) > 0) ? Number(liveWs.volume) : 0,
+      source: 'YOUNIT_LIVE'
+    };
+  }
+
+  if (liveWs && liveWs.price > 0) {
+    return {
+      symbol: ticker,
+      name: ticker,
+      price: liveWs.price,
+      change: liveWs.changePct || 0,
+      changeAbs: liveWs.changeAbs || 0,
+      high: Number(liveWs.high || 0),
+      low: Number(liveWs.low || 0),
+      volume: liveWs.volume || 0
+    };
+  }
 
   try {
     const scannerRes = await fetchTradingViewScanner('https://scanner.tradingview.com/egypt/scan', {
@@ -3766,34 +3787,44 @@ async function enrichCandlesWithHalanRealtime(symbol, interval, candles) {
         const cairoDateStr = now.toLocaleDateString('sv-SE', { timeZone: 'Africa/Cairo' });
         const lastCandle = candles[candles.length - 1];
 
+        const applyIndexCandleUpdate = (bar, qObj) => {
+          const qP = Number(qObj.price);
+          const baseOpen = Number(bar.open) > 0 ? Number(bar.open) : qP;
+          bar.open = baseOpen;
+          bar.close = qP;
+          const qHi = (Number(qObj.high) > 0 && Number(qObj.high) < qP * 2.5) ? Number(qObj.high) : 0;
+          const qLo = (Number(qObj.low) > 0 && Number(qObj.low) > qP * 0.4) ? Number(qObj.low) : Infinity;
+          bar.high = Math.max(Number(bar.high || 0), baseOpen, qP, qHi);
+          const pLow = (bar.low != null && Number(bar.low) > 0) ? Number(bar.low) : Math.min(baseOpen, qP);
+          bar.low = Math.min(pLow, baseOpen, qP, qLo);
+        };
+
         if (isMultiDay) {
           if (isDaily) {
             const lastDate = lastCandle.dateStr ? lastCandle.dateStr.slice(0, 10) : '';
             if (lastDate === cairoDateStr) {
-              lastCandle.close = Number(quote.price);
-              lastCandle.high = Math.max(Number(lastCandle.high || 0), Number(quote.price));
-              const pLow = (lastCandle.low != null && Number(lastCandle.low) > 0) ? Number(lastCandle.low) : Number(quote.price);
-              lastCandle.low = Math.min(pLow, Number(quote.price));
+              applyIndexCandleUpdate(lastCandle, quote);
               if (quote.volume > 0) lastCandle.volume = Number(quote.volume);
             } else if (isEgxTradingSessionNow()) {
               const [cY, cM, cD] = cairoDateStr.split('-').map(Number);
               const todayStartSec = Math.floor(Date.UTC(cY, cM - 1, cD, 10, 0, 0) / 1000) - getCairoOffsetSec(nowSec);
+              const qP = Number(quote.price);
+              const openP = Number(qP - (quote.changeAbs || 0)) > 0 ? Number(qP - (quote.changeAbs || 0)) : qP;
+              const qHi = (Number(quote.high) > 0 && Number(quote.high) < qP * 2.5) ? Number(quote.high) : qP;
+              const qLo = (Number(quote.low) > 0 && Number(quote.low) > qP * 0.4) ? Number(quote.low) : qP;
               candles.push({
                 time: todayStartSec,
                 dateStr: cairoDateStr + ' 10:00:00',
-                open: Number(quote.price - (quote.changeAbs || 0)),
-                high: Math.max(Number(quote.price), Number(quote.price - (quote.changeAbs || 0))),
-                low: Math.min(Number(quote.price), Number(quote.price - (quote.changeAbs || 0))),
-                close: Number(quote.price),
+                open: openP,
+                high: Math.max(qP, openP, qHi),
+                low: Math.min(qP, openP, qLo),
+                close: qP,
                 volume: Number(quote.volume || 0)
               });
             }
           } else {
-            // أسبوعي أو شهري: تحديث الشمعة الحالية الجارية فقط دون إنشاء شمعة يومية منفصلة
-            lastCandle.close = Number(quote.price);
-            lastCandle.high = Math.max(Number(lastCandle.high || 0), Number(quote.price));
-            const pLow = (lastCandle.low != null && Number(lastCandle.low) > 0) ? Number(lastCandle.low) : Number(quote.price);
-            lastCandle.low = Math.min(pLow, Number(quote.price));
+            // أسبوعي أو شهري: تحديث الشمعة الحالية الجارية فقط مع حماية الذيول
+            applyIndexCandleUpdate(lastCandle, quote);
           }
         } else {
           // الفريمات اللحظية للمؤشرات (1m, 5m, 15m, 60m):
@@ -3805,22 +3836,33 @@ async function enrichCandlesWithHalanRealtime(symbol, interval, candles) {
 
           const currentBucketSec = Math.floor(nowSec / stepSec) * stepSec;
           if (lastCandle.time === currentBucketSec) {
-            lastCandle.close = Number(quote.price);
-            lastCandle.high = Math.max(Number(lastCandle.high || 0), Number(quote.price));
-            const pLow = (lastCandle.low != null && Number(lastCandle.low) > 0) ? Number(lastCandle.low) : Number(quote.price);
-            lastCandle.low = Math.min(pLow, Number(quote.price));
+            const qP = Number(quote.price);
+            const baseOpen = Number(lastCandle.open) > 0 ? Number(lastCandle.open) : qP;
+            lastCandle.open = baseOpen;
+            lastCandle.close = qP;
+            lastCandle.high = Math.max(Number(lastCandle.high || 0), baseOpen, qP);
+            const pLow = (lastCandle.low != null && Number(lastCandle.low) > 0) ? Number(lastCandle.low) : Math.min(baseOpen, qP);
+            lastCandle.low = Math.min(pLow, baseOpen, qP);
           } else if (currentBucketSec > lastCandle.time && isEgxTradingSessionNow()) {
+            const qP = Number(quote.price);
+            const openP = lastCandle.close || qP;
             candles.push({
               time: currentBucketSec,
               dateStr: TV_CAIRO_FORMATTER.format(now).replace('T', ' '),
-              open: lastCandle.close || Number(quote.price),
-              high: Math.max(lastCandle.close || Number(quote.price), Number(quote.price)),
-              low: Math.min(lastCandle.close || Number(quote.price), Number(quote.price)),
-              close: Number(quote.price),
+              open: openP,
+              high: Math.max(openP, qP),
+              low: Math.min(openP, qP),
+              close: qP,
               volume: 0
             });
           } else if (lastCandle) {
-            lastCandle.close = Number(quote.price);
+            const qP = Number(quote.price);
+            const baseOpen = Number(lastCandle.open) > 0 ? Number(lastCandle.open) : qP;
+            lastCandle.open = baseOpen;
+            lastCandle.close = qP;
+            lastCandle.high = Math.max(Number(lastCandle.high || 0), baseOpen, qP);
+            const pLow = (lastCandle.low != null && Number(lastCandle.low) > 0) ? Number(lastCandle.low) : Math.min(baseOpen, qP);
+            lastCandle.low = Math.min(pLow, baseOpen, qP);
           }
         }
       }
@@ -3858,31 +3900,36 @@ async function enrichCandlesWithHalanRealtime(symbol, interval, candles) {
       if (isDaily) {
         const lastDate = lastCandle && lastCandle.dateStr ? lastCandle.dateStr.slice(0, 10) : '';
         if (lastCandle && lastDate === cairoDateStr) {
+          const baseOpen = Number(lastCandle.open) > 0 ? Number(lastCandle.open) : qLast;
+          lastCandle.open = baseOpen;
           lastCandle.close = qLast;
-          lastCandle.high = Math.max(Number(lastCandle.high || safeHigh), safeHigh);
-          const prevLow = (lastCandle.low != null && Number(lastCandle.low) > 0) ? Number(lastCandle.low) : safeLow;
-          lastCandle.low = Math.min(prevLow, safeLow);
+          lastCandle.high = Math.max(Number(lastCandle.high || 0), baseOpen, safeHigh, qLast);
+          const prevLow = (lastCandle.low != null && Number(lastCandle.low) > 0) ? Number(lastCandle.low) : Math.min(baseOpen, safeLow, qLast);
+          lastCandle.low = Math.min(prevLow, baseOpen, safeLow, qLast);
           if (quote.cumVolume > 0) lastCandle.volume = Number(quote.cumVolume);
         } else if (isEgxTradingSessionNow() && quote.cumVolume > 0) {
           // إضافة شمعة للأسهم فقط إذا كان هناك تداول فعلي وحجم تداول في جلسة عمل رسمية
           const [cY, cM, cD] = cairoDateStr.split('-').map(Number);
           const todayStartSec = Math.floor(Date.UTC(cY, cM - 1, cD, 10, 0, 0) / 1000) - getCairoOffsetSec(now);
+          const openP = Number(quote.refPrice || qLast);
           candles.push({
             time: todayStartSec,
             dateStr: cairoDateStr + ' 10:00:00',
-            open: Number(quote.refPrice || qLast),
-            high: safeHigh,
-            low: safeLow,
+            open: openP,
+            high: Math.max(safeHigh, openP, qLast),
+            low: Math.min(safeLow, openP, qLast),
             close: qLast,
             volume: Number(quote.cumVolume || 0)
           });
         }
       } else if (lastCandle) {
         // أسبوعي أو شهري: تحديث الشمعة الحالية الجارية فقط دون تشويه حجم تداول الشهر/الأسبوع التراكمي
+        const baseOpen = Number(lastCandle.open) > 0 ? Number(lastCandle.open) : qLast;
+        lastCandle.open = baseOpen;
         lastCandle.close = qLast;
-        lastCandle.high = Math.max(Number(lastCandle.high || safeHigh), safeHigh);
-        const prevLow = (lastCandle.low != null && Number(lastCandle.low) > 0) ? Number(lastCandle.low) : safeLow;
-        lastCandle.low = Math.min(prevLow, safeLow);
+        lastCandle.high = Math.max(Number(lastCandle.high || 0), baseOpen, safeHigh, qLast);
+        const prevLow = (lastCandle.low != null && Number(lastCandle.low) > 0) ? Number(lastCandle.low) : Math.min(baseOpen, safeLow, qLast);
+        lastCandle.low = Math.min(prevLow, baseOpen, safeLow, qLast);
       }
       return candles;
     }
@@ -4016,9 +4063,12 @@ async function enrichCandlesWithHalanRealtime(symbol, interval, candles) {
       const tailCandle = outCandles[outCandles.length - 1];
 
       if (tailCandle && tailCandle.time === curTs) {
+        const baseOpen = Number(tailCandle.open) > 0 ? Number(tailCandle.open) : qLast;
+        tailCandle.open = baseOpen;
         tailCandle.close = qLast;
-        tailCandle.high = Math.max(Number(tailCandle.high || qLast), qLast);
-        tailCandle.low = Math.min(Number(tailCandle.low || qLast), qLast);
+        tailCandle.high = Math.max(Number(tailCandle.high || 0), baseOpen, qLast);
+        const pLow = (tailCandle.low != null && Number(tailCandle.low) > 0) ? Number(tailCandle.low) : Math.min(baseOpen, qLast);
+        tailCandle.low = Math.min(pLow, baseOpen, qLast);
       } else if (tailCandle && curTs > tailCandle.time && (isTodayLiveBar || (curTs - tailCandle.time) <= Math.max(stepSec * 20, 1800))) {
         outCandles.push({
           time: curTs,
@@ -4556,10 +4606,20 @@ const server = http.createServer(async (req, res) => {
     const yMarketStats = yStatus.marketStats || {};
 
     const egx30Q = (yStatus.indicesStats?.egx30?.value > 0)
-      ? { price: yStatus.indicesStats.egx30.value, changePct: yStatus.indicesStats.egx30.changePct, source: 'YOUNIT_LIVE' }
+      ? {
+          price: yStatus.indicesStats.egx30.value,
+          changePct: yStatus.indicesStats.egx30.changePct,
+          changeAbs: yStatus.indicesStats.egx30.changePct ? Number((yStatus.indicesStats.egx30.value - yStatus.indicesStats.egx30.value / (1 + yStatus.indicesStats.egx30.changePct / 100)).toFixed(2)) : 0,
+          source: 'YOUNIT_LIVE'
+        }
       : TVLiveStream.getQuote('EGX:EGX30');
     const egx70Q = (yStatus.indicesStats?.egx70?.value > 0)
-      ? { price: yStatus.indicesStats.egx70.value, changePct: yStatus.indicesStats.egx70.changePct, source: 'YOUNIT_LIVE' }
+      ? {
+          price: yStatus.indicesStats.egx70.value,
+          changePct: yStatus.indicesStats.egx70.changePct,
+          changeAbs: yStatus.indicesStats.egx70.changePct ? Number((yStatus.indicesStats.egx70.value - yStatus.indicesStats.egx70.value / (1 + yStatus.indicesStats.egx70.changePct / 100)).toFixed(2)) : 0,
+          source: 'YOUNIT_LIVE'
+        }
       : TVLiveStream.getQuote('EGX:EGX70EWI');
     const egx100Q = TVLiveStream.getQuote('EGX:EGX100EWI');
     const goldQ = TVLiveStream.getQuote('TVC:GOLD');
@@ -4687,12 +4747,12 @@ const server = http.createServer(async (req, res) => {
       const wsGold = TVLiveStream.getQuote('TVC:GOLD');
       const wsUsd = TVLiveStream.getQuote('FX_IDC:USDEGP');
 
-      let egx30 = wsEgx30 && wsEgx30.price > 0
-        ? { price: wsEgx30.price, change: wsEgx30.changePct || 0, changeAbs: wsEgx30.changeAbs || 0 }
-        : (yIdx30 && yIdx30.value > 0 ? { price: yIdx30.value, change: yIdx30.changePct || 0, changeAbs: yIdx30.changeAbs || 0 } : { price: 0, change: 0, changeAbs: 0 });
-      let egx70 = wsEgx70 && wsEgx70.price > 0
-        ? { price: wsEgx70.price, change: wsEgx70.changePct || 0, changeAbs: wsEgx70.changeAbs || 0 }
-        : (yIdx70 && yIdx70.value > 0 ? { price: yIdx70.value, change: yIdx70.changePct || 0, changeAbs: yIdx70.changeAbs || 0 } : { price: 0, change: 0, changeAbs: 0 });
+      let egx30 = (yIdx30 && yIdx30.value > 0)
+        ? { price: yIdx30.value, change: yIdx30.changePct || 0, changeAbs: yIdx30.changeAbs || 0 }
+        : (wsEgx30 && wsEgx30.price > 0 ? { price: wsEgx30.price, change: wsEgx30.changePct || 0, changeAbs: wsEgx30.changeAbs || 0 } : { price: 0, change: 0, changeAbs: 0 });
+      let egx70 = (yIdx70 && yIdx70.value > 0)
+        ? { price: yIdx70.value, change: yIdx70.changePct || 0, changeAbs: yIdx70.changeAbs || 0 }
+        : (wsEgx70 && wsEgx70.price > 0 ? { price: wsEgx70.price, change: wsEgx70.changePct || 0, changeAbs: wsEgx70.changeAbs || 0 } : { price: 0, change: 0, changeAbs: 0 });
       let egx100 = wsEgx100 && wsEgx100.price > 0 ? { price: wsEgx100.price, change: wsEgx100.changePct || 0, changeAbs: wsEgx100.changeAbs || 0 } : { price: 0, change: 0, changeAbs: 0 };
 
       (indicesRes.data || []).forEach(row => {
@@ -6130,10 +6190,12 @@ function syncCandlesWithInMemoryLiveData(rawIntra = [], rawDaily = [], { trades 
     const tail = outDaily[outDaily.length - 1];
     const tailDate = tail.dateStr ? String(tail.dateStr).slice(0, 10) : fastCairoParts(tail.time).dateStr;
     if (tailDate === todayCairo) {
+      const baseOpen = Number(tail.open) > 0 ? Number(tail.open) : livePrice;
+      tail.open = baseOpen;
       tail.close = livePrice;
-      tail.high = Math.max(Number(tail.high || livePrice), livePrice);
-      const prevLow = (tail.low != null && Number(tail.low) > 0) ? Number(tail.low) : livePrice;
-      tail.low = Math.min(prevLow, livePrice);
+      tail.high = Math.max(Number(tail.high || 0), baseOpen, livePrice);
+      const prevLow = (tail.low != null && Number(tail.low) > 0) ? Number(tail.low) : Math.min(baseOpen, livePrice);
+      tail.low = Math.min(prevLow, baseOpen, livePrice);
       if (liveVol > 0) tail.volume = Math.max(Number(tail.volume || 0), liveVol);
     } else if (todayCairo > tailDate && marketActive) {
       const [ty, tm, td] = todayCairo.split('-').map(Number);

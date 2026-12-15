@@ -57,6 +57,22 @@ const CustomChartEngine = {
       .replace(/'/g, '&#39;');
   },
 
+  isEgxIndexSymbol(sym = null) {
+    const clean = String(sym || this.currentSymbol || '').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+    return clean === 'EGX30' || clean === 'EGX70' || clean === 'EGX70EWI' || clean === 'EGX100' || clean === 'EGX100EWI' || clean === 'EGX33' || clean === 'EGX33SHR' || clean === 'EGX30CAPPED' || clean === 'TAMAYUZ';
+  },
+
+  formatChartPrice(val, sym = null, useGrouping = false) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return '--';
+    if (this.isEgxIndexSymbol(sym)) {
+      const r = Math.round(n);
+      return useGrouping ? r.toLocaleString('en-US') : String(r);
+    }
+    const dec = (Math.abs(n) > 0 && Math.abs(n) < 2) ? 3 : 2;
+    return n.toFixed(dec);
+  },
+
   getCairoPartsFrontend(msOrSec = Date.now()) {
     const ms = Number(msOrSec) > 1e11 ? Number(msOrSec) : Number(msOrSec) * 1000;
     const d = new Date(ms);
@@ -953,13 +969,23 @@ const CustomChartEngine = {
     const hi = Number(candle.high || 0);
     const lo = Number(candle.low || 0);
     const cl = Number(candle.close || 0);
-    const chg = cl - op;
-    const chgPct = op > 0 ? (chg / op) * 100 : 0;
+    const clean = (this.currentSymbol || 'EGX').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
+    const isEgxIdx = this.isEgxIndexSymbol(clean);
+
+    // للمؤشرات في آخر شمعة يومية: احسب التغير أمام إغلاق الجلسة السابقة (أو الشريط العلوي) لضمان التطابق
+    let refForChg = op;
+    if (isEgxIdx && String(this.activeInterval || 'D').toUpperCase() === 'D' && Array.isArray(this.candlesData) && this.candlesData.length >= 2) {
+      const lastBar = this.candlesData[this.candlesData.length - 1];
+      if (lastBar && (Number(candle.time) === Number(lastBar.time) || (!candle.time && !time))) {
+        const prevCl = Number(this.candlesData[this.candlesData.length - 2]?.close || 0);
+        if (prevCl > 0) refForChg = prevCl;
+      }
+    }
+    const chg = cl - refForChg;
+    const chgPct = refForChg > 0 ? (chg / refForChg) * 100 : 0;
     const isUp = chg >= 0;
     const colorClass = isUp ? 'ohlc-up' : 'ohlc-down';
     const sign = isUp ? '+' : '';
-
-    const clean = (this.currentSymbol || 'EGX').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase();
     let arabicName = clean;
     let avatarChar = clean.slice(0, 4) || 'EGX';
     let logoUrl = '';
@@ -1108,11 +1134,11 @@ const CustomChartEngine = {
         ${dnaBadgeHtml}
         ${paBadgeHtml}
         <div class="ohlc-metrics-wrap">
-          <span class="ohlc-seg ohlc-pill-o"><span class="lbl">O</span> <span class="val">${op.toFixed(op > 0 && op < 2 ? 3 : 2)}</span></span>
-          <span class="ohlc-seg ohlc-pill-h"><span class="lbl">H</span> <span class="val val-hi">${hi.toFixed(hi > 0 && hi < 2 ? 3 : 2)}</span></span>
-          <span class="ohlc-seg ohlc-pill-l"><span class="lbl">L</span> <span class="val val-lo">${lo.toFixed(lo > 0 && lo < 2 ? 3 : 2)}</span></span>
-          <span class="ohlc-seg ohlc-pill-c"><span class="lbl">C</span> <span class="val ${colorClass}">${cl.toFixed(cl > 0 && cl < 2 ? 3 : 2)}</span></span>
-          <span class="ohlc-seg ohlc-pill-chg ${colorClass}"><span class="val"><span class="chg-abs">${sign}${chg.toFixed(Math.abs(cl) > 0 && Math.abs(cl) < 2 ? 3 : 2)} </span><span class="chg-pct">(${sign}${chgPct.toFixed(2)}%)</span></span></span>
+          <span class="ohlc-seg ohlc-pill-o"><span class="lbl">O</span> <span class="val">${this.formatChartPrice(op, clean, false)}</span></span>
+          <span class="ohlc-seg ohlc-pill-h"><span class="lbl">H</span> <span class="val val-hi">${this.formatChartPrice(hi, clean, false)}</span></span>
+          <span class="ohlc-seg ohlc-pill-l"><span class="lbl">L</span> <span class="val val-lo">${this.formatChartPrice(lo, clean, false)}</span></span>
+          <span class="ohlc-seg ohlc-pill-c"><span class="lbl">C</span> <span class="val ${colorClass}">${this.formatChartPrice(cl, clean, false)}</span></span>
+          <span class="ohlc-seg ohlc-pill-chg ${colorClass}"><span class="val"><span class="chg-abs">${isEgxIdx ? (sign + Math.round(chg)) : (sign + chg.toFixed(Math.abs(cl) > 0 && Math.abs(cl) < 2 ? 3 : 2))} </span><span class="chg-pct">(${sign}${chgPct.toFixed(2)}%)</span></span></span>
           ${volFormatted ? `<span class="ohlc-seg ohlc-vol-seg ohlc-pill-v"><span class="lbl">V</span> <span class="val">${volFormatted}</span></span>` : ''}
         </div>
       </div>
@@ -1499,6 +1525,17 @@ const CustomChartEngine = {
     try { this.candleSeries.applyOptions({ autoscaleInfoProvider: undefined }); } catch (e) {}
     try { if (this.sessionLineSeries) this.sessionLineSeries.applyOptions({ autoscaleInfoProvider: undefined }); } catch (e) {}
 
+    // ضبط تنسيق السعر في محور الشارت الأيمن: 0 كسور للمؤشرات، 3 لأسهم القروش، 2 للأسهم العادية
+    const isEgxIdxScale = this.isEgxIndexSymbol(this.currentSymbol);
+    const refCloseScale = Number(formattedCandles[formattedCandles.length - 1]?.close || 0);
+    const priceFmtCfg = isEgxIdxScale
+      ? { type: 'price', precision: 0, minMove: 1 }
+      : ((refCloseScale > 0 && refCloseScale < 2)
+        ? { type: 'price', precision: 3, minMove: 0.001 }
+        : { type: 'price', precision: 2, minMove: 0.01 });
+    try { this.candleSeries.applyOptions({ priceFormat: priceFmtCfg }); } catch (e) {}
+    try { if (this.sessionLineSeries) this.sessionLineSeries.applyOptions({ priceFormat: priceFmtCfg }); } catch (e) {}
+
     if (isSessionTrend && this.sessionLineSeries) {
       const refOpen = Number(formattedCandles[0]?.open || formattedCandles[0]?.close || 0);
       const lastCl = Number(formattedCandles[formattedCandles.length - 1]?.close || refOpen);
@@ -1848,11 +1885,11 @@ const CustomChartEngine = {
     if (stepSec > 0) {
       const currentBucketTime = Math.floor(nowSec / stepSec) * stepSec;
       if (currentBucketTime > lastCandle.time) {
-        const newCandle = {
+          const newCandle = {
           time: currentBucketTime,
           open: numPrice,
-          high: numPrice,
-          low: numPrice,
+          high: Math.max(numPrice, Number(lastCandle.close || numPrice)),
+          low: Math.min(numPrice, Number(lastCandle.close || numPrice)),
           close: numPrice,
           volume: intradayVolDelta
         };
@@ -1893,11 +1930,12 @@ const CustomChartEngine = {
         // Compute 10:00 Cairo start timestamp accurately regardless of summer/winter DST
         const todayStartSec = nowSec - ((nowCairo.hh - 10) * 3600 + nowCairo.mi * 60);
         if (todayStartSec > lastCandle.time) {
+          const openDay = Number(lastCandle.close || numPrice);
           const newDayCandle = {
             time: todayStartSec,
-            open: numPrice,
-            high: validHigh != null ? Math.max(validHigh, numPrice) : numPrice,
-            low: validLow != null ? Math.min(validLow, numPrice) : numPrice,
+            open: openDay,
+            high: Math.max(openDay, numPrice, validHigh != null ? validHigh : -Infinity),
+            low: Math.min(openDay, numPrice, validLow != null ? validLow : Infinity),
             close: numPrice,
             volume: cumVolNum
           };
@@ -1922,22 +1960,23 @@ const CustomChartEngine = {
       }
     }
 
-    const prevLow = (lastCandle.low != null && Number(lastCandle.low) > 0) ? Number(lastCandle.low) : numPrice;
-    const prevHigh = (lastCandle.high != null && Number(lastCandle.high) > 0) ? Number(lastCandle.high) : numPrice;
+    const baseOpen = (lastCandle.open != null && Number(lastCandle.open) > 0) ? Number(lastCandle.open) : numPrice;
+    const prevLow = (lastCandle.low != null && Number(lastCandle.low) > 0) ? Number(lastCandle.low) : Math.min(baseOpen, numPrice);
+    const prevHigh = (lastCandle.high != null && Number(lastCandle.high) > 0) ? Number(lastCandle.high) : Math.max(baseOpen, numPrice);
 
     let newHigh, newLow;
     if (stepSec > 0) {
-      // للفريمات اللحظية: الهاي واللو ينحصران في صفقات هذا الفريم فقط لمنع تشوه الذيول أو سحب قاع الجلسة بالكامل
-      newHigh = Math.max(prevHigh, numPrice);
-      newLow = Math.min(prevLow, numPrice);
+      // للفريمات اللحظية: الهاي واللو يشملان الافتتاح والسعر اللحظي والذيل السابق دائماً دون اختفاء
+      newHigh = Math.max(prevHigh, baseOpen, numPrice);
+      newLow = Math.min(prevLow, baseOpen, numPrice);
     } else {
-      newHigh = validHigh != null ? Math.max(validHigh, numPrice) : Math.max(prevHigh, numPrice);
-      newLow = validLow != null ? Math.min(validLow, numPrice) : Math.min(prevLow, numPrice);
+      newHigh = Math.max(prevHigh, baseOpen, numPrice, validHigh != null ? validHigh : -Infinity);
+      newLow = Math.min(prevLow, baseOpen, numPrice, validLow != null ? validLow : Infinity);
     }
 
     const updated = {
       time: Number(lastCandle.time),
-      open: Number(lastCandle.open),
+      open: baseOpen,
       high: newHigh,
       low: newLow,
       close: numPrice
@@ -2696,31 +2735,31 @@ const CustomChartEngine = {
       const p = this.getIndicatorSettings('ema20').period || 20;
       if (len >= 5) {
         const ema = this.calcEMA(closes, p);
-        return ema.length ? ema[ema.length - 1].value.toFixed(2) : '';
+        return ema.length ? this.formatChartPrice(ema[ema.length - 1].value) : '';
       }
     }
     if (key === 'ema50') {
       const p = this.getIndicatorSettings('ema50').period || 50;
       if (len >= 10) {
         const ema = this.calcEMA(closes, p);
-        return ema.length ? ema[ema.length - 1].value.toFixed(2) : '';
+        return ema.length ? this.formatChartPrice(ema[ema.length - 1].value) : '';
       }
     }
     if (key === 'ema200') {
       const p = this.getIndicatorSettings('ema200').period || 200;
       if (len >= 20) {
         const ema = this.calcEMA(closes, p);
-        return ema.length ? ema[ema.length - 1].value.toFixed(2) : '';
+        return ema.length ? this.formatChartPrice(ema[ema.length - 1].value) : '';
       }
     }
     if (key === 'vwap') {
       const v = this.calcVWAP(this.candlesData);
-      return v.length ? v[v.length - 1].value.toFixed(2) : '';
+      return v.length ? this.formatChartPrice(v[v.length - 1].value) : '';
     }
     if (key === 'supertrend') {
       const cfg = this.getIndicatorSettings('supertrend');
       const st = this.calcSupertrend(this.candlesData, cfg.period || 10, cfg.multiplier || 3);
-      return st.length ? st[st.length - 1].value.toFixed(2) : '';
+      return st.length ? this.formatChartPrice(st[st.length - 1].value) : '';
     }
     if (key === 'rsi') {
       const p = this.getIndicatorSettings('rsi').period || 14;
@@ -2735,7 +2774,7 @@ const CustomChartEngine = {
       if (len >= p) {
         const bb = this.calcBollingerBands(closes, p, std);
         if (bb.upper.length) {
-          return `${bb.upper[bb.upper.length - 1].value.toFixed(2)} | ${bb.lower[bb.lower.length - 1].value.toFixed(2)}`;
+          return `${this.formatChartPrice(bb.upper[bb.upper.length - 1].value)} | ${this.formatChartPrice(bb.lower[bb.lower.length - 1].value)}`;
         }
       }
     }
@@ -2755,7 +2794,7 @@ const CustomChartEngine = {
       const cfg = this.getIndicatorSettings('ichimoku');
       const ich = this.calcIchimoku(this.candlesData, cfg.tenkanPeriod || 9, cfg.kijunPeriod || 26, cfg.spanBPeriod || 52);
       if (ich.tenkan.length && ich.kijun.length) {
-        return `${ich.tenkan[ich.tenkan.length - 1].value.toFixed(2)} / ${ich.kijun[ich.kijun.length - 1].value.toFixed(2)}`;
+        return `${this.formatChartPrice(ich.tenkan[ich.tenkan.length - 1].value)} / ${this.formatChartPrice(ich.kijun[ich.kijun.length - 1].value)}`;
       }
     }
     if (key === 'vip_cvd') {
@@ -2783,17 +2822,17 @@ const CustomChartEngine = {
     }
     if (key === 'vip_vwap_bands') {
       if (this.quantOverlayData && this.quantOverlayData.vwap && this.quantOverlayData.vwap.upper1 > 0) {
-        return `${Number(this.quantOverlayData.vwap.upper1).toFixed(2)} | ${Number(this.quantOverlayData.vwap.lower1).toFixed(2)}`;
+        return `${this.formatChartPrice(this.quantOverlayData.vwap.upper1)} | ${this.formatChartPrice(this.quantOverlayData.vwap.lower1)}`;
       }
       const v = this.calcVWAP(this.candlesData);
-      return v.length ? v[v.length - 1].value.toFixed(2) : '';
+      return v.length ? this.formatChartPrice(v[v.length - 1].value) : '';
     }
     if (key === 'vip_mvwap') {
       if (this.quantOverlayData && this.quantOverlayData.vwap && this.quantOverlayData.vwap.mvwap > 0) {
-        return Number(this.quantOverlayData.vwap.mvwap).toFixed(2);
+        return this.formatChartPrice(this.quantOverlayData.vwap.mvwap);
       }
       const v = this.calcMVWAP(this.candlesData, 5);
-      return v.length ? v[v.length - 1].value.toFixed(2) : '';
+      return v.length ? this.formatChartPrice(v[v.length - 1].value) : '';
     }
     if (key === 'vip_smc') {
       const smc = this.quantOverlayData?.smc;
@@ -2863,9 +2902,8 @@ const CustomChartEngine = {
       const list = this.computeClassicalPatternsCached(this.candlesData, cfg);
       if (!list.length) return 'لا يوجد نموذج';
       const top = list[0];
-      const dec = top.targetPrice < 2 ? 3 : 2;
       const sign = top.targetPct >= 0 ? '+' : '';
-      return `${top.nameAr} 🎯 ${Number(top.targetPrice).toFixed(dec)} (${sign}${top.targetPct}%)`;
+      return `${top.nameAr} 🎯 ${this.formatChartPrice(top.targetPrice)} (${sign}${top.targetPct}%)`;
     }
     return '';
   },
@@ -4995,7 +5033,7 @@ const CustomChartEngine = {
         ctx.save();
         ctx.setLineDash([]);
         ctx.fillStyle = baseColor;
-        const tagText = priceVal.toFixed(2);
+        const tagText = this.formatChartPrice(priceVal);
         ctx.font = 'bold 11px Inter, sans-serif';
         const tagW = ctx.measureText(tagText).width + 12;
         const tagX = Math.max(10, canvasW - tagW - 6);
@@ -5175,7 +5213,7 @@ const CustomChartEngine = {
 
         ctx.font = 'bold 10px Inter, sans-serif';
         ctx.fillStyle = item.color;
-        const priceStr = item.lvlPrice > 0 ? ` (${item.lvlPrice.toFixed(2)})` : '';
+        const priceStr = item.lvlPrice > 0 ? ` (${this.formatChartPrice(item.lvlPrice)})` : '';
         ctx.fillText(`Fib ${(item.lvl * 100).toFixed(1)}%${priceStr}`, leftX + 6, item.curY - 4);
       });
 
@@ -5291,7 +5329,7 @@ const CustomChartEngine = {
       // السطر الأول: التغير في السعر والنسبة المئوية
       ctx.font = 'bold 12px Inter, -apple-system, sans-serif';
       ctx.fillStyle = isUp ? '#00e676' : '#ff3b69';
-      ctx.fillText(`${sign}${diff.toFixed(2)} (${sign}${diffPct.toFixed(2)}%)`, cardX + 10, cardY + 16);
+      ctx.fillText(`${sign}${this.isEgxIndexSymbol() ? Math.round(diff) : diff.toFixed(2)} (${sign}${diffPct.toFixed(2)}%)`, cardX + 10, cardY + 16);
 
       // السطر الثاني: عدد الشموع والوقت والحجم
       ctx.font = '10px Inter, -apple-system, sans-serif';
@@ -6280,7 +6318,7 @@ const CustomChartEngine = {
     this.pendingAlertPrice = price;
     const sym = this.currentSymbol;
     const title = document.getElementById('tvAlertTitleText');
-    if (title) title.innerText = `${sym} عند ${price.toFixed(2)} ج.م`;
+    if (title) title.innerText = `${sym} عند ${this.formatChartPrice(price, sym, true)} ${this.isEgxIndexSymbol(sym) ? 'نقطة' : 'ج.م'}`;
 
     const step1 = document.getElementById('tvAlertBubbleStep1');
     const step2 = document.getElementById('tvAlertBubbleStep2');
@@ -6306,11 +6344,11 @@ const CustomChartEngine = {
     const sym = this.currentSymbol;
     const price = this.pendingAlertPrice || 0;
     const confirmText = document.getElementById('tvAlertConfirmText');
-    if (confirmText) confirmText.innerText = `إنشاء تنبيه سعر لـ ${sym} عند ${Number(price).toFixed(2)} ج.م؟`;
+    if (confirmText) confirmText.innerText = `إنشاء تنبيه سعر لـ ${sym} عند ${this.formatChartPrice(price, sym, true)} ${this.isEgxIndexSymbol(sym) ? 'نقطة' : 'ج.م'}؟`;
 
     const input = document.getElementById('tvAlertCustomPriceInput');
     if (input) {
-      input.value = Number(price).toFixed(2);
+      input.value = this.formatChartPrice(price, sym, false);
       setTimeout(() => {
         input.focus();
         input.select();
@@ -6374,7 +6412,7 @@ const CustomChartEngine = {
     const sym = this.currentSymbol;
     const p = alertObj.price != null ? alertObj.price : alertObj;
     const title = document.getElementById('tvAlertDeleteTitle');
-    if (title) title.innerText = `حذف تنبيه السعر لـ ${sym} عند ${Number(p).toFixed(2)} ج.م؟`;
+    if (title) title.innerText = `حذف تنبيه السعر لـ ${sym} عند ${this.formatChartPrice(p, sym, true)} ${this.isEgxIndexSymbol(sym) ? 'نقطة' : 'ج.م'}؟`;
 
     bubble.classList.remove('hidden');
     this._positionAlertBubble(bubble, y);
@@ -6537,7 +6575,7 @@ const CustomChartEngine = {
 
         ctx.font = 'bold 10px Inter, sans-serif';
         ctx.fillStyle = '#fbbf24';
-        ctx.fillText(`POC: ${(binBottomPrice + step * 0.5).toFixed(2)}`, Math.max(6, maxPlotW - 85), barY - 2);
+        ctx.fillText(`POC: ${this.formatChartPrice(binBottomPrice + step * 0.5)}`, Math.max(6, maxPlotW - 85), barY - 2);
       } else if (i === vahIdx || i === valIdx) {
         ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
         ctx.lineWidth = 1;
@@ -6549,7 +6587,7 @@ const CustomChartEngine = {
         ctx.stroke();
         ctx.font = '600 9px Inter, sans-serif';
         ctx.fillStyle = 'rgba(125, 211, 252, 0.85)';
-        const lbl = i === vahIdx ? `VAH ${binTopPrice.toFixed(2)}` : `VAL ${binBottomPrice.toFixed(2)}`;
+        const lbl = i === vahIdx ? `VAH ${this.formatChartPrice(binTopPrice)}` : `VAL ${this.formatChartPrice(binBottomPrice)}`;
         ctx.fillText(lbl, Math.max(6, maxPlotW - maxBarW - 27), i === vahIdx ? (lineY - 2) : (lineY + 9));
       }
     }
@@ -8197,7 +8235,9 @@ const CustomChartEngine = {
       badgeEl.style.top = `${Math.round(yPrice)}px`;
       badgeEl.style.width = `${Math.max(46, priceScaleW - 3)}px`;
       if (iconEl) iconEl.innerText = isBull ? '▲' : '▼';
-      valEl.innerText = curPrice >= 1000 ? curPrice.toFixed(1) : curPrice.toFixed(curPrice < 2 ? 3 : 2);
+      valEl.innerText = this.isEgxIndexSymbol()
+        ? Math.round(curPrice).toLocaleString('en-US')
+        : (curPrice >= 1000 ? curPrice.toFixed(1) : curPrice.toFixed(curPrice < 2 ? 3 : 2));
     }
   },
 
@@ -8539,13 +8579,14 @@ const CustomChartEngine = {
       }
 
       // كبسولة ملخص النموذج والمستهدف المتوقع
-      const dec = pat.targetPrice < 2 ? 3 : 2;
+      const targetStr = this.formatChartPrice(pat.targetPrice);
+      const brkStr = this.formatChartPrice(pat.breakoutPrice);
       const statusTxt = pat.status === 'BREAKOUT' ? 'اخترق' : (pat.status === 'TARGET_HIT' ? 'تحقق الهدف' : 'قيد التكوّن');
       const line1 = `${pat.nameAr} · ${statusTxt}`;
       const signPct = pat.targetPct >= 0 ? '+' : '';
       const line2 = isMobile
-        ? `🎯 ${pat.targetPrice.toFixed(dec)} (${signPct}${pat.targetPct}%)`
-        : `🎯 ${pat.targetPrice.toFixed(dec)} (${signPct}${pat.targetPct}%) · كسر ${pat.breakoutPrice.toFixed(dec)}`;
+        ? `🎯 ${targetStr} (${signPct}${pat.targetPct}%)`
+        : `🎯 ${targetStr} (${signPct}${pat.targetPct}%) · كسر ${brkStr}`;
 
       fgCtx.font = `700 ${isMobile ? 9 : 10}px Cairo, Inter, sans-serif`;
       const w1 = fgCtx.measureText(line1).width;
@@ -8646,7 +8687,7 @@ const CustomChartEngine = {
         fgCtx.textBaseline = 'middle';
         fgCtx.font = `700 ${isMobile ? 9 : 9.5}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
         fgCtx.fillStyle = '#020408';
-        fgCtx.fillText(pat.targetPrice.toFixed(dec), maxPlotX + 2 + badgeW * 0.5, badgeY + badgeH * 0.5 + 0.5);
+        fgCtx.fillText(this.formatChartPrice(pat.targetPrice), maxPlotX + 2 + badgeW * 0.5, badgeY + badgeH * 0.5 + 0.5);
         fgCtx.restore();
       }
     }

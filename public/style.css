@@ -842,11 +842,19 @@ textarea:focus-visible,
 }
 
 /* نموذج إعدادات المؤشر */
+#indicatorSettingsModal.modal-backdrop {
+  z-index: 100002;
+  padding: 12px 8px;
+  box-sizing: border-box;
+}
 .ind-set-modal-box {
   display: flex;
   flex-direction: column;
-  max-height: 88dvh;
-  overflow: hidden;
+  width: min(440px, 94dvw) !important;
+  max-width: 94dvw !important;
+  max-height: 84dvh !important;
+  overflow: hidden !important;
+  box-sizing: border-box;
 }
 .ind-set-modal-content {
   display: flex;
@@ -868,12 +876,15 @@ textarea:focus-visible,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
 }
 .ind-set-row label {
   font-size: 12.5px;
   color: #cbd5e1;
   font-weight: 600;
+  flex: 1 1 150px;
+  min-width: 0;
 }
 .ind-set-input, .ind-set-select {
   background: #091122;
@@ -883,12 +894,14 @@ textarea:focus-visible,
   padding: 6px 10px;
   font-size: 13px;
   width: 110px;
+  max-width: 100%;
   text-align: center;
 }
 select.ind-set-input, .ind-set-select {
+  flex: 0 1 185px;
   width: auto;
-  min-width: 145px;
-  max-width: 200px;
+  min-width: 0;
+  max-width: 100%;
   font-size: 12px;
   padding: 6px 8px;
 }
@@ -904,7 +917,9 @@ select.ind-set-input, .ind-set-select {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-width: 155px;
+  flex: 0 1 180px;
+  min-width: 130px;
+  max-width: 100%;
 }
 .ind-set-range {
   flex: 1;
@@ -1881,6 +1896,8 @@ select.ind-set-input, .ind-set-select {
   position: fixed; inset: 0; background: rgba(0, 0, 0, 0.75);
   display: flex; align-items: center; justify-content: center; z-index: 20000;
   backdrop-filter: blur(4px);
+  padding: 12px 8px;
+  box-sizing: border-box;
 }
 .modal-box {
   background: #0c162b; border: 1px solid var(--border-accent); border-radius: 10px;
@@ -3407,8 +3424,10 @@ body {
   top: 100%;
   right: 0;
   margin-top: 6px;
-  width: 320px;
-  max-width: min(320px, 90dvw);
+  width: 340px;
+  max-width: min(340px, 94dvw);
+  max-height: 78dvh;
+  box-sizing: border-box;
   background: rgba(10, 15, 26, 0.96);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
@@ -3525,7 +3544,9 @@ body {
 }
 
 .ind-drop-list {
-  max-height: 280px;
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
   overflow-y: auto;
   padding: 4px 6px;
 }
@@ -7148,8 +7169,12 @@ body {
   padding: 14px 16px !important;
 }
 #indicatorsModal .modal-box {
-  max-width: 620px !important;
-  width: 94% !important;
+  max-width: min(560px, 94dvw) !important;
+  width: min(560px, 94dvw) !important;
+  max-height: 84dvh !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
 }
 #indicatorsModal .indicators-modal-grid {
   display: grid;
@@ -11550,6 +11575,27 @@ html body .alpha-row.is-active-stock::before {
 
   html body .modal-backdrop:not(#indicatorsModal) {
     padding: 12px 8px calc(72px + env(safe-area-inset-bottom, 0px)) 8px !important;
+  }
+
+  #indicatorSettingsModal.modal-backdrop {
+    padding: 12px 10px calc(76px + env(safe-area-inset-bottom, 0px)) 10px !important;
+  }
+
+  #indicatorSettingsModal .ind-set-modal-box {
+    width: 100% !important;
+    max-width: calc(100dvw - 20px) !important;
+    max-height: calc(100dvh - 104px) !important;
+  }
+
+  #indicatorSettingsModal .ind-settings-form-body {
+    padding: 12px 14px !important;
+    gap: 10px !important;
+  }
+
+  #indicatorSettingsModal .ind-set-footer {
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+    padding: 10px 12px !important;
   }
 
   html body .modal-box.modal-lg-egx,

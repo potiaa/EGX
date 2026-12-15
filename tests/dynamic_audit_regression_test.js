@@ -215,6 +215,7 @@ function createChartSandbox(viewportWidth = 427) {
     candleSeries,
     sessionLineSeries,
     volumeSeries,
+    elements,
     mainLineSeriesOpts,
     mainChartCreateOpts,
     mockWorker,
@@ -319,7 +320,7 @@ async function run() {
 
   // 3. Chart Engine & Quant Worker Dynamic Contracts
   {
-    const { engine, candleSeries, sessionLineSeries, mainLineSeriesOpts, mainChartCreateOpts, mockWorker, workerMsgs, getLastLogicalRange } = createChartSandbox(427);
+    const { engine, candleSeries, sessionLineSeries, elements, mainLineSeriesOpts, mainChartCreateOpts, mockWorker, workerMsgs, getLastLogicalRange } = createChartSandbox(427);
     assert.ok(mainChartCreateOpts.length >= 1 && mainChartCreateOpts[0].layout?.background?.color === 'transparent', 'mainChart must use transparent background so behind-candles canvas renders behind candlesticks');
     const alignedEnd = Math.floor(Date.now() / 60000) * 60;
     const candles = makeCandles(60, 30, 60, alignedEnd - 3600);
@@ -628,12 +629,49 @@ async function run() {
     // Verify VIP Price Action & VIP Chart Patterns integration & behind-candles compliance
     {
       const indexHtml = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
-      assert.ok(indexHtml.includes('/chart-patterns.js?v=26.12'), 'index.html must load chart-patterns.js');
+      assert.ok(indexHtml.includes('/chart-patterns.js?v=26.13'), 'index.html must load chart-patterns.js');
       assert.ok(indexHtml.includes('id="ind_m_vip_price_action"') && indexHtml.includes('id="ind_m_vip_chart_patterns"'), 'index.html must include pattern indicator checkboxes');
       assert.ok(indexHtml.includes('id="btnMoreTogglePriceAction"') && indexHtml.includes('id="btnMoreToggleChartPatterns"'), 'index.html must include mobile quick toggles');
       const patCatalog = engine.getAllIndicatorsCatalog();
       assert.ok(patCatalog.some(x => x.key === 'vip_price_action' && x.isVip), 'Catalog must register vip_price_action');
       assert.ok(patCatalog.some(x => x.key === 'vip_chart_patterns' && x.isVip), 'Catalog must register vip_chart_patterns');
+    }
+
+    // Verify EGX30 0-decimal index formatting & updateLiveTick wick preservation (?v=26.13)
+    {
+      const idxBars = [
+        { time: Math.floor(new Date('2026-12-14T08:00:00Z').getTime() / 1000), open: 49500.4, high: 49720.8, low: 49410.2, close: 49666.7, volume: 120000000 },
+        { time: Math.floor(new Date('2026-12-15T08:00:00Z').getTime() / 1000), open: 49665.7, high: 49690.4, low: 49510.2, close: 49586.3, volume: 132800000 }
+      ];
+      engine.setData(idxBars, true, 'D', 'EGX30');
+      assert.strictEqual(candleSeries._opts.priceFormat.precision, 0, 'EGX30 axis priceFormat must use 0 decimals');
+      assert.strictEqual(candleSeries._opts.priceFormat.minMove, 1, 'EGX30 axis minMove must be 1');
+
+      engine.isReadyForTicks = true;
+      engine.updateLiveTick(49568.4, 133000000, null, null, 'EGX30');
+      const curIdxBar = engine.candlesData[engine.candlesData.length - 1];
+      assert.ok(curIdxBar.high >= 49690.4 && curIdxBar.high >= curIdxBar.open, 'updateLiveTick must preserve upper wick above open/price');
+      assert.ok(curIdxBar.low <= 49510.2 && curIdxBar.low <= curIdxBar.close, 'updateLiveTick must preserve lower wick below close/price');
+
+      const ohlcHtml = elements.get('lwOhlcBar').innerHTML;
+      assert.ok(ohlcHtml.includes('>49666<') && ohlcHtml.includes('>49568<'), `EGX30 OHLC must strip decimals (got: ${ohlcHtml})`);
+      assert.ok(!ohlcHtml.includes('.70') && !ohlcHtml.includes('.30'), 'EGX30 OHLC must not render .xx decimals');
+
+      const origP2C = candleSeries.priceToCoordinate;
+      candleSeries.priceToCoordinate = () => 180;
+      engine.drawDistinctCurrentPriceLine(new Proxy({
+        measureText: () => ({ width: 20 }),
+        createLinearGradient: () => ({ addColorStop() {} })
+      }, { get(t, p) { return p in t ? t[p] : () => {}; } }), 427, 400, 365, 62);
+      candleSeries.priceToCoordinate = origP2C;
+      const badgeTxt = elements.get('livePriceScaleVal').innerText;
+      assert.strictEqual(badgeTxt, '49,568', 'EGX30 livePriceScaleBadge must display integer without decimals');
+
+      // Ensure regular stocks & penny stocks keep 2 and 3 decimals respectively
+      engine.setData([{ time: idxBars[0].time, open: 100.1, high: 101.5, low: 99.5, close: 101.25, volume: 50000 }], true, 'D', 'COMI');
+      assert.strictEqual(candleSeries._opts.priceFormat.precision, 2, 'Regular stock COMI must keep 2 decimals');
+      engine.setData([{ time: idxBars[0].time, open: 1.234, high: 1.255, low: 1.21, close: 1.245, volume: 50000 }], true, 'D', 'OFH');
+      assert.strictEqual(candleSeries._opts.priceFormat.precision, 3, 'Penny stock < 2 EGP must keep 3 decimals');
     }
 
     // Execute quant-worker.js in Worker sandbox to verify RVOL exclusion + RS prior close
@@ -1546,6 +1584,7 @@ async function run() {
     const serverSrc = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
     assert.ok(serverSrc.includes('HalanBrokerage.calculateIEP(aggBids, aggAsks'), 'fetchAndBuildAccurateDepth must call calculateIEP on aggregated book');
     assert.ok(!serverSrc.includes('await HalanBrokerage.getSharedQuote(isin, 1800, 3000)'), 'enrichCandlesWithHalanRealtime must not blindly await Halan network off-hours');
+    assert.ok(serverSrc.indexOf('YounitEngine.indicesStats.egx30') < serverSrc.indexOf('if (liveWs && liveWs.price > 0)', serverSrc.indexOf('async function getLiveIndexQuote')), 'getLiveIndexQuote must prioritize YounitEngine.indicesStats as Single Source of Truth');
 
     console.log(`PASS [9]: High-liquidity 10k snapshot zero-storm (${elapsedSnapMs}ms), 6k quant (${qElapsedMs}ms), & agg IEP fast path`);
   }
