@@ -2479,6 +2479,9 @@ function toggleChartMoreDropdown(e) {
   if (!m) return;
   const shouldOpen = m.classList.contains('hidden') || !m.classList.contains('force-open');
   if (shouldOpen) {
+    if (typeof CustomChartEngine !== 'undefined' && typeof CustomChartEngine.syncModalIndicatorCheckboxes === 'function') {
+      CustomChartEngine.syncModalIndicatorCheckboxes();
+    }
     m.classList.remove('hidden');
     m.classList.add('force-open');
     if (btn) btn.setAttribute('aria-expanded', 'true');

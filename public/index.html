@@ -30,9 +30,9 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   
-  <link rel="stylesheet" href="/tokens.css?v=26.11">
-  <link rel="stylesheet" href="/base.css?v=26.11">
-  <link rel="stylesheet" href="/style.css?v=26.11">
+  <link rel="stylesheet" href="/tokens.css?v=26.12">
+  <link rel="stylesheet" href="/base.css?v=26.12">
+  <link rel="stylesheet" href="/style.css?v=26.12">
 </head>
 <body>
 
@@ -340,9 +340,9 @@
                           <span class="ind-drop-search-icon" aria-hidden="true"><svg class="hm-ico hm-ico-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></span>
                         </div>
                         <div class="ind-drop-tabs">
-                          <button class="ind-drop-tab active" id="tabDropAll" onclick="switchIndDropTab('all')">الكل (20)</button>
+                          <button class="ind-drop-tab active" id="tabDropAll" onclick="switchIndDropTab('all')">الكل (22)</button>
                           <button class="ind-drop-tab" id="tabDropStd" onclick="switchIndDropTab('std')">فنية (10)</button>
-                          <button class="ind-drop-tab" id="tabDropVip" onclick="switchIndDropTab('vip')">VIP (10)</button>
+                          <button class="ind-drop-tab" id="tabDropVip" onclick="switchIndDropTab('vip')">VIP (12)</button>
                         </div>
                       </div>
                       <div class="ind-drop-list" id="indDropList"></div>
@@ -388,6 +388,14 @@
                       <button type="button" class="tv-tf-menu-item tv-more-menu-item" role="menuitem" onclick="closeChartMoreDropdown(); openExcelModal()">
                         <svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                         <span>تحميل الشموع (<span dir="ltr">CSV</span>)</span>
+                      </button>
+                      <button type="button" class="tv-tf-menu-item tv-more-menu-item" id="btnMoreTogglePriceAction" role="menuitem" onclick="closeChartMoreDropdown(); CustomChartEngine.toggleIndicator('vip_price_action')">
+                        <svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M7 4v16M7 8h3v8H7zM17 4v16M17 6h3v10h-3z"/></svg>
+                        <span>أنماط الشموع (<span dir="ltr">Price Action</span>)</span>
+                      </button>
+                      <button type="button" class="tv-tf-menu-item tv-more-menu-item" id="btnMoreToggleChartPatterns" role="menuitem" onclick="closeChartMoreDropdown(); CustomChartEngine.toggleIndicator('vip_chart_patterns')">
+                        <svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><polyline points="3 17 9 11 13 15 21 7"/><polyline points="16 7 21 7 21 12"/></svg>
+                        <span>النماذج والأهداف (<span dir="ltr">Patterns</span>)</span>
                       </button>
                       <button type="button" class="tv-tf-menu-item tv-more-menu-item" role="menuitem" onclick="closeChartMoreDropdown(); toggleChartTradeSetup()">
                         <svg class="hm-ico hm-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg>
@@ -1598,7 +1606,7 @@
       <!-- تبويبات سريعة للموبايل والكمبيوتر -->
       <div class="ind-modal-tabs">
         <button class="ind-tab-btn active" id="tabBtnStd" onclick="switchIndicatorModalTab('std')">مؤشرات فنية (10)</button>
-        <button class="ind-tab-btn" id="tabBtnVip" onclick="switchIndicatorModalTab('vip')">مؤشرات VIP المؤسسية (10)</button>
+        <button class="ind-tab-btn" id="tabBtnVip" onclick="switchIndicatorModalTab('vip')">مؤشرات VIP المؤسسية (12)</button>
       </div>
 
       <div class="ind-modal-scroll-body">
@@ -1635,6 +1643,8 @@
             <label class="ind-modal-chip vip-chip"><input type="checkbox" id="ind_m_vip_liquidity" onchange="CustomChartEngine.setIndicatorState('vip_liquidity', this.checked)"> Liquidity Zones (تكدس السيولة) <span class="vip-mini-tag">VIP</span></label>
             <label class="ind-modal-chip vip-chip"><input type="checkbox" id="ind_m_vip_footprint" onchange="CustomChartEngine.setIndicatorState('vip_footprint', this.checked)"> Footprint Delta <span class="vip-mini-tag">VIP</span></label>
             <label class="ind-modal-chip vip-chip"><input type="checkbox" id="ind_m_vip_rs" onchange="CustomChartEngine.setIndicatorState('vip_rs', this.checked)"> RS vs EGX30 <span class="vip-mini-tag">VIP</span></label>
+            <label class="ind-modal-chip vip-chip"><input type="checkbox" id="ind_m_vip_price_action" onchange="CustomChartEngine.setIndicatorState('vip_price_action', this.checked)"> Price Action (أنماط الشموع) <span class="vip-mini-tag">VIP</span></label>
+            <label class="ind-modal-chip vip-chip"><input type="checkbox" id="ind_m_vip_chart_patterns" onchange="CustomChartEngine.setIndicatorState('vip_chart_patterns', this.checked)"> Chart Patterns (النماذج الكلاسيكية + الأهداف) <span class="vip-mini-tag">VIP</span></label>
           </div>
         </div>
 
@@ -1778,8 +1788,9 @@
 
 
   <!-- سكريبتات الواجهة ومحرك الشارت -->
-  <script src="/chart-engine.js?v=26.11"></script>
-  <script src="/app.js?v=26.11"></script>
+  <script src="/chart-patterns.js?v=26.12"></script>
+  <script src="/chart-engine.js?v=26.12"></script>
+  <script src="/app.js?v=26.12"></script>
 
   <!-- نافذة بطاقة بصمة السهم التاريخية (Stock DNA Card) -->
   <div class="modal-backdrop hidden" id="stockDnaModal">

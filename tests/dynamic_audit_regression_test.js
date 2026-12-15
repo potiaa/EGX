@@ -625,6 +625,17 @@ async function run() {
       assert.strictEqual(sessTodayRes.startLogical, 1);
     }
 
+    // Verify VIP Price Action & VIP Chart Patterns integration & behind-candles compliance
+    {
+      const indexHtml = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+      assert.ok(indexHtml.includes('/chart-patterns.js?v=26.12'), 'index.html must load chart-patterns.js');
+      assert.ok(indexHtml.includes('id="ind_m_vip_price_action"') && indexHtml.includes('id="ind_m_vip_chart_patterns"'), 'index.html must include pattern indicator checkboxes');
+      assert.ok(indexHtml.includes('id="btnMoreTogglePriceAction"') && indexHtml.includes('id="btnMoreToggleChartPatterns"'), 'index.html must include mobile quick toggles');
+      const patCatalog = engine.getAllIndicatorsCatalog();
+      assert.ok(patCatalog.some(x => x.key === 'vip_price_action' && x.isVip), 'Catalog must register vip_price_action');
+      assert.ok(patCatalog.some(x => x.key === 'vip_chart_patterns' && x.isVip), 'Catalog must register vip_chart_patterns');
+    }
+
     // Execute quant-worker.js in Worker sandbox to verify RVOL exclusion + RS prior close
     const workerSrc = fs.readFileSync(path.join(ROOT, 'public', 'quant-worker.js'), 'utf8');
     const wPosted = [];

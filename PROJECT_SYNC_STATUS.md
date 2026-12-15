@@ -1,7 +1,7 @@
 # حالة مزامنة المشروع والتحديثات الأخيرة (Project Sync Status)
 
 **تاريخ آخر تحديث:** 15 ديسمبر 2026  
-**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — محدث بنسخة `?v=26.11` لإخفاء شريط التدفق بصرياً + تدقيق وإصلاح خوارزمية التوصيات والتحليل وتمركز الشارت عبر الفريمات الثمانية، مبنياً على `992d69b` / `?v=26.10` + `24eafd6` / `?v=26.9` + `v2_ultimate` `94a864e`)  
+**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — محدث بنسخة `?v=26.12` لدمج محرك أنماط الشموع `Price Action` والنماذج الكلاسيكية والمستهدفات على الشارت، مبنياً على `?v=26.11` + `992d69b` / `?v=26.10` + `24eafd6` / `?v=26.9` + `v2_ultimate` `94a864e`)  
 **المسار الفعلي المعتمد:** `C:\Users\cavo center\Desktop\REA` (ممنوع استخدام OneDrive نهائياً)  
 **النسخة الاحتياطية للاسترجاع للخوارزمية القديمة (`v1`):** `C:\Users\cavo center\Desktop\REA\backups\v1_algorithm_backup` (`BACKUP_MANIFEST.json` + `track_record_before_reset.json` — خارج `GitHub`) | **نسخ المشروع الكبرى:** `C:\Users\cavo center\Desktop\REA_Backups` (`REA_Backup_2026-12-10_992d69b.zip` — `53.19 MB` / `2,279` ملفاً)  
 **المرجع التاريخي والهندسي الكامل:** [`PLATFORM_HANDOFF_HISTORY.md`](file:///C:/Users/cavo%20center/Desktop/REA/PLATFORM_HANDOFF_HISTORY.md) | **قواعد الاستمرارية:** [`AGENTS.md`](file:///C:/Users/cavo%20center/Desktop/REA/AGENTS.md) | **ملف الإعداد العام:** [`GEMINI.md`](file:///C:/Users/cavo%20center/Desktop/REA/GEMINI.md) | **قائمة متابعة المراجعة:** [`AUDIT_FIX_CHECKLIST.md`](file:///C:/Users/cavo%20center/Desktop/REA/AUDIT_FIX_CHECKLIST.md)
@@ -43,7 +43,7 @@
 
 7. **حالة الاختبارات والاعتماد الآلي (`100% Pass`):**
    - `tests/v2_ultimate_upgrade_test.js` و`tests/blind_1y_benchmark.js` (القياس السنوي الأعمى أمام [`data/audit/blind_1y_baseline.json`](file:///C:/Users/cavo%20center/Desktop/REA/data/audit/blind_1y_baseline.json)): **`60.9%` نسبة نجاح، `1.65` معامل ربح، `+94.52%` صافي عوائد، `+18.9%` لحساب `100k` (`118,900` ج.م)، `7.36%` متوسط أقصى تراجع، `9/10` أسهم رابحة**.
-   - `tests/dynamic_audit_regression_test.js` (`9/9` عقود ديناميكية قابلة لإعادة الاستخدام)، `tests/ui_ergonomics_audit.js` (`9/9`)، `tests/e2e/runner.js` (`275/275`).
+   - `tests/dynamic_audit_regression_test.js` (`9/9` عقود ديناميكية قابلة لإعادة الاستخدام)، `tests/chart_patterns_engine_test.js` (`3/3` لأنماط الشموع والكلاسيكية والمستهدفات)، `tests/ui_ergonomics_audit.js` (`9/9`)، `tests/e2e/runner.js` (`275/275`).
    - الحزم المرجعية: `phase1..4`، `v5_verification_test.js`، `mandatory_12_suite.js`، `comprehensive_audit_verification.js` (`8/8`)، `trades_matching_test.js`، `younit_hybrid_test.js`، `stock_dna_upgrades_test.js`، `pro_chart_upgrades_test.js` (`6/6`)، `mobile_ohlc_touch_test.js`، و`render_stability_and_high_volume_test.js`.
 
 8. **منظومة التوصيات وإدارة الصفقات المطورة `v2_ultimate` وتليجرام (`94a864e` — 10 ديسمبر 2026):**
@@ -63,6 +63,10 @@
     - **إخفاء `#tapeFlowStatusStrip` دون كسر الوظائف (`public/index.html`, `public/style.css`):** تطبيق `hidden aria-hidden="true"` و`display: none !important` على الشريط مع بقاء `#tapeFlowStatus` وتحديثات `orderFlow` و`RVOL` عاملة بالكامل بالخلفية.
     - **تدقيق الخوارزمية وسجل الأداء (`engine/quant.js`, `engine/aiAnalyst.js`, `server.js`, `data/track_record.json`):** تقسيم حجمي دقيق لـ `VPIN` ضمن `[0, 1]`، وتطبيع توقيت صفقات `Halan` في `wallEvent`، وإضافة `syncCandlesWithInMemoryLiveData` وتمريرها لـ `session-pulse` و`alpha-scanner`، وإصلاح فتح شمعة اليوم بعد الفجوة الليلية، وبديل الشموع اليومية في `runQuantAnalysis`، وحارس `bestAsk`، وتفعيل `postmortemRiskFlag`، وإضافة `resolveCanonicalSignalTime` وإصلاح توقيت الـ 5 سجلات في `data/track_record.json`، وتوحيد إغلاق `evaluateEndOfDay`.
     - **تطابق شمعة التوصية والسعر (`public/chart-engine.js`):** بناء `resolveSignalStartCandle` مع `_cairoDateOnlyDtf` المعزول والتمييز الصارم بين `'1m'` و`'M'` وفحص ملامسة `ENTRY` ونقطة ارتكاز التقاطع ومنع زرع مثلث `▲` على البار `0` في الفريمات اللحظية للصفقات السابقة (قاعدة منع التراجع `#22`).
+
+12. **محرك أنماط الشموع `Price Action` والنماذج الكلاسيكية + المستهدفات على الشارت (`?v=26.12` — 15 ديسمبر 2026):**
+    - **محرك مستقل (`public/chart-patterns.js`):** `EGXPatternEngine` للكشف عن `20+` نمط شموع و`8` نماذج كلاسيكية (الرأس والكتفين والعكسي، الكوب والعروة، القمم/القيعان المزدوجة، المثلثات، الأوتاد، والأعلام) مع حساب خط العنق والمستهدف ونقطة الإلغاء على أي فريم مفتوح دون المساس بخوارزمية التوصيات الذكية.
+    - **التكامل مع الشارت والواجهة (`public/chart-engine.js`, `public/index.html`, `public/style.css`, `public/app.js`):** مؤشران جديدان `vip_price_action` و`vip_chart_patterns` (`الكل (22)`، `VIP (12)`، وإعدادات كاملة + أزرار تبديل في قائمة المزيد)، مع رسم التظليل خلف الشموع (`bgCtx`) ومنع تداخل الكبسولات ووسم `OHLC` وإصلاح عرض قائمة المؤشرات (`320px`) وخطأ الفريم الأسبوعي `Value is null` (قاعدة منع التراجع `#23`).
 
 ---
 
