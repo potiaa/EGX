@@ -4011,13 +4011,15 @@ async function enrichCandlesWithHalanRealtime(symbol, interval, candles) {
       const qLast = Number(quote.lastTradePrice);
       const nowSec = Math.floor(Date.now() / 1000);
       const curTs = Math.floor(nowSec / stepSec) * stepSec;
+      const curCairoDate = fastCairoParts(curTs).dateStr;
+      const isTodayLiveBar = curCairoDate === todayCairoDate;
       const tailCandle = outCandles[outCandles.length - 1];
 
       if (tailCandle && tailCandle.time === curTs) {
         tailCandle.close = qLast;
         tailCandle.high = Math.max(Number(tailCandle.high || qLast), qLast);
         tailCandle.low = Math.min(Number(tailCandle.low || qLast), qLast);
-      } else if (tailCandle && curTs > tailCandle.time && (curTs - tailCandle.time) <= Math.max(stepSec * 20, 1800)) {
+      } else if (tailCandle && curTs > tailCandle.time && (isTodayLiveBar || (curTs - tailCandle.time) <= Math.max(stepSec * 20, 1800))) {
         outCandles.push({
           time: curTs,
           dateStr: TV_CAIRO_FORMATTER.format(new Date(curTs * 1000)).replace('T', ' '),
@@ -6069,7 +6071,7 @@ function computeLiveSectorChangePct(cleanSym) {
   }
 }
 
-function buildGate1RiskInputs(cleanSym, signalsHistory = []) {
+function buildGate1RiskInputs(cleanSym, signalsHistory = [], analysis = null) {
   const closed = (Array.isArray(signalsHistory) ? signalsHistory : []).filter(s => {
     if (!s || !s.symbol) return false;
     const lc = String(s.lifecycleStatus || s.status || '').toUpperCase();
@@ -6088,6 +6090,17 @@ function buildGate1RiskInputs(cleanSym, signalsHistory = []) {
       kellyStats = { closedCount: closed.length, winRate: W, avgWin: avgW, avgLoss: avgL };
     }
   }
+  const symClosedRecent = closed
+    .filter(s => cleanEgxSymbol(s.symbol) === cleanSym)
+    .sort((a, b) => Number(b.closedAt || b.createdAt || 0) - Number(a.closedAt || a.createdAt || 0));
+  let postmortemRiskFlag = false;
+  if (symClosedRecent.length >= 2 && Number(symClosedRecent[0].pnlPct || 0) < 0 && Number(symClosedRecent[1].pnlPct || 0) < 0) {
+    const rvolNow = Number(analysis?.rvol || 1);
+    const fillRateNow = Number(analysis?.orderFlow?.fillRatePct || 0);
+    if (rvolNow < 1.25 && fillRateNow < 60) {
+      postmortemRiskFlag = true;
+    }
+  }
   const targetSector = resolveOfficialSector(cleanSym, '');
   let sameSectorActive = 0;
   for (const s of (Array.isArray(signalsHistory) ? signalsHistory : [])) {
@@ -6101,11 +6114,130 @@ function buildGate1RiskInputs(cleanSym, signalsHistory = []) {
   }
   return {
     kellyStats,
+    postmortemRiskFlag,
     sectorOptions: {
       maxSectorPct: 35,
       currentSectorExposurePct: Math.min(35, sameSectorActive * 15)
     }
   };
+}
+
+function syncCandlesWithInMemoryLiveData(rawIntra = [], rawDaily = [], { trades = [], yQuote = null, wq = null, livePrice = 0, liveVol = 0, nowMs = Date.now() } = {}) {
+  const todayCairo = getCairoNow(nowMs).dateStr;
+  const marketActive = isEgxMarketActiveNow(nowMs);
+  const outDaily = Array.isArray(rawDaily) ? rawDaily.map((c, idx, arr) => (idx === arr.length - 1 ? { ...c } : c)) : [];
+  if (outDaily.length > 0 && livePrice > 0) {
+    const tail = outDaily[outDaily.length - 1];
+    const tailDate = tail.dateStr ? String(tail.dateStr).slice(0, 10) : fastCairoParts(tail.time).dateStr;
+    if (tailDate === todayCairo) {
+      tail.close = livePrice;
+      tail.high = Math.max(Number(tail.high || livePrice), livePrice);
+      const prevLow = (tail.low != null && Number(tail.low) > 0) ? Number(tail.low) : livePrice;
+      tail.low = Math.min(prevLow, livePrice);
+      if (liveVol > 0) tail.volume = Math.max(Number(tail.volume || 0), liveVol);
+    } else if (todayCairo > tailDate && marketActive) {
+      const [ty, tm, td] = todayCairo.split('-').map(Number);
+      const qLow = Number((yQuote && yQuote.lowPrice) || (wq && wq.low) || livePrice);
+      const qHigh = Number((yQuote && yQuote.highPrice) || (wq && wq.high) || livePrice);
+      const safeLow = (qLow > 0 && qLow > livePrice * 0.4) ? Math.min(qLow, livePrice) : livePrice;
+      const safeHigh = (qHigh > 0 && qHigh < livePrice * 2.5) ? Math.max(qHigh, livePrice) : livePrice;
+      outDaily.push({
+        time: Math.floor(Date.UTC(ty, tm - 1, td, 8, 0, 0) / 1000),
+        dateStr: todayCairo,
+        open: Number((yQuote && yQuote.openPrice) || (wq && wq.open) || livePrice),
+        high: safeHigh,
+        low: safeLow,
+        close: livePrice,
+        volume: liveVol
+      });
+    }
+  }
+
+  const outIntra = Array.isArray(rawIntra) ? rawIntra.map(c => ({ ...c })) : [];
+  const stepSec = 900;
+  if (Array.isArray(trades) && trades.length > 0) {
+    const bucketMap = new Map();
+    for (const c of outIntra) {
+      if (c && c.time) bucketMap.set(Number(c.time), c);
+    }
+    const baseLastTime = outIntra.length ? Number(outIntra[outIntra.length - 1].time || 0) : 0;
+    const todayTrades = [];
+    for (let i = trades.length - 1; i >= 0; i--) {
+      const tr = trades[i];
+      if (!tr) continue;
+      const tp = Number(tr.price || 0);
+      const rawT = Number(tr.time || 0);
+      if (tp <= 0 || rawT <= 0) continue;
+      let tSec = rawT > 1e11 ? Math.floor(rawT / 1000) : Math.floor(rawT);
+      if (tr.source !== 'YOUNIT_LIVE' && !tr._timeNormalized) {
+        tSec -= getCairoOffsetSec(tSec);
+      }
+      if (fastCairoParts(tSec).dateStr === todayCairo) {
+        todayTrades.push({ tSec, price: tp, qty: Number(tr.qty || tr.volume || 0) });
+      }
+    }
+    if (todayTrades.length > 0) {
+      todayTrades.sort((a, b) => a.tSec - b.tSec);
+      const zeroVolSet = new Set();
+      let addedBar = false;
+      for (const tr of todayTrades) {
+        const bSec = Math.floor(tr.tSec / stepSec) * stepSec;
+        const existing = bucketMap.get(bSec);
+        if (existing) {
+          if (bSec >= baseLastTime) {
+            if (bSec === baseLastTime && Number(existing.volume || 0) === 0) zeroVolSet.add(bSec);
+            existing.close = tr.price;
+            existing.high = Math.max(Number(existing.high || tr.price), tr.price);
+            const lowFloor = (existing.low != null && Number(existing.low) > 0) ? Number(existing.low) : tr.price;
+            existing.low = Math.min(lowFloor, tr.price);
+            if (bSec > baseLastTime || zeroVolSet.has(bSec) || Number(existing.volume || 0) === 0) {
+              existing.volume = Number(existing.volume || 0) + tr.qty;
+            }
+          }
+        } else if (marketActive || bSec >= baseLastTime) {
+          const newBar = {
+            time: bSec,
+            dateStr: fastCairoParts(bSec).fullStr,
+            open: tr.price,
+            high: tr.price,
+            low: tr.price,
+            close: tr.price,
+            volume: tr.qty
+          };
+          outIntra.push(newBar);
+          bucketMap.set(bSec, newBar);
+          addedBar = true;
+        }
+      }
+      if (addedBar) outIntra.sort((a, b) => Number(a.time) - Number(b.time));
+    }
+  }
+
+  if (marketActive && livePrice > 0) {
+    const nowSec = Math.floor(nowMs / 1000);
+    const curBucketSec = Math.floor(nowSec / stepSec) * stepSec;
+    if (fastCairoParts(curBucketSec).dateStr === todayCairo) {
+      const tailI = outIntra.length ? outIntra[outIntra.length - 1] : null;
+      if (tailI && Number(tailI.time) === curBucketSec) {
+        tailI.close = livePrice;
+        tailI.high = Math.max(Number(tailI.high || livePrice), livePrice);
+        const lowFloor = (tailI.low != null && Number(tailI.low) > 0) ? Number(tailI.low) : livePrice;
+        tailI.low = Math.min(lowFloor, livePrice);
+      } else if (!tailI || curBucketSec > Number(tailI.time || 0)) {
+        outIntra.push({
+          time: curBucketSec,
+          dateStr: fastCairoParts(curBucketSec).fullStr,
+          open: livePrice,
+          high: livePrice,
+          low: livePrice,
+          close: livePrice,
+          volume: 0
+        });
+      }
+    }
+  }
+
+  return { candlesIntraday: outIntra, candlesDaily: outDaily };
 }
 
 async function evaluateStockUnified(symbol, options = {}) {
@@ -6142,42 +6274,36 @@ async function evaluateStockUnified(symbol, options = {}) {
         ? HistoricalStore.mergeWithLiveCandles(clean, rawDaily, 300)
         : rawDaily.map((c, idx, arr) => (idx === arr.length - 1 ? { ...c } : c));
 
-      if (options.preferLocalDaily && seededDaily.length > 0) {
-        const tvQuote = TVLiveStream.getQuote('EGX:' + clean);
-        const liveP = Number((yQuote && yQuote.lastTradePrice) || (tvQuote && tvQuote.price) || (wq && wq.price) || 0);
-        const liveVol = Number((yQuote && yQuote.cumVolume) || (tvQuote && tvQuote.volume) || (wq && wq.volume) || 0);
-        if (liveP > 0) {
-          const todayCairo = getCairoNow(nowMs).dateStr;
-          const tail = seededDaily[seededDaily.length - 1];
-          const tailDate = tail.dateStr ? String(tail.dateStr).slice(0, 10) : fastCairoParts(tail.time).dateStr;
-          if (tailDate === todayCairo) {
-            tail.close = liveP;
-            tail.high = Math.max(Number(tail.high || liveP), liveP);
-            tail.low = Math.min(Number(tail.low || liveP), liveP);
-            if (liveVol > 0) tail.volume = Math.max(Number(tail.volume || 0), liveVol);
-          } else if (todayCairo > tailDate && isEgxMarketActiveNow(nowMs)) {
-            const [ty, tm, td] = todayCairo.split('-').map(Number);
-            seededDaily.push({
-              time: Math.floor(Date.UTC(ty, tm - 1, td, 8, 0, 0) / 1000),
-              dateStr: todayCairo,
-              open: Number((yQuote && yQuote.openPrice) || (wq && wq.open) || liveP),
-              high: Math.max(Number((yQuote && yQuote.highPrice) || liveP), liveP),
-              low: Math.min(Number((yQuote && yQuote.lowPrice) || liveP), liveP),
-              close: liveP,
-              volume: liveVol
-            });
-          }
-        }
-      }
+      const tvQuoteLive = TVLiveStream.getQuote('EGX:' + clean);
+      const liveP = Number((yQuote && yQuote.lastTradePrice) || (isin && HalanBrokerage.lastKnownPrice[isin]) || (tvQuoteLive && tvQuoteLive.price) || (wq && wq.price) || (trades[0]?.price) || 0);
+      const liveVol = Number((yQuote && yQuote.cumVolume) || (tvQuoteLive && tvQuoteLive.volume) || (wq && wq.volume) || 0);
 
       if (options.skipEnrich) {
-        candlesIntraday = rawIntra;
-        candlesDaily = seededDaily;
+        const synced = syncCandlesWithInMemoryLiveData(rawIntra, seededDaily, {
+          trades,
+          yQuote,
+          wq,
+          livePrice: liveP,
+          liveVol,
+          nowMs
+        });
+        candlesIntraday = synced.candlesIntraday;
+        candlesDaily = synced.candlesDaily;
       } else {
-        [candlesIntraday, candlesDaily] = await Promise.all([
+        const [enrIntra, enrDaily] = await Promise.all([
           enrichCandlesWithHalanRealtime(clean, '15', rawIntra).catch(() => rawIntra),
           enrichCandlesWithHalanRealtime(clean, 'D', seededDaily).catch(() => seededDaily)
         ]);
+        const synced = syncCandlesWithInMemoryLiveData(enrIntra, enrDaily, {
+          trades,
+          yQuote,
+          wq,
+          livePrice: liveP,
+          liveVol,
+          nowMs
+        });
+        candlesIntraday = synced.candlesIntraday;
+        candlesDaily = synced.candlesDaily;
       }
     } catch (e) {}
   } else {
@@ -6224,7 +6350,7 @@ async function evaluateStockUnified(symbol, options = {}) {
   const pinnedActiveSignal = TrackRecordStore.getActiveSignalForSymbol(clean);
   let gate1Eval = null;
   try {
-    const riskInputs = buildGate1RiskInputs(clean, TrackRecordStore.signals);
+    const riskInputs = buildGate1RiskInputs(clean, TrackRecordStore.signals, analysis);
     gate1Eval = runGate1Evaluation({
       symbol: clean,
       curPrice: analysis.price || (candlesIntraday[candlesIntraday.length - 1]?.close) || 0,
@@ -6237,6 +6363,7 @@ async function evaluateStockUnified(symbol, options = {}) {
       quant: analysis,
       signalsHistory: TrackRecordStore.signals,
       hasActiveSignal: !!pinnedActiveSignal,
+      postmortemRiskFlag: Boolean(riskInputs.postmortemRiskFlag),
       kellyStats: riskInputs.kellyStats,
       sectorOptions: riskInputs.sectorOptions,
       nowMs

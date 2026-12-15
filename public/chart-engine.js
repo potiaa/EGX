@@ -6865,6 +6865,174 @@ const CustomChartEngine = {
     this.redrawCanvas();
   },
 
+  _getCairoDateStr(unixSec) {
+    const raw = Number(unixSec || 0);
+    if (!Number.isFinite(raw) || raw <= 0) return '';
+    const sec = raw > 1e11 ? Math.floor(raw / 1000) : Math.floor(raw);
+    try {
+      if (!this._cairoDateOnlyDtf) {
+        this._cairoDateOnlyDtf = new Intl.DateTimeFormat('en-CA', {
+          timeZone: 'Africa/Cairo',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit'
+        });
+      }
+      return this._cairoDateOnlyDtf.format(new Date(sec * 1000));
+    } catch (e) {
+      return new Date(sec * 1000 + 7200000).toISOString().slice(0, 10);
+    }
+  },
+
+  _getEgxWeekStart(dateStr) {
+    if (!dateStr || dateStr.length < 10) return '';
+    const [y, m, d] = dateStr.slice(0, 10).split('-').map(Number);
+    if (!y || !m || !d) return '';
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    const dow = dt.getUTCDay(); // Sun=0..Thu=4 in EGX week
+    dt.setUTCDate(dt.getUTCDate() - dow);
+    return dt.toISOString().slice(0, 10);
+  },
+
+  _candleContainsEntry(bar, entryPrice, isSession = false) {
+    if (!bar || !Number.isFinite(entryPrice) || entryPrice <= 0) return true;
+    const hi = Number(bar.high ?? bar.close ?? 0);
+    const lo = Number(bar.low ?? bar.close ?? 0);
+    const cl = Number(bar.close ?? 0);
+    const tol = Math.max(entryPrice * 0.0006, 0.005);
+    if (lo > 0 && hi > 0 && entryPrice >= lo - tol && entryPrice <= hi + tol) return true;
+    if (isSession && cl > 0 && Math.abs(cl - entryPrice) <= Math.max(entryPrice * 0.002, 0.01)) return true;
+    return false;
+  },
+
+  resolveSignalStartCandle(st) {
+    const candles = this.candlesData || [];
+    const nBars = candles.length;
+    if (!nBars) return { startLogical: 0, isExactCandleInView: false };
+
+    let effectiveSignalSec = Number(st?.signalTime || (st?.createdAt ? Math.floor(Number(st.createdAt) / 1000) : 0));
+    const createdSec = Number(st?.createdAt || 0) > 0 ? Math.floor(Number(st.createdAt) / 1000) : 0;
+    if (createdSec > 0) {
+      const createdDate = this._getCairoDateStr(createdSec);
+      const rawDate = effectiveSignalSec > 0 ? this._getCairoDateStr(effectiveSignalSec) : '';
+      const targetDate = st?.sessionDate || createdDate;
+      if (!effectiveSignalSec) effectiveSignalSec = createdSec;
+      else if (targetDate && rawDate !== targetDate && createdDate === targetDate) effectiveSignalSec = createdSec;
+      else if (rawDate === createdDate && Math.abs(createdSec - effectiveSignalSec) > 60) effectiveSignalSec = createdSec;
+    }
+
+    if (effectiveSignalSec <= 0) {
+      return { startLogical: nBars - 1, isExactCandleInView: true };
+    }
+
+    const tfOrig = String(this.activeInterval || 'D').trim();
+    const tfRaw = tfOrig.toUpperCase();
+    const isSession = tfRaw === 'SESSION';
+    const isMonthly = tfOrig === 'M' || tfOrig === '1M' || tfRaw === '1MO';
+    const isWeekly = tfRaw === 'W' || tfRaw === '1W' || tfRaw === '1WK';
+    const isDaily = tfRaw === 'D' || tfRaw === '1D';
+    const stepMap = { SESSION: 60, '1': 60, '1M': 60, '5': 300, '5M': 300, '15': 900, '15M': 900, '60': 3600, '1H': 3600 };
+    const stepSec = stepMap[tfRaw] || 900;
+
+    const sigDateCairo = st?.sessionDate || this._getCairoDateStr(effectiveSignalSec);
+    const sigMonth = sigDateCairo ? sigDateCairo.slice(0, 7) : '';
+    const sigWeek = sigDateCairo ? this._getEgxWeekStart(sigDateCairo) : '';
+    const firstT = Number(candles[0].time || 0);
+    const firstDate = this._getCairoDateStr(firstT);
+    const entryPrice = Number(st?.entry || 0);
+
+    // تحقق مسبق مما إذا كانت شمعة صدور التوصية تقع قبل بداية الشموع المعروضة
+    let preWindow = false;
+    if (isMonthly) {
+      preWindow = Boolean(sigMonth && firstDate && sigMonth < firstDate.slice(0, 7));
+    } else if (isWeekly) {
+      preWindow = Boolean(sigWeek && firstDate && sigWeek < this._getEgxWeekStart(firstDate));
+    } else if (isDaily) {
+      preWindow = Boolean(sigDateCairo && firstDate && sigDateCairo < firstDate);
+    } else if (isSession) {
+      preWindow = Boolean(sigDateCairo && firstDate && sigDateCairo !== firstDate);
+    } else {
+      preWindow = effectiveSignalSec < (firstT - stepSec);
+    }
+    if (preWindow) {
+      return { startLogical: 0, isExactCandleInView: false };
+    }
+
+    let matchedIdx = -1;
+    if (isMonthly && sigMonth) {
+      for (let i = nBars - 1; i >= 0; i--) {
+        if (this._getCairoDateStr(candles[i].time).slice(0, 7) === sigMonth) {
+          matchedIdx = i;
+          break;
+        }
+      }
+    } else if (isWeekly && sigWeek) {
+      for (let i = nBars - 1; i >= 0; i--) {
+        if (this._getEgxWeekStart(this._getCairoDateStr(candles[i].time)) === sigWeek) {
+          matchedIdx = i;
+          break;
+        }
+      }
+    } else if (isDaily && sigDateCairo) {
+      for (let i = nBars - 1; i >= 0; i--) {
+        if (this._getCairoDateStr(candles[i].time) === sigDateCairo) {
+          matchedIdx = i;
+          break;
+        }
+      }
+    }
+
+    if (matchedIdx === -1) {
+      for (let i = nBars - 1; i >= 0; i--) {
+        if (Number(candles[i].time || 0) <= effectiveSignalSec) {
+          matchedIdx = i;
+          break;
+        }
+      }
+      if (matchedIdx === -1) matchedIdx = 0;
+
+      // تصحيح العبور إلى أول شمعة في نفس يوم التوصية إذا كانت الشمعة السابقة من جلسة أقدم
+      if (!isDaily && !isWeekly && !isMonthly && sigDateCairo) {
+        const matchedDate = this._getCairoDateStr(candles[matchedIdx].time);
+        if (matchedDate !== sigDateCairo && matchedIdx + 1 < nBars) {
+          const nextBar = candles[matchedIdx + 1];
+          if (this._getCairoDateStr(nextBar.time) === sigDateCairo && Math.abs(Number(nextBar.time) - effectiveSignalSec) <= Math.max(stepSec * 2, 1800)) {
+            matchedIdx = matchedIdx + 1;
+          }
+        }
+      }
+    }
+
+    // التحقق أن الشمعة المختارة تمر بسعر التوصية الفعلي أو أقرب شمعة مجاورة في نفس جلسة التوصية
+    if (entryPrice > 0 && matchedIdx >= 0 && !this._candleContainsEntry(candles[matchedIdx], entryPrice, isSession)) {
+      const targetBarDate = this._getCairoDateStr(candles[matchedIdx].time) || sigDateCairo;
+      let bestCandidate = -1;
+      let bestDist = Infinity;
+      const maxTimeDist = (isDaily || isWeekly || isMonthly) ? 0 : Math.max(stepSec * 2, 900);
+      if (maxTimeDist > 0) {
+        for (const offset of [1, -1, 2, -2]) {
+          const cIdx = matchedIdx + offset;
+          if (cIdx < 0 || cIdx >= nBars) continue;
+          const cand = candles[cIdx];
+          if (sigDateCairo && this._getCairoDateStr(cand.time) !== (targetBarDate || sigDateCairo)) continue;
+          const tDist = Math.abs(Number(cand.time || 0) - effectiveSignalSec);
+          if (tDist <= maxTimeDist && this._candleContainsEntry(cand, entryPrice, isSession)) {
+            if (tDist < bestDist) {
+              bestDist = tDist;
+              bestCandidate = cIdx;
+            }
+          }
+        }
+      }
+      if (bestCandidate >= 0) matchedIdx = bestCandidate;
+    }
+
+    return {
+      startLogical: matchedIdx >= 0 ? matchedIdx : (nBars - 1),
+      isExactCandleInView: matchedIdx >= 0
+    };
+  },
+
   drawVipOverlays(ctx, w, h, bgCtx = null) {
     const activeSeries = this.getActiveMainSeries();
     if (!activeSeries || !this.mainChart) return;
@@ -6893,47 +7061,19 @@ const CustomChartEngine = {
       const yTp2 = st.tp2 > 0 ? activeSeries.priceToCoordinate(Number(st.tp2)) : null;
       const ySl = effSlPrice > 0 ? activeSeries.priceToCoordinate(effSlPrice) : null;
 
-      // تثبيت البداية الدقيقة على شمعة صدور التوصية عبر كامل البيانات المتاحة
+      // تثبيت البداية الدقيقة على شمعة صدور التوصية عبر جميع الفريمات مع التحقق من ملامسة السعر
       const nBars = this.candlesData.length;
-      const effectiveSignalSec = Number(st.signalTime || (st.createdAt ? Math.floor(Number(st.createdAt) / 1000) : 0));
-      let startLogical = nBars - 1;
-      if (effectiveSignalSec > 0) {
-        const tfUpper = String(this.activeInterval || 'D').toUpperCase();
-        const isDailyOrWeekly = tfUpper === 'D' || tfUpper === '1D' || tfUpper === 'W' || tfUpper === '1W';
-        const firstT = Number(this.candlesData[0].time || 0);
-        if (effectiveSignalSec < firstT) {
-          startLogical = 0;
-        } else {
-          let matchedIdx = -1;
-          if (isDailyOrWeekly) {
-            const sigDateCairo = new Date(effectiveSignalSec * 1000 + 7200000).toISOString().slice(0, 10);
-            for (let i = nBars - 1; i >= 0; i--) {
-              const barDateCairo = new Date(Number(this.candlesData[i].time || 0) * 1000 + 7200000).toISOString().slice(0, 10);
-              if (barDateCairo === sigDateCairo) {
-                matchedIdx = i;
-                break;
-              }
-            }
-          }
-          if (matchedIdx === -1) {
-            for (let i = nBars - 1; i >= 0; i--) {
-              if (Number(this.candlesData[i].time || 0) <= effectiveSignalSec) {
-                matchedIdx = i;
-                break;
-              }
-            }
-          }
-          if (matchedIdx >= 0) startLogical = matchedIdx;
-        }
-      }
+      const { startLogical, isExactCandleInView } = this.resolveSignalStartCandle(st);
 
-      let rawX1 = timeScale.logicalToCoordinate(startLogical);
-      if (rawX1 == null && this.candlesData[startLogical]) {
+      let rawX1 = isExactCandleInView ? timeScale.logicalToCoordinate(startLogical) : 2;
+      if (isExactCandleInView && rawX1 == null && this.candlesData[startLogical]) {
         rawX1 = timeScale.timeToCoordinate(this.candlesData[startLogical].time);
       }
 
       if (rawX1 != null && rawX1 < maxPlotX - 12) {
-        const lineStartX = Math.max(2, Math.min(rawX1, maxPlotX - 24));
+        const lineStartX = isExactCandleInView
+          ? Math.max(2, Math.min(rawX1, maxPlotX - 24))
+          : 2;
         const lastIdx = nBars - 1;
         let lastCandleX = timeScale.logicalToCoordinate(lastIdx);
         if (lastCandleX == null && this.candlesData[lastIdx]) {
@@ -6991,12 +7131,12 @@ const CustomChartEngine = {
           ctx.rect(0, 0, maxPlotX, h);
           ctx.clip();
 
-          // 1. منارة الانطلاق أسفل ذيل شمعة التوصية وشعاع عمودي خفيف نحو نقطة الدخول
+          // 1. منارة الانطلاق أسفل ذيل شمعة التوصية وشعاع عمودي خفيف نحو نقطة الدخول ونقطة الارتكاز
           const sigCandle = this.candlesData[startLogical];
           const sigLowCoord = sigCandle && Number(sigCandle.low || 0) > 0
             ? activeSeries.priceToCoordinate(Number(sigCandle.low))
             : null;
-          if (rawX1 >= 4 && rawX1 <= maxPlotX - 6 && yEntry != null && Number.isFinite(yEntry)) {
+          if (isExactCandleInView && rawX1 >= 4 && rawX1 <= maxPlotX - 6 && yEntry != null && Number.isFinite(yEntry)) {
             const baseCandleY = (sigLowCoord != null && Number.isFinite(sigLowCoord))
               ? Math.max(sigLowCoord, yEntry)
               : yEntry;
@@ -7026,6 +7166,16 @@ const CustomChartEngine = {
             ctx.closePath();
             ctx.fill();
             ctx.stroke();
+
+            if (yEntry >= 2 && yEntry <= h - 2) {
+              ctx.fillStyle = '#38bdf8';
+              ctx.strokeStyle = '#020617';
+              ctx.lineWidth = 1;
+              ctx.beginPath();
+              ctx.arc(triX, Math.round(yEntry) + 0.5, 2.6, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+            }
             ctx.restore();
           }
 

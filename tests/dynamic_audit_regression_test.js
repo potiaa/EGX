@@ -544,6 +544,87 @@ async function run() {
     const chartCss = fs.readFileSync(path.join(ROOT, 'public', 'style.css'), 'utf8');
     assert.ok(chartCss.includes('.chart-bg-overlay-canvas') && chartCss.includes('#lwMainChart > .tv-lightweight-charts') && chartCss.includes('z-index: 4;') && chartCss.includes('z-index: 2;') && chartCss.includes('z-index: 1 !important;'), 'style.css must layer watermark (z=1) & bg canvas (z=2) behind LightweightCharts candles (z=4)');
 
+    // Verify 8-timeframe resolveSignalStartCandle anchoring & entry-price contact across SESSION, 1, 5, 15, 60, D, W, M
+    {
+      const sigIssuedAtMs = new Date('2026-11-30T09:05:00Z').getTime(); // 11:05 Cairo Mon
+      const sigDaySec = Math.floor(new Date('2026-11-30T08:00:00Z').getTime() / 1000);
+      const stalePrevDaySec = Math.floor(new Date('2026-11-29T12:00:00Z').getTime() / 1000);
+      const setupPayload = {
+        signalTime: stalePrevDaySec,
+        createdAt: sigIssuedAtMs,
+        sessionDate: '2026-11-30',
+        entry: 17.55,
+        tp1: 18.43,
+        tp2: 18.96,
+        sl: 17.11
+      };
+
+      // D: Daily must match 2026-11-30 bar even with stale signalTime from 2026-11-29
+      engine.activeInterval = 'D';
+      engine.candlesData = [
+        { time: Math.floor(new Date('2026-11-29T08:00:00Z').getTime() / 1000), open: 17.2, high: 17.4, low: 17.1, close: 17.3 },
+        { time: sigDaySec, open: 17.3, high: 17.9, low: 17.3, close: 17.85 },
+        { time: Math.floor(new Date('2026-12-01T08:00:00Z').getTime() / 1000), open: 17.85, high: 18.5, low: 17.7, close: 18.4 }
+      ];
+      const dRes = engine.resolveSignalStartCandle(setupPayload);
+      assert.strictEqual(dRes.startLogical, 1);
+      assert.strictEqual(dRes.isExactCandleInView, true);
+
+      // W: EGX week (Sun 2026-11-29 .. Thu 2026-12-03)
+      engine.activeInterval = 'W';
+      engine.candlesData = [
+        { time: Math.floor(new Date('2026-11-22T08:00:00Z').getTime() / 1000), open: 16.9, high: 17.4, low: 16.8, close: 17.2 },
+        { time: Math.floor(new Date('2026-11-29T08:00:00Z').getTime() / 1000), open: 17.2, high: 18.5, low: 17.1, close: 17.9 }
+      ];
+      assert.strictEqual(engine.resolveSignalStartCandle(setupPayload).startLogical, 1);
+
+      // M: Month 2026-11
+      engine.activeInterval = 'M';
+      engine.candlesData = [
+        { time: Math.floor(new Date('2026-10-01T08:00:00Z').getTime() / 1000), open: 16.0, high: 17.0, low: 15.8, close: 16.9 },
+        { time: Math.floor(new Date('2026-11-01T08:00:00Z').getTime() / 1000), open: 16.9, high: 18.0, low: 16.8, close: 17.85 },
+        { time: Math.floor(new Date('2026-12-01T08:00:00Z').getTime() / 1000), open: 17.85, high: 18.6, low: 17.7, close: 18.2 }
+      ];
+      assert.strictEqual(engine.resolveSignalStartCandle(setupPayload).startLogical, 1);
+
+      // Intraday 15m/5m/1m/60m: must anchor to candle touching entry 17.55 at issuance time
+      const sigSec = Math.floor(sigIssuedAtMs / 1000);
+      for (const [tf, step] of [['60', 3600], ['15', 900], ['5', 300], ['1', 60]]) {
+        engine.activeInterval = tf;
+        const barStart = Math.floor(sigSec / step) * step - 6 * step;
+        engine.candlesData = Array.from({ length: 14 }, (_, i) => {
+          const t = barStart + i * step;
+          const isMatchWindow = Math.abs(t - Math.floor(sigSec / step) * step) <= step * 0.5;
+          return isMatchWindow
+            ? { time: t, open: 17.45, high: 17.65, low: 17.40, close: 17.58 }
+            : { time: t, open: 17.10, high: 17.30, low: 17.05, close: 17.25 };
+        });
+        const tfRes = engine.resolveSignalStartCandle(setupPayload);
+        assert.strictEqual(tfRes.isExactCandleInView, true, `Intraday ${tf} must find exact signal candle`);
+        const picked = engine.candlesData[tfRes.startLogical];
+        assert.ok(picked && picked.low <= setupPayload.entry && picked.high >= setupPayload.entry, `Intraday ${tf} picked candle must contain entry ${setupPayload.entry}`);
+      }
+
+      // SESSION on another day must NOT plant false origin beacon on bar 0
+      engine.activeInterval = 'SESSION';
+      engine.candlesData = [
+        { time: Math.floor(new Date('2026-12-10T08:00:00Z').getTime() / 1000), open: 18.10, high: 18.20, low: 18.05, close: 18.15 },
+        { time: Math.floor(new Date('2026-12-10T08:01:00Z').getTime() / 1000), open: 18.15, high: 18.25, low: 18.12, close: 18.23 }
+      ];
+      const sessPastRes = engine.resolveSignalStartCandle(setupPayload);
+      assert.strictEqual(sessPastRes.isExactCandleInView, false, 'Past-day signal viewed on SESSION must mark isExactCandleInView=false');
+
+      // Same-day SESSION signal must match exact candle
+      engine.candlesData = [
+        { time: Math.floor(new Date('2026-11-30T09:00:00Z').getTime() / 1000), open: 17.35, high: 17.45, low: 17.30, close: 17.42 },
+        { time: Math.floor(new Date('2026-11-30T09:05:00Z').getTime() / 1000), open: 17.42, high: 17.58, low: 17.42, close: 17.55 },
+        { time: Math.floor(new Date('2026-11-30T09:06:00Z').getTime() / 1000), open: 17.55, high: 17.70, low: 17.52, close: 17.68 }
+      ];
+      const sessTodayRes = engine.resolveSignalStartCandle(setupPayload);
+      assert.strictEqual(sessTodayRes.isExactCandleInView, true);
+      assert.strictEqual(sessTodayRes.startLogical, 1);
+    }
+
     // Execute quant-worker.js in Worker sandbox to verify RVOL exclusion + RS prior close
     const workerSrc = fs.readFileSync(path.join(ROOT, 'public', 'quant-worker.js'), 'utf8');
     const wPosted = [];
@@ -747,6 +828,11 @@ async function run() {
     assert.ok(html4.includes('id="btnChartFullscreen"') && html4.includes('id="btnChartMobileMore"') && html4.includes('id="tvMoreDropdownMenu"'), 'Mobile chart header must include Fullscreen & More dropdown controls');
     assert.ok(app4.includes('function toggleChartMoreDropdown') && app4.includes('function syncFullscreenUiState'), 'app.js must implement toggleChartMoreDropdown & syncFullscreenUiState');
     assert.ok(css4.includes('top: 76px !important') && css4.includes('height: 100dvh !important') && css4.includes('grid-column: 1 / -1 !important'), 'style.css must position mobileStickyTicker below navbar, enforce 100dvh mobile fullscreen, and span auction drawer toggle');
+
+    // Verify v26.11 Flow Status Strip is visually hidden while underlying DOM sync & algorithm data remain intact
+    assert.ok(html4.includes('id="tapeFlowStatusStrip" hidden aria-hidden="true"') && html4.includes('id="tapeFlowStatus"'), 'index.html must keep #tapeFlowStatus in hidden #tapeFlowStatusStrip');
+    assert.ok(css4.includes('#tapeFlowStatusStrip,\n.ai-flow-radar-badge {\n  display: none !important;') || css4.includes('#tapeFlowStatusStrip,\r\n.ai-flow-radar-badge {\r\n  display: none !important;'), 'style.css must visually hide #tapeFlowStatusStrip & .ai-flow-radar-badge');
+    assert.ok(app4.includes("document.getElementById('tapeFlowStatus')") && app4.includes('a.orderFlow.fillRatePct'), 'app.js must preserve flow/rvol/orderFlow background updates');
     console.log('PASS [4]: Frontend app.js top-level hideSpoofMeterCard, selectStockForChart & hybrid depth verified');
   }
 
@@ -777,7 +863,50 @@ async function run() {
       { orderNumber: 'H1', time: now, price: 50, qty: 200, source: 'HALAN_V39' }
     ]));
     assert.strictEqual(halanOnlyRes.source, 'HALAN_V39', 'Failover buffer without YOUNIT_LIVE ticks must report HALAN_V39 source');
-    console.log('PASS [5]: Batch 4 RSI flat=50, tape side attribution & Younit source accuracy');
+
+    // Verify v26.11 Quant & TrackRecord fixes: VPIN <= 1.0 clamp & signalTime healing to createdAt
+    const { analyzeOrderBookL2V2 } = require('../engine/quant');
+    const { TrackRecordStore } = require('../engine/aiAnalyst');
+    const l2Clamp = analyzeOrderBookL2V2(
+      { bestBid: 32.70, bestAsk: 32.80, aggBids: [{ price: 32.70, qty: 1000 }], aggAsks: [{ price: 32.80, qty: 1000 }] },
+      [],
+      [
+        { time: now - 1000, price: 32.70, qty: 80000, type: 'SELL' },
+        ...Array.from({ length: 10 }, (_, k) => ({ time: now - (k + 2) * 1000, price: 32.75, qty: 1000, type: 'BUY' }))
+      ]
+    );
+    assert.ok(l2Clamp.vpin >= 0 && l2Clamp.vpin <= 1.0, `VPIN must be strictly normalized inside [0, 1], got ${l2Clamp.vpin}`);
+
+    const prevSignals = TrackRecordStore.signals;
+    try {
+      TrackRecordStore.signals = [];
+      const testIssuedMs = new Date('2026-12-03T09:26:31Z').getTime(); // 11:26:31 Cairo Thu
+      const rec = TrackRecordStore.recordSignal({
+        symbol: 'CANA',
+        grade: 'A+',
+        score: 88,
+        price: 33.55,
+        rvol: 1.5,
+        signalAction: 'BUY',
+        reasons: ['اختبار توقيت التوصية'],
+        tradeSetup: {
+          signalTime: Math.floor(new Date('2026-12-02T12:00:00Z').getTime() / 1000),
+          entry: 33.55,
+          tp1: 35.89,
+          tp2: 37.29,
+          sl: 32.38,
+          netTp1Pct: 6.42,
+          riskPct: 3.49,
+          rrRatio: 1.59,
+          settlement: 'T1',
+          isT0: false
+        }
+      }, '2026-12-03', { nowMs: testIssuedMs });
+      assert.strictEqual(rec.signalTime, Math.floor(testIssuedMs / 1000), 'TrackRecordStore.recordSignal must heal stale prior-day signalTime to actual issuance second');
+    } finally {
+      TrackRecordStore.signals = prevSignals;
+    }
+    console.log('PASS [5]: Batch 4 RSI flat=50, tape side attribution, Younit source accuracy, VPIN [0..1] & signalTime healing');
   }
 
   // 6. Multi-Timeframe HistoricalStore + StockDnaStore (D + 15m + 5m) + Quant/AI Wiring

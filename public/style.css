@@ -6544,9 +6544,10 @@ body {
   overflow-y: auto !important;
 }
 
-/* 4. AI Dock Integrated Flow Radar Badge */
+/* 4. AI Dock Integrated Flow Radar Badge (Visually Hidden — Kept for background DOM sync) */
+#tapeFlowStatusStrip,
 .ai-flow-radar-badge {
-  display: inline-flex !important;
+  display: none !important;
   align-items: center !important;
   gap: 6px !important;
   background: rgba(0, 240, 255, 0.08) !important;
@@ -10933,7 +10934,7 @@ body {
 .ai-dock-extras-inner {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 10px;
   flex-wrap: wrap;
 }

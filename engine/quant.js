@@ -1,4 +1,4 @@
-const { fastCairoParts } = require('./infra');
+const { fastCairoParts, getCairoOffsetSec } = require('./infra');
 const QUANT_MEMO_CACHE = new Map();
 // ============================================================================
 // EGX PRO — Phase 2 Quantitative Microstructure & Institutional Indicators Engine
@@ -408,9 +408,10 @@ function analyzeOrderBookL2V2(depthData, depthSnapshots = [], trades = []) {
   let vpin = 0;
   let vpinSignedFlow = 0;
   if (Array.isArray(trades) && trades.length >= 10) {
-    const tv = trades.reduce((s, t) => s + Number(t?.qty || t?.volume || 0), 0);
+    const tv = trades.reduce((s, t) => s + Math.max(0, Number(t?.qty || t?.volume || 0)), 0);
     if (tv > 0) {
-      const bucketSize = tv / 5;
+      const numBuckets = 5;
+      const bucketSize = tv / numBuckets;
       let acc = 0;
       let bBuy = 0;
       let bSell = 0;
@@ -419,20 +420,34 @@ function analyzeOrderBookL2V2(depthData, depthSnapshots = [], trades = []) {
       for (let i = trades.length - 1; i >= 0; i--) {
         const t = trades[i];
         if (!t) continue;
-        const q = Number(t.qty || t.volume || 0);
-        if (String(t.type || t.side || '').toUpperCase() === 'BUY') bBuy += q;
-        else bSell += q;
-        acc += q;
-        if (acc >= bucketSize) {
-          imbalanceSum += Math.abs(bBuy - bSell);
-          vpinSignedFlow += (bBuy - bSell);
-          bucketsCount++;
-          acc = 0;
-          bBuy = 0;
-          bSell = 0;
+        let rem = Math.max(0, Number(t.qty || t.volume || 0));
+        if (rem <= 0) continue;
+        const isBuy = String(t.type || t.side || '').toUpperCase() === 'BUY';
+        while (rem > 1e-9 && bucketsCount < numBuckets) {
+          const take = Math.min(rem, bucketSize - acc);
+          if (isBuy) bBuy += take;
+          else bSell += take;
+          acc += take;
+          rem -= take;
+          if (acc >= bucketSize - 1e-9) {
+            imbalanceSum += Math.abs(bBuy - bSell);
+            vpinSignedFlow += (bBuy - bSell);
+            bucketsCount++;
+            acc = 0;
+            bBuy = 0;
+            bSell = 0;
+          }
         }
       }
-      if (bucketsCount > 0) vpin = Number((imbalanceSum / (bucketsCount * bucketSize)).toFixed(3));
+      if (acc > 1e-6 && bucketsCount < numBuckets) {
+        imbalanceSum += Math.abs(bBuy - bSell);
+        vpinSignedFlow += (bBuy - bSell);
+        bucketsCount++;
+      }
+      const denom = Math.max(1e-9, Math.min(tv, bucketsCount * bucketSize));
+      if (bucketsCount > 0) {
+        vpin = Number(Math.max(0, Math.min(1, imbalanceSum / denom)).toFixed(3));
+      }
     }
   }
 
@@ -691,7 +706,17 @@ function analyzeOrderBookMicrostructure(depthData, depthSnapshots = [], recentTr
       const dropped = prevTopAsk.qty - curQty;
       if (dropped >= 15000) {
         const recentExecAtPrice = recentTrades
-          .filter(t => Number(t.price) === Number(prevTopAsk.price) && (nowMs - Number(t.time || 0)) < 120000)
+          .filter(t => {
+            if (Number(t.price) !== Number(prevTopAsk.price)) return false;
+            let tMs = Number(t.time || 0);
+            if (tMs <= 0) return false;
+            if (tMs < 1e11) tMs *= 1000;
+            if (t.source !== 'YOUNIT_LIVE' && !t._timeNormalized && tMs > nowMs + 1800000) {
+              tMs -= getCairoOffsetSec(tMs) * 1000;
+            }
+            const ageMs = nowMs - tMs;
+            return ageMs >= -15000 && ageMs < 120000;
+          })
           .reduce((s, t) => s + Number(t.qty || 0), 0);
         wallEvent = recentExecAtPrice >= dropped * 0.5 ? 'REAL_WALL_CONSUMPTION' : 'FAKE_WALL_PULLING';
       }
@@ -838,12 +863,18 @@ function runQuantAnalysis({
     }
   }
 
-  const vwapInfo = calcVWAPAndBands(candlesIntraday.slice(-260));
-  const closes = candlesIntraday.map(c => Number(c.close));
+  const indicatorCandles = (candlesIntraday && candlesIntraday.length >= 15)
+    ? candlesIntraday
+    : (candlesDaily && candlesDaily.length >= 15 ? candlesDaily : candlesIntraday);
+  const vwapSource = (candlesIntraday && candlesIntraday.length > 0)
+    ? candlesIntraday.slice(-260)
+    : (candlesDaily ? candlesDaily.slice(-20) : []);
+  const vwapInfo = calcVWAPAndBands(vwapSource);
+  const closes = indicatorCandles.map(c => Number(c.close));
   const rsi14 = calcRSIValue(closes, 14);
-  const squeeze = calcTTMSqueeze(candlesIntraday);
-  const smc = calcSMC(candlesIntraday);
-  const atr = calcATR(candlesIntraday, 14) || (curPrice * 0.012);
+  const squeeze = calcTTMSqueeze(indicatorCandles);
+  const smc = calcSMC(indicatorCandles);
+  const atr = calcATR(indicatorCandles, 14) || (curPrice * 0.012);
   const trendInfo = calcTrendRegime(candlesDaily, candlesIntraday, curPrice);
 
   const tape = analyzeTapeMicrostructure(trades);
@@ -1093,7 +1124,8 @@ function runQuantAnalysis({
     const isT0Settlement = settlement === 'T0';
     const isT2Settlement = settlement === 'T2';
     const priceDec = curPrice < 2 ? 3 : 2;
-    const entry = Number((book.bestAsk > 0 ? Math.min(curPrice, book.bestAsk) : curPrice).toFixed(priceDec));
+    const validBestAsk = (book.bestAsk > 0 && book.bestAsk >= curPrice * 0.995) ? book.bestAsk : 0;
+    const entry = Number((validBestAsk > 0 ? Math.min(curPrice, validBestAsk) : curPrice).toFixed(priceDec));
 
     const dailyAtr = (candlesDaily && candlesDaily.length >= 15)
       ? (calcATR(candlesDaily.slice(-25), 14) || curPrice * 0.025)

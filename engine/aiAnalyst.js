@@ -4,7 +4,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { getCairoNow, isEgxContinuousTradingNow, getDataDir, cleanEgxSymbol } = require('./infra');
+const { getCairoNow, fastCairoParts, isEgxContinuousTradingNow, getDataDir, cleanEgxSymbol } = require('./infra');
 
 function getTrackRecordFile() {
   return path.join(getDataDir(), 'track_record.json');
@@ -630,6 +630,20 @@ function countEgxBusinessDays(fromDateStr, toDateStr) {
   return count;
 }
 
+function resolveCanonicalSignalTime(rawSignalTime, createdAtMs, sessionDate = null) {
+  const rawSec = Number(rawSignalTime || 0);
+  const createdSec = Number(createdAtMs || 0) > 0 ? Math.floor(Number(createdAtMs) / 1000) : 0;
+  if (createdSec > 0) {
+    const createdDate = fastCairoParts(createdSec).dateStr;
+    const rawDate = rawSec > 0 ? fastCairoParts(rawSec).dateStr : '';
+    const targetDate = sessionDate || createdDate;
+    if (!rawSec) return createdSec;
+    if (targetDate && rawDate !== targetDate && createdDate === targetDate) return createdSec;
+    if (rawDate === createdDate && Math.abs(createdSec - rawSec) > 60) return createdSec;
+  }
+  return rawSec || createdSec || 0;
+}
+
 const TrackRecordStore = {
   signals: [], // max 300 signals (active + historical archive)
   resetClosedBeforeMs: null,
@@ -666,6 +680,11 @@ const TrackRecordStore = {
     if (sig.nearTp2Notified == null) { sig.nearTp2Notified = false; mutated = true; }
     if (sig.earlyExitWarnedAt === undefined) { sig.earlyExitWarnedAt = null; mutated = true; }
     if (!sig.v2Managed) { sig.v2Managed = true; mutated = true; }
+    const resolvedSigTime = resolveCanonicalSignalTime(sig.signalTime, sig.createdAt, sig.sessionDate);
+    if (resolvedSigTime > 0 && resolvedSigTime !== Number(sig.signalTime || 0)) {
+      sig.signalTime = resolvedSigTime;
+      mutated = true;
+    }
     return mutated;
   },
 
@@ -816,7 +835,7 @@ const TrackRecordStore = {
         iceberg: quant.book.l2v2.iceberg,
         vpin: quant.book.l2v2.vpin
       } : null,
-      signalTime: ts.signalTime || Math.floor(nowMs / 1000),
+      signalTime: resolveCanonicalSignalTime(ts.signalTime, nowMs, dateKey),
       entry: Number(ts.entry),
       tp1: Number(ts.tp1),
       tp2: Number(ts.tp2 || Number((ts.tp1 * 1.018).toFixed(2))),
@@ -1136,7 +1155,8 @@ const TrackRecordStore = {
     return {
       id: sig.id,
       side: 'BUY',
-      signalTime: sig.signalTime || Math.floor((sig.createdAt || Date.now()) / 1000),
+      signalTime: resolveCanonicalSignalTime(sig.signalTime, sig.createdAt, sig.sessionDate),
+      sessionDate: sig.sessionDate || null,
       entry: sig.entry,
       sl: sig.sl,
       trailingSl: sig.trailingSl || sig.sl,
@@ -1199,6 +1219,10 @@ const TrackRecordStore = {
             ? Math.max(0, Number((0.5 * Number(sig.netTp1Pct || 0) + 0.5 * runnerNet).toFixed(2)), Number((Number(sig.netTp1Pct || 0) * 0.5).toFixed(2)))
             : Number(runnerNet.toFixed(2));
           sig.closedAt = nowMs;
+          sig.closeReason = sig.tp1Reached
+            ? 'تحقق الهدف الأول ثم تأمين الربح عند نقطة التعادل الشاملة للعمولة'
+            : (isBe ? 'خروج عند نقطة التعادل (Breakeven)' : 'تحقق وقف الخسارة (SL)');
+          sig.lastTransition = (sig.tp1Reached || isBe) ? 'CLOSED' : 'SL';
           changed = true;
           break;
         }
@@ -1210,7 +1234,11 @@ const TrackRecordStore = {
           sig.pnlPct = (sig.netTp2Pct && sig.netTp1Pct)
             ? Number((0.5 * Number(sig.netTp1Pct) + 0.5 * Number(sig.netTp2Pct)).toFixed(2))
             : (sig.netTp2Pct || sig.netTp1Pct);
+          if (!sig.tp1HitAt) sig.tp1HitAt = nowMs;
+          sig.tp2HitAt = nowMs;
           sig.closedAt = nowMs;
+          sig.closeReason = 'تحقق الهدف الثاني الكامل (TP2)';
+          sig.lastTransition = 'TP2';
           changed = true;
           break;
         }
@@ -1220,6 +1248,8 @@ const TrackRecordStore = {
           sig.lifecycleStatus = 'TP1';
           sig.trailingSl = Math.max(Number(sig.trailingSl || 0), feeAwareBe);
           sig.pnlPct = sig.netTp1Pct;
+          if (!sig.tp1HitAt) sig.tp1HitAt = nowMs;
+          sig.lastTransition = 'TP1';
           changed = true;
         }
         const curExcPct = ((Number(sig.maxPriceSeen || c.high) - sig.entry) / sig.entry) * 100;

@@ -1,7 +1,7 @@
 # حالة مزامنة المشروع والتحديثات الأخيرة (Project Sync Status)
 
-**تاريخ آخر تحديث:** 10 ديسمبر 2026  
-**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — محدث بمعمارية الشارت ثلاثية الطبقات ومناطق السيولة خلف الشموع `992d69b` / `?v=26.10` + نظام الشارت مضاد التصادم وإصلاحات الموبايل الشاملة `24eafd6` / `?v=26.9` + المنظومة الاستراتيجية `v2_ultimate` `94a864e`)  
+**تاريخ آخر تحديث:** 15 ديسمبر 2026  
+**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — محدث بنسخة `?v=26.11` لإخفاء شريط التدفق بصرياً + تدقيق وإصلاح خوارزمية التوصيات والتحليل وتمركز الشارت عبر الفريمات الثمانية، مبنياً على `992d69b` / `?v=26.10` + `24eafd6` / `?v=26.9` + `v2_ultimate` `94a864e`)  
 **المسار الفعلي المعتمد:** `C:\Users\cavo center\Desktop\REA` (ممنوع استخدام OneDrive نهائياً)  
 **النسخة الاحتياطية للاسترجاع للخوارزمية القديمة (`v1`):** `C:\Users\cavo center\Desktop\REA\backups\v1_algorithm_backup` (`BACKUP_MANIFEST.json` + `track_record_before_reset.json` — خارج `GitHub`) | **نسخ المشروع الكبرى:** `C:\Users\cavo center\Desktop\REA_Backups` (`REA_Backup_2026-12-10_992d69b.zip` — `53.19 MB` / `2,279` ملفاً)  
 **المرجع التاريخي والهندسي الكامل:** [`PLATFORM_HANDOFF_HISTORY.md`](file:///C:/Users/cavo%20center/Desktop/REA/PLATFORM_HANDOFF_HISTORY.md) | **قواعد الاستمرارية:** [`AGENTS.md`](file:///C:/Users/cavo%20center/Desktop/REA/AGENTS.md) | **ملف الإعداد العام:** [`GEMINI.md`](file:///C:/Users/cavo%20center/Desktop/REA/GEMINI.md) | **قائمة متابعة المراجعة:** [`AUDIT_FIX_CHECKLIST.md`](file:///C:/Users/cavo%20center/Desktop/REA/AUDIT_FIX_CHECKLIST.md)
@@ -58,6 +58,11 @@
 10. **معمارية الشارت ثلاثية الطبقات ومنع حجب الشموع (`?v=26.10` — 10 ديسمبر 2026):**
     - **الرسم الفعلي خلف الشموع (`public/chart-engine.js`, `public/style.css`, `public/index.html`):** ضبط `mainChart` بخلفية شفافة فوق `#chartBgWatermark` (`z=1`) وكانفاس `#chartBgOverlayCanvas` (`z=2`) بحيث تقف الشموع (`z=4`) واضحة تماماً أعلى `VIP Liquidity Zones`، `VIP Heat-Zones`، `VIP SMC`، و`Volume Profile` مع دعم كامل في `takeChartSnapshot()`.
     - **تطوير `VIP Liquidity Zones` والوضوح العام:** إزالة نصوص `Bull % / Bear %` من فوق الشموع وتقديمها في كبسولة زجاجية موحدة بالهامش الأيمن (`Δ` + `%` + شريط نسبة ثنائي) تتجنب شريط `OHLC` وشارات الصفقة، مع تنعيم الشبكة وألوان الحجم والكروس هير وتوسيع `.clt-flyout-menu` على الموبايل (`224px–310px`).
+
+11. **إخفاء شريط التدفق بصرياً، تدقيق خوارزمية التوصيات، وتمركز الشارت عبر 8 فريمات (`?v=26.11` — 15 ديسمبر 2026):**
+    - **إخفاء `#tapeFlowStatusStrip` دون كسر الوظائف (`public/index.html`, `public/style.css`):** تطبيق `hidden aria-hidden="true"` و`display: none !important` على الشريط مع بقاء `#tapeFlowStatus` وتحديثات `orderFlow` و`RVOL` عاملة بالكامل بالخلفية.
+    - **تدقيق الخوارزمية وسجل الأداء (`engine/quant.js`, `engine/aiAnalyst.js`, `server.js`, `data/track_record.json`):** تقسيم حجمي دقيق لـ `VPIN` ضمن `[0, 1]`، وتطبيع توقيت صفقات `Halan` في `wallEvent`، وإضافة `syncCandlesWithInMemoryLiveData` وتمريرها لـ `session-pulse` و`alpha-scanner`، وإصلاح فتح شمعة اليوم بعد الفجوة الليلية، وبديل الشموع اليومية في `runQuantAnalysis`، وحارس `bestAsk`، وتفعيل `postmortemRiskFlag`، وإضافة `resolveCanonicalSignalTime` وإصلاح توقيت الـ 5 سجلات في `data/track_record.json`، وتوحيد إغلاق `evaluateEndOfDay`.
+    - **تطابق شمعة التوصية والسعر (`public/chart-engine.js`):** بناء `resolveSignalStartCandle` مع `_cairoDateOnlyDtf` المعزول والتمييز الصارم بين `'1m'` و`'M'` وفحص ملامسة `ENTRY` ونقطة ارتكاز التقاطع ومنع زرع مثلث `▲` على البار `0` في الفريمات اللحظية للصفقات السابقة (قاعدة منع التراجع `#22`).
 
 ---
 
