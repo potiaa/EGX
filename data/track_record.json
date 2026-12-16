@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-15T08:55:31.110Z",
+  "updatedAt": "2026-12-16T08:06:23.652Z",
   "resetClosedBeforeMs": 1796860319613,
   "signals": [
     {
@@ -39,21 +39,21 @@
       },
       "dailyAtrPct": 4.3,
       "suggestedLimitEntry": null,
-      "maxPriceSeen": 6.64,
+      "maxPriceSeen": 6.87,
       "v2Managed": true,
       "l2Snapshot": {
-        "microprice": 6.643,
-        "microSkewPct": -16.1,
+        "microprice": 6.792,
+        "microSkewPct": 1.4,
         "ofi": 0,
         "iceberg": "NONE",
-        "vpin": 0.665
+        "vpin": 0.883
       },
-      "signalTime": 1797323400,
+      "signalTime": 1797324931,
       "entry": 6.64,
       "tp1": 7.17,
       "tp2": 7.51,
       "sl": 6.38,
-      "trailingSl": 6.38,
+      "trailingSl": 6.76,
       "grossTp1Pct": 7.98,
       "netTp1Pct": 7.43,
       "grossTp2Pct": 13.1,
@@ -74,20 +74,22 @@
       "tp1Reached": false,
       "tp2Reached": false,
       "profitSaveLocked": false,
-      "earlyExitLocked": false,
-      "earlyExitWarning": false,
+      "earlyExitLocked": true,
+      "earlyExitWarning": true,
       "earlyExitWarnedAt": null,
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "pnlPct": 0,
-      "lastPrice": 6.64,
+      "lastPrice": 6.8,
       "createdAt": 1797324931108,
       "tp1HitAt": null,
       "tp2HitAt": null,
       "closedAt": null,
       "closeReason": null,
       "notifiedEvents": {},
-      "_isNew": true
+      "_isNew": true,
+      "earlyExitReason": "رصد سمّية تدفق بيعي (VPIN)",
+      "lastTransition": "EARLY_EXIT_LOCK"
     },
     {
       "id": "SIG_TMGH_20261207_8842",
