@@ -1,7 +1,92 @@
 {
-  "updatedAt": "2026-12-20T11:28:44.330Z",
+  "updatedAt": "2026-12-20T11:29:00.734Z",
   "resetClosedBeforeMs": 1796860319613,
   "signals": [
+    {
+      "id": "SIG_EGREF_20261220_2399",
+      "sessionDate": "2026-12-20",
+      "symbol": "EGREF",
+      "grade": "A",
+      "score": 78,
+      "verdict": "انطلاق سيولة وشراء هجومي",
+      "reasons": [
+        "ضغط عرض قريب (64.4%)",
+        "تفوق شراء هجومي (71.8%)",
+        "رصد كسح عروض متعدد المستويات",
+        "رصد أوامر حيتان مقسمة شرائياً",
+        "سيولة زمنية مضاعفة RVOL=4.89x",
+        "قوة نسبية أعلى من EGX30 (+19%)"
+      ],
+      "matchedFactors": [
+        "tapeBuy",
+        "sweeps",
+        "splits",
+        "rvol",
+        "rs",
+        "smc"
+      ],
+      "trendRegime": "SIDEWAYS",
+      "egx30ChangePct": 0.47,
+      "metricsSnapshot": {
+        "rvol": 4.89,
+        "rsi14": 74.45,
+        "vwap": 23.11,
+        "cvd": 1158661,
+        "buyPct": 71.8,
+        "nearBidRatio": 35.6
+      },
+      "dailyAtrPct": 5.75,
+      "suggestedLimitEntry": null,
+      "maxPriceSeen": 23.99,
+      "v2Managed": true,
+      "l2Snapshot": {
+        "microprice": 23.968,
+        "microSkewPct": -23.4,
+        "ofi": 0,
+        "iceberg": "NONE",
+        "vpin": 0.436
+      },
+      "signalTime": 1797766140,
+      "entry": 23.99,
+      "tp1": 25.41,
+      "tp2": 26.33,
+      "sl": 23.28,
+      "trailingSl": 23.28,
+      "grossTp1Pct": 5.92,
+      "netTp1Pct": 5.37,
+      "grossTp2Pct": 9.75,
+      "netTp2Pct": 9.2,
+      "riskPct": 2.96,
+      "rrRatio": 1.53,
+      "breakevenPct": 0.55,
+      "settlement": "T1",
+      "isT0": false,
+      "horizonType": "SHORT_TERM_SWING",
+      "horizonShort": "📈 قصير الأجل (T+1)",
+      "horizonBadge": "📈 قصير الأجل T+1 (تسوية الغد — 2 إلى 4 جلسات)",
+      "tp1Label": "هدف أول (قصير الأجل)",
+      "tp2Label": "هدف ممتد (Swing)",
+      "t0Note": "تنبيه تسوية (T1): الصفقة قصيرة الأجل (بيع بعد التسوية أو بأسهم مبيتة)",
+      "status": "OPEN",
+      "lifecycleStatus": "Active",
+      "tp1Reached": false,
+      "tp2Reached": false,
+      "profitSaveLocked": false,
+      "earlyExitLocked": false,
+      "earlyExitWarning": false,
+      "earlyExitWarnedAt": null,
+      "nearTp1Notified": false,
+      "nearTp2Notified": false,
+      "pnlPct": 0,
+      "lastPrice": 23.99,
+      "createdAt": 1797766140734,
+      "tp1HitAt": null,
+      "tp2HitAt": null,
+      "closedAt": null,
+      "closeReason": null,
+      "notifiedEvents": {},
+      "_isNew": true
+    },
     {
       "id": "SIG_ETEL_20261220_14415",
       "sessionDate": "2026-12-20",
@@ -45,7 +130,7 @@
         "microSkewPct": 0,
         "ofi": 0,
         "iceberg": "NONE",
-        "vpin": 0.263
+        "vpin": 0.283
       },
       "signalTime": 1797766124,
       "entry": 144.15,
@@ -85,7 +170,9 @@
       "tp2HitAt": null,
       "closedAt": null,
       "closeReason": null,
-      "notifiedEvents": {},
+      "notifiedEvents": {
+        "ISSUED": 1797766125122
+      },
       "_isNew": true
     },
     {
