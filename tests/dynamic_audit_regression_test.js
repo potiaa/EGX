@@ -489,7 +489,7 @@ async function run() {
       fillRect: () => { tradeFillRects++; },
       strokeRect: () => { tradeStrokeRects++; },
       fillText: (txt, x, y) => {
-        if (tightSpyCtx.textAlign === 'right') {
+        if (tightSpyCtx.textAlign === 'right' && /[A-Za-z]/.test(String(txt))) {
           labelPlacements.push({ text: String(txt), y: Number(y) });
         }
       }
@@ -640,9 +640,10 @@ async function run() {
 
     // Verify EGX30 0-decimal index formatting & updateLiveTick wick preservation (?v=26.13)
     {
+      const todayUtcMidnight = Math.floor(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate(), 8, 0, 0) / 1000);
       const idxBars = [
-        { time: Math.floor(new Date('2026-12-14T08:00:00Z').getTime() / 1000), open: 49500.4, high: 49720.8, low: 49410.2, close: 49666.7, volume: 120000000 },
-        { time: Math.floor(new Date('2026-12-15T08:00:00Z').getTime() / 1000), open: 49665.7, high: 49690.4, low: 49510.2, close: 49586.3, volume: 132800000 }
+        { time: todayUtcMidnight - 86400, open: 49500.4, high: 49720.8, low: 49410.2, close: 49666.7, volume: 120000000 },
+        { time: todayUtcMidnight, open: 49665.7, high: 49690.4, low: 49510.2, close: 49586.3, volume: 132800000 }
       ];
       engine.setData(idxBars, true, 'D', 'EGX30');
       assert.strictEqual(candleSeries._opts.priceFormat.precision, 0, 'EGX30 axis priceFormat must use 0 decimals');
@@ -673,6 +674,46 @@ async function run() {
       assert.strictEqual(candleSeries._opts.priceFormat.precision, 2, 'Regular stock COMI must keep 2 decimals');
       engine.setData([{ time: idxBars[0].time, open: 1.234, high: 1.255, low: 1.21, close: 1.245, volume: 50000 }], true, 'D', 'OFH');
       assert.strictEqual(candleSeries._opts.priceFormat.precision, 3, 'Penny stock < 2 EGP must keep 3 decimals');
+    }
+
+    // Verify Unified Monotonic Right Price-Axis Ladder (?v=26.15 — CANA 30.76 vs 31.00 regression)
+    {
+      const mapP = (p) => 400 - (p - 18) * 14; // 30.76 => ~221, 31.00 => ~218, 32.62 => ~195, 33.67 => ~181, 30.19 => ~229, 23.03 => ~330
+      const liveP = 30.76;
+      const liveY = mapP(liveP);
+      const canaBadges = [
+        { kind: 'trade', tag: 'SL', price: 30.19, rawY: mapP(30.19), priceText: '30.19', color: '#ef4444', priority: 1, preferAbove: false },
+        { kind: 'trade', tag: 'E', price: 31.00, rawY: mapP(31.00), priceText: '31.00', color: '#38bdf8', priority: 1, preferAbove: true },
+        { kind: 'pattern', tag: 'P1', price: 23.03, rawY: mapP(23.03), priceText: '23.03', color: '#f43f5e', priority: 2, preferAbove: false },
+        { kind: 'trade', tag: 'T2', price: 33.67, rawY: mapP(33.67), priceText: '33.67', color: '#22c55e', priority: 1, preferAbove: true },
+        { kind: 'alert', tag: '!', price: 30.85, rawY: mapP(30.85), priceText: '30.85', color: '#f59e0b', priority: 3, preferAbove: false },
+        { kind: 'trade', tag: 'T1', price: 32.62, rawY: mapP(32.62), priceText: '32.62', color: '#10b981', priority: 1, preferAbove: true }
+      ];
+      const solved = engine._solveUnifiedAxisLadder(canaBadges, liveP, liveY, 10, 405, true);
+      assert.strictEqual(solved.length, 6, 'All 6 axis badges must be preserved in sorted ladder');
+      for (let i = 0; i < solved.length; i++) {
+        const b = solved[i];
+        if (b.price > liveP) {
+          assert.ok(b.axisY < liveY - 12, `Price ${b.price} MUST stay strictly ABOVE livePrice ${liveP} (axisY=${b.axisY}, liveY=${liveY})`);
+        } else if (b.price < liveP) {
+          assert.ok(b.axisY > liveY + 12, `Price ${b.price} MUST stay strictly BELOW livePrice ${liveP} (axisY=${b.axisY}, liveY=${liveY})`);
+        }
+        if (i > 0) {
+          assert.ok(solved[i - 1].price >= b.price, 'Ladder must be sorted descending by price top-to-bottom');
+          assert.ok(b.axisY - solved[i - 1].axisY >= 11, `Badges ${solved[i - 1].priceText} and ${b.priceText} must not overlap`);
+        }
+      }
+      assert.strictEqual(JSON.stringify(solved.map(x => x.priceText)), JSON.stringify(['33.67', '32.62', '31.00', '30.85', '30.19', '23.03']));
+
+      // Extreme squeeze: 5 prices tightly packed above livePrice near top of chart
+      const tight = [101.0, 100.8, 100.5, 100.3, 100.1].map((p, idx) => ({
+        kind: 'trade', tag: `L${idx}`, price: p, rawY: 96 - idx * 1.5, priceText: p.toFixed(2), color: '#10b981', priority: 1, preferAbove: true
+      }));
+      const solvedTight = engine._solveUnifiedAxisLadder(tight, 100.0, 98, 10, 400, true);
+      for (let i = 0; i < solvedTight.length; i++) {
+        assert.ok(solvedTight[i].axisY < 98, `Extreme squeeze price ${solvedTight[i].price} must remain above liveY`);
+        if (i > 0) assert.ok(solvedTight[i].axisY > solvedTight[i - 1].axisY, 'Extreme squeeze must keep strict Y order');
+      }
     }
 
     // Execute quant-worker.js in Worker sandbox to verify RVOL exclusion + RS prior close

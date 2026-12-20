@@ -1,7 +1,7 @@
 # حالة مزامنة المشروع والتحديثات الأخيرة (Project Sync Status)
 
 **تاريخ آخر تحديث:** 20 ديسمبر 2026  
-**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — محدث بنسخة `?v=26.14` لمنع تغطية الشموع بالمؤشرات مع شريط البيانات الخارجي `#chartOverlaysHud` ومحرك تجنب التصادم الموحد، مبنياً على `?v=26.13` + `?v=26.12` + `?v=26.11` + `992d69b` / `?v=26.10` + `v2_ultimate` `94a864e`)  
+**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — محدث بنسخة `?v=26.15` لسلم محور الأسعار الرأسي الموحّد والمرتب سعرياً حول السعر الحي، مبنياً على `?v=26.14` + `?v=26.13` + `?v=26.12` + `?v=26.11` + `992d69b` / `?v=26.10` + `v2_ultimate` `94a864e`)  
 **المسار الفعلي المعتمد:** `C:\Users\cavo center\Desktop\REA` (ممنوع استخدام OneDrive نهائياً)  
 **النسخة الاحتياطية للاسترجاع للخوارزمية القديمة (`v1`):** `C:\Users\cavo center\Desktop\REA\backups\v1_algorithm_backup` (`BACKUP_MANIFEST.json` + `track_record_before_reset.json` — خارج `GitHub`) | **نسخ المشروع الكبرى:** `C:\Users\cavo center\Desktop\REA_Backups` (`REA_Backup_2026-12-20_f200fe9.zip` — `58.56 MB` / `2,284` ملفاً)  
 **المرجع التاريخي والهندسي الكامل:** [`PLATFORM_HANDOFF_HISTORY.md`](file:///C:/Users/cavo%20center/Desktop/REA/PLATFORM_HANDOFF_HISTORY.md) | **قواعد الاستمرارية:** [`AGENTS.md`](file:///C:/Users/cavo%20center/Desktop/REA/AGENTS.md) | **ملف الإعداد العام:** [`GEMINI.md`](file:///C:/Users/cavo%20center/Desktop/REA/GEMINI.md) | **قائمة متابعة المراجعة:** [`AUDIT_FIX_CHECKLIST.md`](file:///C:/Users/cavo%20center/Desktop/REA/AUDIT_FIX_CHECKLIST.md)
@@ -77,6 +77,10 @@
     - **شريط البيانات الخارجي المدمج (`public/index.html`, `public/style.css`):** إضافة `#chartOverlaysHud` أسفل الشارت مباشرةً بمتغيرات `tokens.css` ومعايير `Hallmark` لحفظ 100% من تفاصيل النماذج (`P1`/`P2`) والسيولة (`L1`..`Δ` والنسبة والمدى) وأنماط الشموع (`PA`) و`VP`/`Heat-Zones`/`SMC`/`Footprint` مع دعم الطي والتمييز التفاعلي على الشارت (قاعدة منع التراجع `#25`).
     - **التحقق الحي:** `7/7` حزم اختبار (`chart_patterns_engine_test` `3/3`, `dynamic_audit_regression_test` `9/9`, `ui_ergonomics_audit` `9/9`, `pro_chart_upgrades_test` `6/6`, `mobile_ohlc_touch_test`, `e2e` `275/275`) وفحص كروم المخصص (`candleOverlaps: 0`, `pairOverlaps: 0`, `overflowX: 0`, `0` أخطاء JS).
     - **تدوير مفتاح `Younit` والنسخة الاحتياطية (`v26.14` — `f200fe9`):** تجديد مفتاح `Younit` (`EgxApi6`) والتحقق من مصادقته (`tokenValid: true`) محلياً وفي خزنة `Render` السحابية تلقائياً؛ وحفظ نسخة احتياطية كاملة ومفحوصة في `C:\Users\cavo center\Desktop\REA_Backups\REA_Backup_2026-12-20_f200fe9.zip` (`58.56 MB` / `2,284` ملفاً / `SKIPPED=0`).
+
+15. **سلم محور الأسعار الرأسي الموحّد والمرتب سعرياً (`?v=26.15` — 20 ديسمبر 2026):**
+    - **مُحلّل الترتيب المقسّم حول السعر الحي (`public/chart-engine.js`, `public/style.css`, `public/index.html`):** `_packMonotonicPartition` و`_solveUnifiedAxisLadder` و`_renderUnifiedAxisLadder` لتوحيد وترتيب جميع شارات المحور (`T2`/`T1`/`E`/`SL`/`BE`, `P1`.., `!`, `OP`) تنازلياً حول `#livePriceScaleBadge` دون أي انقلاب سعري أو تصادم أو تسرب أرقام مقصوصة، مع لوحات `Obsidian` وروابط `S-Curve Bezier` ووسوم مصغرة تكيفية (قاعدة منع التراجع `#26`).
+    - **التحقق:** `7/7` حزم اختبار (`dynamic_audit_regression_test` `9/9`, `e2e` `275/275`) وفحص كروم المخصص (`strictDesc: true`, `noCrossLive: true`, `overflowX: 0`, `0` أخطاء JS).
 
 ---
 

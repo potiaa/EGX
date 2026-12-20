@@ -508,3 +508,23 @@
   - يُمنع تثبيت كبسولات النماذج الكلاسيكية قسراً عند `maxPlotX - pillW - 12` فوق الشموع أو رسم أي نص (`fillText`) على `bgCtx` (`#chartBgOverlayCanvas`) أو رسم أسهم `Price Action` قبل فحص `occupiedRects` أو حذف شريط `#chartOverlaysHud` أو دمج النص العربي والإنجليزي والأرقام في `fillText` واحد داخل كبسولة النماذج على الديسكتوب.
 - **التحقق الشامل (`?v=26.14`):** اجتياز `node -c`، `tests/chart_patterns_engine_test.js` (`3/3` مع فحوصات خريطة العوائق والشريط السفلي)، `tests/dynamic_audit_regression_test.js` (`9/9`)، `tests/ui_ergonomics_audit.js` (`9/9`)، `tests/pro_chart_upgrades_test.js` (`6/6`)، `tests/mobile_ohlc_touch_test.js`، `tests/e2e/runner.js` (`275/275`)، والفحص البصري الحي عبر **نافذة كروم جديدة مخصصة ومغلقة تلقائياً** على `Honor Magic 8 Pro (427×933)` و`Desktop (1440×900)` و`Laptop (1024×768)` لسيناريوهات `CPCI SESSION` و`SNFC D` و`EGX30 D` (`candleOverlaps: 0`, `pairOverlaps: 0`, `overflowX: 0`, `consoleErrors: []`, `pageErrors: []`, وتبديل الطي/الإظهار `ok: true`).
 - **تدوير مفتاح `Younit` والنسخة الاحتياطية الكاملة (`v26.14` — `f200fe9`):** تم تجديد مفتاح `Younit` (`EgxApi6`) والتحقق من مصادقته (`200 OK`, `tokenValid: true`) وتحديثه محلياً (`.env`, `data/younit_config.json`, `data/younit_token_cache.json` غير متتبّعة بـ `Git`) وفي خزنة `Render` السحابية تلقائياً، كما تم إنشاء والتحقق من النسخة الاحتياطية الكاملة للمشروع في `C:\Users\cavo center\Desktop\REA_Backups\REA_Backup_2026-12-20_f200fe9.zip` (`58.56 MB` / `2,284` ملفاً / `SKIPPED=0`).
+
+---
+
+## 16. سلم محور الأسعار الرأسي الموحّد والمرتب سعرياً بتصميم مؤسسي (`?v=26.15` — 2026-12-20)
+
+- **1) السبب الجذري لانقلاب ترتيب الأسعار وتشوّه المحور (`CANA` — `31.00` أسفل `30.76 ▼`):**
+  - في `solveVerticalStack` القديمة، عند دفع `ENTRY (31.00)` للأسفل داخل نطاق تجنّب السعر الحي `30.76`، كان الكود يقفز بها قسراً إلى `avoidY + avoidHalfGap` فتظهر **أسفل** `30.76 ▼`.
+  - كانت شارات النماذج الكلاسيكية (`P1`, `P2`) وتنبيهات السعر (`alertLines`) وخط `افتتاح الجلسة` تُرسم منفصلة عن سلم الصفقة، فتفقد الترتيب الموحّد وتظهر بتصميم غير متجانس مع تسرب أرقام المحور المقصوصة جزئياً (`34.00`, `32.00`, `28.00`) خلفها.
+- **2) الحل الهندسي والتصميمي (`public/chart-engine.js`, `public/style.css`, `public/index.html`):**
+  - **مُحلّل الترتيب المقسّم حول السعر الحي (`_packMonotonicPartition` + `_solveUnifiedAxisLadder`):**
+    - تثبيت السعر الحي (`#livePriceScaleBadge` بارتفاع `18px` موبايل / `19px` ديسكتوب) كمرساة غير متحركة عند إحداثيه الحقيقي `livePriceY`.
+    - تقسيم كل الشارات (`Trade Setup`: `T2`/`T1`/`E`/`SL`/`BE`، `Classical Patterns`: `P1`..، `Alerts`: `!`، `Session Open`: `OP`) إلى قسمين مستقلين: `above[]` (`price > livePrice`) و`below[]` (`price < livePrice`) مع فرز تنازلي صارم داخل كل قسم (`b.price - a.price`) وضغط مرن واسترخاء ثنائي نحو `rawY` لضمان **استحالة انقلاب أي سعر أعلى أسفل السعر الحي أو تصادمه** حتى في الضغط الشديد.
+  - **تصميم موحّد ومبهر (`_renderUnifiedAxisLadder` بدون أي `fillRect`/`strokeRect` على `fgCtx`):**
+    - لوحات خلفية `Obsidian` مدمجة (`rgba(4,8,16,0.96)`) حول كل عنقود شارات متقاربة لإخفاء أرقام المحور المقصوصة جزئياً (`34.00`, `32.00`, `28.00`) مع إبقاء الأرقام البعيدة حادة تماماً.
+    - خطوط ربط منحنية ناعمة (`S-Curve Bezier`) من السعر الحقيقي إلى الشارة المرتبة بدلاً من الخطوط القطرية الحادة.
+    - شارات زجاجية متجانسة مع شريط لوني جانبي متوهج، وأرقام `tabular-nums`، ووسوم مصغرة ذكية (`T2`, `T1`, `E`, `SL`, `BE`, `P1`, `!`, `OP`) تُخفى تلقائياً في الأسعار العريضة `5` خانات على الموبايل الضيق.
+    - تعطيل `axisLabelVisible` للنسخ المكررة من `alertLines` و`sessionRefPriceLine` (مع حفظ خطوطها وعناوينها) لتنضم لنفس السلم المرتب.
+- **قاعدة منع التراجع `#26` (`Monotonic Unified Price-Axis Ladder`):**
+  - يُمنع السماح لأي شارة ذات `price > livePrice` بالهبوط أسفل `livePriceY` أو لأي شارة ذات `price < livePrice` بالصعود أعلاه، ويُمنع فصل شارات النماذج الكلاسيكية أو التنبيهات أو خط افتتاح الجلسة عن `_solveUnifiedAxisLadder`، أو استخدام `fillRect`/`strokeRect` داخل `_renderUnifiedAxisLadder`، أو إعادة تفعيل `axisLabelVisible: true` على `alertLines` أو `sessionRefPriceLine`.
+- **التحقق الشامل (`?v=26.15`):** اجتياز `7/7` حزم اختبار (`node -c`, `dynamic_audit_regression_test.js` `9/9` مع اختبار `CANA` `33.67 > 32.62 > 31.00 > 30.85 > 30.76 > 30.19 > 23.03` واختبار الضغط الشديد وإصلاح تاريخ `idxBars` المتغير لليوم الحالي، `chart_patterns_engine_test.js` `3/3`, `ui_ergonomics_audit.js` `9/9`, `pro_chart_upgrades_test.js` `6/6`, `mobile_ohlc_touch_test.js`, `e2e` `275/275`)، والفحص البصري في **نافذة كروم جديدة مخصصة ومغلقة تلقائياً** على `Honor Magic 8 Pro (427×933)` و`Desktop (1440×900)` لسيناريو `CANA` (`strictDesc: true`, `noCrossLive: true`, `overflowX: 0`, `consoleErrors: []`, `pageErrors: []`, وتأكيد اتصال `Younit Live 0ms`).

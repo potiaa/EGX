@@ -116,3 +116,6 @@
     - محرك `_buildCandleObstacleMap` و`_findClearPillPos` يمنع تداخل كبسولات النماذج والسيولة وأسهم `Price Action` و`VP`/`Heat-Zones`/`SMC`/`Footprint` مع الشموع أو مع بعضها، مع فصل العربي عن الأرقام لمنع تداخل `bidi` ورفع `scaleMargins.top` على الموبايل (`0.16`) وإبقاء `bgCtx` خالياً من النصوص.
     - شريط `#chartOverlaysHud` المدمج أسفل الشارت (بمتغيرات `tokens.css` ومعايير `Hallmark`) يعرض **100%** من بيانات المؤشرات النشطة مع طي/إظهار وتمييز تفاعلي متبادل على الشارت (`7/7` حزم اختبار، `275/275` E2E، وفحص كروم المخصص: `candleOverlaps: 0`, `pairOverlaps: 0`, `overflowX: 0`, `0` أخطاء JS).
     - **تدوير مفتاح `Younit` والنسخة الاحتياطية (`v26.14` — `f200fe9`):** تجديد مفتاح `Younit` (`EgxApi6`) وتأكيد `tokenValid: true` محلياً وفي خزنة `Render`؛ وحفظ النسخة الاحتياطية الكاملة في `C:\Users\cavo center\Desktop\REA_Backups\REA_Backup_2026-12-20_f200fe9.zip` (`58.56 MB` / `2,284` ملفاً).
+
+17. **سلم محور الأسعار الرأسي الموحّد والمرتب سعرياً (`?v=26.15` — 2026-12-20):**
+    - توحيد وترتيب جميع شارات المحور الأيمن (`T2`/`T1`/`E`/`SL`/`BE`, `P1`.., `!`, `OP`) حول مرساة السعر الحي عبر `_solveUnifiedAxisLadder` و`_renderUnifiedAxisLadder` بلوحات `Obsidian` وروابط `S-Curve Bezier` ووسوم مصغرة تكيفية (قاعدة منع التراجع `#26`؛ `7/7` اختبارات، `275/275` E2E، وفحص كروم المخصص: `strictDesc: true`, `noCrossLive: true`, `0` أخطاء JS).

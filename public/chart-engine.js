@@ -1556,6 +1556,7 @@ const CustomChartEngine = {
         });
       } catch (e) {}
       this.sessionLineSeries.setData(formattedCandles.map(c => ({ time: Number(c.time), value: Number(c.close) })));
+      this._sessionRefPriceVal = refOpen > 0 ? Number(refOpen) : 0;
       try {
         if (this.sessionRefPriceLine && typeof this.sessionLineSeries.removePriceLine === 'function') {
           this.sessionLineSeries.removePriceLine(this.sessionRefPriceLine);
@@ -1567,12 +1568,13 @@ const CustomChartEngine = {
             color: 'rgba(148, 163, 184, 0.55)',
             lineWidth: 1,
             lineStyle: (typeof LightweightCharts !== 'undefined' && LightweightCharts.LineStyle) ? LightweightCharts.LineStyle.Dashed : 2,
-            axisLabelVisible: true,
+            axisLabelVisible: false,
             title: 'افتتاح الجلسة'
           });
         }
       } catch (e) {}
     } else {
+      this._sessionRefPriceVal = 0;
       try { this.candleSeries.applyOptions({ visible: true }); } catch (e) {}
       if (this.sessionLineSeries) {
         try {
@@ -6422,10 +6424,10 @@ const CustomChartEngine = {
       if (activeSeries) {
         const line = activeSeries.createPriceLine({
           price: price,
-          color: 'rgba(255, 255, 255, 0.75)',
+          color: 'rgba(245, 158, 11, 0.72)',
           lineWidth: 1,
           lineStyle: LightweightCharts.LineStyle.Dotted,
-          axisLabelVisible: true,
+          axisLabelVisible: false,
           title: '⚠️',
           axisLabelColor: '#ea580c',
           axisLabelTextColor: '#ffffff'
@@ -6794,10 +6796,10 @@ const CustomChartEngine = {
       if (isNaN(numPrice) || numPrice <= 0) return;
       const line = activeSeries.createPriceLine({
         price: numPrice,
-        color: 'rgba(255, 255, 255, 0.75)',
+        color: 'rgba(245, 158, 11, 0.72)',
         lineWidth: 1,
         lineStyle: LightweightCharts.LineStyle.Dotted,
-        axisLabelVisible: true,
+        axisLabelVisible: false,
         title: '⚠️',
         axisLabelColor: '#ea580c',
         axisLabelTextColor: '#ffffff'
@@ -7458,6 +7460,253 @@ const CustomChartEngine = {
     fgCtx.fillText(text, x + pillW * 0.5, y + pillH * 0.5 + 0.4, Math.max(12, pillW - 6));
   },
 
+  _packMonotonicPartition(items, partTop, partBot, preferredPitch, minPitch, prop = 'axisY') {
+    const n = items.length;
+    if (!n) return;
+    const safeTop = Number.isFinite(partTop) ? partTop : 8;
+    const safeBot = Math.max(safeTop, Number.isFinite(partBot) ? partBot : safeTop);
+    if (n === 1) {
+      items[0][prop] = Math.max(safeTop, Math.min(safeBot, items[0].rawY));
+      return;
+    }
+    const avail = Math.max(0, safeBot - safeTop);
+    const pitch = (n - 1) * preferredPitch > avail
+      ? Math.max(minPitch, avail / (n - 1))
+      : preferredPitch;
+
+    // 1. ترتيب من الأعلى للأسفل (الأعلى سعراً فوق دائماً)
+    for (let i = 0; i < n; i++) {
+      let y = Math.max(safeTop, Math.min(safeBot, items[i].rawY));
+      if (i > 0) y = Math.max(y, items[i - 1][prop] + pitch);
+      items[i][prop] = y;
+    }
+
+    // 2. تصحيح الحد السفلي من الأسفل للأعلى لمنع عبور السعر الحي أو حافة المحور
+    if (items[n - 1][prop] > safeBot) {
+      items[n - 1][prop] = safeBot;
+      for (let i = n - 2; i >= 0; i--) {
+        items[i][prop] = Math.min(items[i][prop], items[i + 1][prop] - pitch);
+      }
+    }
+
+    // 3. تقليص المسافات غير اللازمة عند الازدحام الشديد مع حفظ الترتيب الصارم
+    if (items[0][prop] < safeTop) {
+      const tightPitch = avail > 0 ? Math.max(minPitch * 0.85, avail / (n - 1)) : minPitch * 0.85;
+      items[0][prop] = safeTop;
+      for (let i = 1; i < n; i++) {
+        items[i][prop] = items[i - 1][prop] + tightPitch;
+      }
+    }
+
+    // 4. سحب كل شارة لأقرب إحداثي سعري حقيقي (rawY) دون كسر الجيران أو الحدود
+    for (let iter = 0; iter < 2; iter++) {
+      for (let i = 0; i < n; i++) {
+        const lo = i === 0 ? safeTop : (items[i - 1][prop] + pitch);
+        const hi = i === n - 1 ? safeBot : (items[i + 1][prop] - pitch);
+        if (hi >= lo) {
+          items[i][prop] = Math.max(lo, Math.min(hi, items[i].rawY));
+        }
+      }
+    }
+  },
+
+  _solveUnifiedAxisLadder(badges, livePrice, livePriceY, topBound, bottomBound, isMobile) {
+    const valid = (Array.isArray(badges) ? badges : []).filter(b =>
+      b && Number.isFinite(Number(b.price)) && Number(b.price) > 0 && Number.isFinite(Number(b.rawY))
+    );
+    if (!valid.length) return [];
+
+    const badgeH = isMobile ? 14 : 15;
+    const preferredPitch = isMobile ? 15.5 : 17;
+    const minPitch = isMobile ? 13 : 14;
+    const liveHalfGap = isMobile ? 17.5 : 18.5;
+    const byPriceDesc = (a, b) => (Number(b.price) - Number(a.price)) || ((a.priority || 9) - (b.priority || 9));
+
+    const hasLiveAnchor = Number.isFinite(livePrice) && livePrice > 0 && livePriceY != null && Number.isFinite(livePriceY);
+    if (!hasLiveAnchor) {
+      valid.sort(byPriceDesc);
+      this._packMonotonicPartition(valid, topBound, bottomBound, preferredPitch, minPitch, 'axisY');
+      valid.forEach(b => { b.badgeH = badgeH; });
+      return valid;
+    }
+
+    const above = [];
+    const below = [];
+    for (let i = 0; i < valid.length; i++) {
+      const b = valid[i];
+      const diff = Number(b.price) - livePrice;
+      if (diff > 1e-6 || (Math.abs(diff) <= 1e-6 && b.preferAbove)) {
+        above.push(b);
+      } else {
+        below.push(b);
+      }
+    }
+
+    above.sort(byPriceDesc);
+    below.sort(byPriceDesc);
+
+    const aboveCeil = topBound;
+    const aboveFloor = Math.max(topBound, Math.min(bottomBound, livePriceY - liveHalfGap));
+    const belowCeil = Math.min(bottomBound, Math.max(topBound, livePriceY + liveHalfGap));
+    const belowFloor = bottomBound;
+
+    if (above.length) {
+      const maxFitAbove = Math.max(0, aboveFloor - aboveCeil);
+      const effFloor = maxFitAbove < (above.length - 1) * (minPitch * 0.85) ? Math.min(aboveFloor, livePriceY - (isMobile ? 14 : 15)) : aboveFloor;
+      this._packMonotonicPartition(above, Math.min(aboveCeil, effFloor), effFloor, preferredPitch, minPitch, 'axisY');
+    }
+    if (below.length) {
+      this._packMonotonicPartition(below, belowCeil, Math.max(belowCeil, belowFloor), preferredPitch, minPitch, 'axisY');
+    }
+
+    // دمج الترتيب النهائي (من الأعلى سعراً للأسفل) وحساب الارتفاع الفعلي للشارات المتزاحمة
+    const merged = above.concat(below);
+    for (let i = 0; i < merged.length; i++) {
+      let localH = badgeH;
+      if (i > 0) {
+        const gPrev = Math.abs(merged[i].axisY - merged[i - 1].axisY);
+        if (gPrev < localH + 1) localH = Math.max(12, Math.floor(gPrev - 1));
+      }
+      if (i < merged.length - 1) {
+        const gNext = Math.abs(merged[i + 1].axisY - merged[i].axisY);
+        if (gNext < localH + 1) localH = Math.max(12, Math.floor(gNext - 1));
+      }
+      merged[i].badgeH = localH;
+    }
+    return merged;
+  },
+
+  _renderUnifiedAxisLadder(ctx, solvedBadges, w, h, maxPlotX, priceScaleW, isMobile, livePriceY = null) {
+    if (!Array.isArray(solvedBadges) || !solvedBadges.length || priceScaleW < 40) return;
+
+    const axisPillX = maxPlotX + 2;
+    const axisPillW = Math.max(38, priceScaleW - 3);
+    const axisFontSz = isMobile ? 9 : 9.8;
+    const tagFontSz = isMobile ? 7 : 7.5;
+    const liveHalfBand = isMobile ? 9.5 : 10;
+
+    ctx.save();
+    ctx.setLineDash([]);
+
+    // 1. تجميع الشارات المتقاربة في لوحة Obsidian موحّدة لإخفاء أرقام المحور المقصوصة جزئياً (34.00 / 32.00 / 28.00)
+    const clusters = [];
+    for (let i = 0; i < solvedBadges.length; i++) {
+      const b = solvedBadges[i];
+      const top = b.axisY - (b.badgeH || 14) * 0.5;
+      const bot = b.axisY + (b.badgeH || 14) * 0.5;
+      const crossesLive = (curBot, nextTop) => (
+        livePriceY != null && Number.isFinite(livePriceY) &&
+        curBot < (livePriceY + liveHalfBand) && nextTop > (livePriceY - liveHalfBand)
+      );
+      if (clusters.length && (top - clusters[clusters.length - 1].bot) <= 10 && !crossesLive(clusters[clusters.length - 1].bot, top)) {
+        clusters[clusters.length - 1].bot = Math.max(clusters[clusters.length - 1].bot, bot);
+        clusters[clusters.length - 1].count++;
+      } else {
+        clusters.push({ top, bot, count: 1 });
+      }
+    }
+
+    clusters.forEach((cl) => {
+      const padV = cl.count > 1 ? 3 : 2.5;
+      const bx = maxPlotX;
+      const by = Math.max(2, Math.round(cl.top - padV) + 0.5);
+      const bh = Math.min(h - by - 2, Math.round((cl.bot - cl.top) + padV * 2));
+      const bw = Math.max(40, priceScaleW);
+      this._drawPatternRoundedPill(ctx, bx, by, bw, bh, 4);
+      ctx.fillStyle = 'rgba(4, 8, 16, 0.96)';
+      ctx.fill();
+      if (cl.count > 1) {
+        ctx.lineWidth = 0.75;
+        ctx.strokeStyle = 'rgba(148, 176, 212, 0.16)';
+        ctx.stroke();
+      }
+    });
+
+    // 2. خطوط ربط منحنية ناعمة (S-Curve Bezier) من السعر الحقيقي إلى موضع الشارة المرتبة
+    solvedBadges.forEach((b) => {
+      const ay = Math.round(b.axisY) + 0.5;
+      const rawSnap = Math.round(Math.max(4, Math.min(h - 4, b.rawY))) + 0.5;
+      if (Math.abs(ay - rawSnap) < 2) return;
+      const col = b.color || '#38bdf8';
+      ctx.save();
+      ctx.globalAlpha = b.isDimmed ? 0.30 : (b.isFocused ? 0.95 : 0.72);
+      ctx.strokeStyle = this._hexToRgba(col, 0.9);
+      ctx.lineWidth = b.isFocused ? 1.2 : 0.85;
+      ctx.beginPath();
+      ctx.moveTo(maxPlotX - 3, rawSnap);
+      ctx.bezierCurveTo(maxPlotX - 0.5, rawSnap, maxPlotX - 0.5, ay, axisPillX, ay);
+      ctx.stroke();
+      ctx.restore();
+    });
+
+    // 3. رسم الشارات الزجاجية الموحدة (صفر fillRect/strokeRect — مسارات دائرية بالكامل)
+    solvedBadges.forEach((b) => {
+      if (!b.priceText || b.priceText === '--') return;
+      const col = b.color || '#38bdf8';
+      const bh = b.badgeH || (isMobile ? 14 : 15);
+      const ay = Math.round(b.axisY) + 0.5;
+      const py = ay - bh * 0.5;
+
+      ctx.save();
+      ctx.globalAlpha = b.isDimmed ? 0.42 : 1;
+
+      this._drawPatternRoundedPill(ctx, axisPillX, py, axisPillW, bh, 3.5);
+      ctx.fillStyle = b.kind === 'pattern'
+        ? this._hexToRgba(col, b.isFocused ? 0.30 : 0.20)
+        : (b.kind === 'alert' ? 'rgba(245, 158, 11, 0.16)' : 'rgba(8, 13, 22, 0.97)');
+      ctx.fill();
+      if (b.kind !== 'trade') {
+        // طبقة عازلة خفيفة لمنع تسرب أرقام المحور الخلفية عبر الشارة
+        ctx.fillStyle = 'rgba(4, 8, 16, 0.58)';
+        ctx.fill();
+        this._drawPatternRoundedPill(ctx, axisPillX, py, axisPillW, bh, 3.5);
+        ctx.fillStyle = b.kind === 'pattern'
+          ? this._hexToRgba(col, b.isFocused ? 0.30 : 0.20)
+          : (b.kind === 'alert' ? 'rgba(245, 158, 11, 0.18)' : 'rgba(15, 23, 42, 0.65)');
+        ctx.fill();
+      }
+      ctx.lineWidth = b.isFocused ? 1.3 : 0.95;
+      ctx.strokeStyle = this._hexToRgba(col, b.isFocused ? 1 : 0.78);
+      ctx.stroke();
+
+      // شريط لوني متوهج موحّد على الحافة اليسرى لكل شارة
+      this._drawPatternRoundedPill(ctx, axisPillX + 1, py + 2, 2.5, Math.max(4, bh - 4), 1);
+      ctx.fillStyle = col;
+      ctx.fill();
+
+      const priceFont = `700 ${axisFontSz}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+      const tagFont = `800 ${tagFontSz}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+      ctx.font = priceFont;
+      const priceW = Math.ceil(ctx.measureText(b.priceText).width);
+      ctx.font = tagFont;
+      const tagTxt = b.tag ? String(b.tag) : '';
+      const tagW = tagTxt ? Math.ceil(ctx.measureText(tagTxt).width) : 0;
+      const showTag = Boolean(tagTxt && (tagW + priceW + 13) <= axisPillW);
+
+      ctx.direction = 'ltr';
+      ctx.textBaseline = 'middle';
+      if (showTag) {
+        ctx.font = tagFont;
+        ctx.textAlign = 'left';
+        ctx.fillStyle = b.kind === 'pattern' ? '#e6edf7' : col;
+        ctx.fillText(tagTxt, axisPillX + 5.5, ay + 0.3);
+
+        ctx.font = priceFont;
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillText(b.priceText, axisPillX + axisPillW - 3.5, ay + 0.3);
+      } else {
+        ctx.font = priceFont;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillText(b.priceText, axisPillX + axisPillW * 0.5 + 1.5, ay + 0.3, Math.max(20, axisPillW - 6));
+      }
+      ctx.restore();
+    });
+
+    ctx.restore();
+  },
+
   drawVipOverlays(ctx, w, h, bgCtx = null) {
     const activeSeries = this.getActiveMainSeries();
     if (!activeSeries || !this.mainChart) return;
@@ -7466,6 +7715,7 @@ const CustomChartEngine = {
     const zoneCtx = bgCtx || ctx;
     const occupiedTradeYs = [];
     const occupiedAxisYs = [];
+    const axisBadges = [];
     const occupiedRects = [];
     const isMobile = window.innerWidth <= 768;
     const priceScaleW = isMobile ? 62 : 75;
@@ -7475,6 +7725,9 @@ const CustomChartEngine = {
     occupiedRects.push(safeOverlayBox);
     const candleEnv = this._buildCandleObstacleMap(this.candlesData, timeScale, activeSeries, w, h, maxPlotX);
     const hudPayload = { patterns: [], liqZones: [], paList: [], heatZones: [], smc: null, footprint: null, vp: this._lastVpLevels || null };
+    const lastBarForAxis = (this.candlesData && this.candlesData.length) ? this.candlesData[this.candlesData.length - 1] : null;
+    const liveCloseForAxis = lastBarForAxis ? Number(lastBarForAxis.close || 0) : 0;
+    const livePriceYForAxis = liveCloseForAxis > 0 ? activeSeries.priceToCoordinate(liveCloseForAxis) : null;
 
     // A. رسم الصفقة المدمج: بداية دقيقة عند شمعة التوصية + تلاشي ذكي فوق الشموع + مدرج العائد/المخاطرة بالهامش الأيمن
     if (this.activeTradeSetup && this.showTradeSetupOverlay && this.candlesData && this.candlesData.length > 0) {
@@ -7696,10 +7949,12 @@ const CustomChartEngine = {
           const tp2Label = (tp2Base && isTp2Done) ? `${tp2Base} ✓` : tp2Base;
 
           const levels = [];
-          const pushLevel = (key, rawY, priceVal, color, textColor, lineW, dashArr, label) => {
+          const pushLevel = (key, rawY, priceVal, color, textColor, lineW, dashArr, label, tag, preferAbove = false) => {
             if (rawY == null || !Number.isFinite(rawY) || rawY < 4 || rawY > h - 4) return;
             levels.push({
               key,
+              tag,
+              price: Number(priceVal || 0),
               rawY,
               labelY: rawY,
               axisY: rawY,
@@ -7708,14 +7963,15 @@ const CustomChartEngine = {
               textColor,
               lineW,
               dashArr,
-              label
+              label,
+              preferAbove
             });
           };
 
-          if (st.tp2 > 0) pushLevel('tp2', yTp2, st.tp2, '#22c55e', '#4ade80', 1.0, [3, 3], tp2Label);
-          pushLevel('tp1', yTp1, st.tp1, '#10b981', '#34d399', 1.1, [5, 3], tp1Label);
-          pushLevel('sl', ySl, effSlPrice, isBeLocked ? '#f59e0b' : '#ef4444', isBeLocked ? '#fbbf24' : '#fb7185', 1.1, [5, 3], slLabel);
-          pushLevel('entry', yEntry, st.entry, '#38bdf8', '#7dd3fc', 1.25, [], entryLabel);
+          if (st.tp2 > 0) pushLevel('tp2', yTp2, st.tp2, '#22c55e', '#4ade80', 1.0, [3, 3], tp2Label, 'T2', true);
+          pushLevel('tp1', yTp1, st.tp1, '#10b981', '#34d399', 1.1, [5, 3], tp1Label, 'T1', true);
+          pushLevel('sl', ySl, effSlPrice, isBeLocked ? '#f59e0b' : '#ef4444', isBeLocked ? '#fbbf24' : '#fb7185', 1.1, [5, 3], slLabel, isBeLocked ? 'BE' : 'SL', false);
+          pushLevel('entry', yEntry, st.entry, '#38bdf8', '#7dd3fc', 1.25, [], entryLabel, 'E', true);
 
           // رسم خطوط المستويات الأفقية عند إحداثياتها الدقيقة
           levels.forEach((lv) => {
@@ -7732,46 +7988,10 @@ const CustomChartEngine = {
           });
 
           // ترتيب المستويات تصاعدياً حسب Y (الأعلى سعراً فوق والأدنى أسفل) لمنع تقاطع ENTRY و BE
-          levels.sort((a, b) => a.rawY - b.rawY);
-
-          const solveVerticalStack = (items, prop, minPitch, topBound, bottomBound, avoidY = null, avoidHalfGap = 0) => {
-            if (!items.length) return;
-            for (let i = 0; i < items.length; i++) {
-              let y = Math.max(topBound, Math.min(bottomBound, items[i].rawY));
-              if (avoidY != null && Number.isFinite(avoidY) && Math.abs(y - avoidY) < avoidHalfGap) {
-                y = items[i].rawY < avoidY ? (avoidY - avoidHalfGap) : (avoidY + avoidHalfGap);
-              }
-              if (i > 0) {
-                y = Math.max(y, items[i - 1][prop] + minPitch);
-              }
-              if (avoidY != null && Number.isFinite(avoidY) && Math.abs(y - avoidY) < avoidHalfGap) {
-                y = avoidY + avoidHalfGap;
-              }
-              items[i][prop] = y;
-            }
-            if (items[items.length - 1][prop] > bottomBound) {
-              items[items.length - 1][prop] = bottomBound;
-              for (let i = items.length - 2; i >= 0; i--) {
-                let y = Math.min(items[i][prop], items[i + 1][prop] - minPitch);
-                if (avoidY != null && Number.isFinite(avoidY) && Math.abs(y - avoidY) < avoidHalfGap) {
-                  const candidateAbove = avoidY - avoidHalfGap;
-                  if (candidateAbove >= topBound && (i === items.length - 1 || candidateAbove <= items[i + 1][prop] - minPitch)) {
-                    y = candidateAbove;
-                  }
-                }
-                items[i][prop] = Math.max(topBound, y);
-              }
-            }
-          };
-
-          const lastBarForLive = this.candlesData[this.candlesData.length - 1];
-          const liveCloseVal = lastBarForLive ? Number(lastBarForLive.close || 0) : 0;
-          const livePriceY = liveCloseVal > 0 ? activeSeries.priceToCoordinate(liveCloseVal) : null;
+          levels.sort((a, b) => (Number(b.price) - Number(a.price)) || (a.rawY - b.rawY));
 
           const inlinePitch = isMobile ? 16 : 18;
-          const axisPitch = isMobile ? 16 : 17;
-          solveVerticalStack(levels, 'labelY', inlinePitch, 12, Math.max(24, h - 22), null, 0);
-          solveVerticalStack(levels, 'axisY', axisPitch, 10, Math.max(24, h - 24), livePriceY, isMobile ? 18 : 20);
+          this._packMonotonicPartition(levels, 12, Math.max(24, h - 22), inlinePitch, isMobile ? 14 : 15, 'labelY');
 
           // 5. رسم الشارات الزجاجية المدمجة داخل الهامش الأيمن بدون حجب الشموع
           if (lineSpan >= 52) {
@@ -7825,50 +8045,22 @@ const CustomChartEngine = {
             ctx.restore();
           }
 
-          ctx.restore(); // إنهاء قص منطقة الرسم قبل رسم بطاقات الأسعار على المحور الأيمن
+          ctx.restore(); // إنهاء قص منطقة الرسم قبل إضافة بطاقات الأسعار لسلم المحور الموحد
 
-          // 6. رسم بطاقات الأسعار المحاذية بدقة على المحور الأيمن دون تصادم مع السعر الحي
-          ctx.save();
-          const axisPillX = maxPlotX + 2;
-          const axisPillW = Math.max(36, priceScaleW - 4);
-          const axisPillH = isMobile ? 14.5 : 15.5;
-          const axisFontSz = isMobile ? 9.5 : 10.5;
-          ctx.setLineDash([]);
-          ctx.font = `700 ${axisFontSz}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.direction = 'ltr';
-
+          // 6. إدراج مستويات الصفقة داخل سلم المحور الرأسي الموحد (ضمان الترتيب السعري الصارم فوق/أسفل السعر الحي)
           levels.forEach((lv) => {
             if (!lv.priceText || lv.priceText === '--') return;
-            const ay = Math.round(lv.axisY) + 0.5;
-            occupiedAxisYs.push(ay);
-            const rawSnap = Math.round(lv.rawY) + 0.5;
-            if (Math.abs(ay - rawSnap) >= 2.5) {
-              ctx.strokeStyle = hexToRgba(lv.color, 0.7);
-              ctx.lineWidth = 1;
-              ctx.beginPath();
-              ctx.moveTo(maxPlotX - 1, rawSnap);
-              ctx.lineTo(axisPillX, ay);
-              ctx.stroke();
-            }
-
-            const py = ay - axisPillH * 0.5;
-            drawRoundedPill(axisPillX, py, axisPillW, axisPillH, 3.5);
-            ctx.fillStyle = 'rgba(8, 13, 22, 0.96)';
-            ctx.fill();
-            ctx.lineWidth = 1;
-            ctx.strokeStyle = hexToRgba(lv.color, 0.78);
-            ctx.stroke();
-
-            drawRoundedPill(axisPillX + 1, py + 2, 2.5, axisPillH - 4, 1);
-            ctx.fillStyle = lv.color;
-            ctx.fill();
-
-            ctx.fillStyle = '#f8fafc';
-            ctx.fillText(lv.priceText, axisPillX + axisPillW * 0.5 + 1.5, ay + 0.3);
+            axisBadges.push({
+              kind: 'trade',
+              tag: lv.tag,
+              price: lv.price,
+              rawY: lv.rawY,
+              priceText: lv.priceText,
+              color: lv.color,
+              preferAbove: lv.preferAbove,
+              priority: 1
+            });
           });
-          ctx.restore();
         }
       }
     }
@@ -7958,7 +8150,7 @@ const CustomChartEngine = {
     if (this.activeIndicators.vip_chart_patterns && this.candlesData && this.candlesData.length >= 16) {
       hudPayload.patterns = this.drawClassicalPatternsOverlay(
         ctx, zoneCtx, w, h, maxPlotX, priceScaleW, timeScale, activeSeries,
-        occupiedTradeYs, occupiedRects, candleEnv, occupiedAxisYs, safeOverlayBox
+        occupiedTradeYs, occupiedRects, candleEnv, occupiedAxisYs, safeOverlayBox, axisBadges
       ) || [];
     }
 
@@ -8011,6 +8203,53 @@ const CustomChartEngine = {
         this._drawSmartTagPill(ctx, placed.x, placed.y, pillW, pillH, lbl.text, lbl.color, 0.76, tagFont);
       }
       ctx.restore();
+    }
+
+    // D5. جمع تنبيهات السعر وخط افتتاح الجلسة ثم رسم سلم المحور الرأسي الموحّد والمرتب سعرياً بالكامل
+    if (Array.isArray(this.alertLines) && this.alertLines.length) {
+      this.alertLines.forEach((a) => {
+        const p = Number(a && a.price != null ? a.price : a);
+        if (!(p > 0)) return;
+        const ay = activeSeries.priceToCoordinate(p);
+        if (ay == null || !Number.isFinite(ay) || ay < 4 || ay > h - 4) return;
+        axisBadges.push({
+          kind: 'alert',
+          tag: '!',
+          price: p,
+          rawY: ay,
+          priceText: this.formatChartPrice(p),
+          color: '#f59e0b',
+          preferAbove: false,
+          priority: 3
+        });
+      });
+    }
+    if (this._sessionRefPriceVal > 0 && this.sessionLineSeries && activeSeries === this.sessionLineSeries) {
+      const oy = activeSeries.priceToCoordinate(this._sessionRefPriceVal);
+      if (oy != null && Number.isFinite(oy) && oy >= 4 && oy <= h - 4) {
+        axisBadges.push({
+          kind: 'open',
+          tag: 'OP',
+          price: this._sessionRefPriceVal,
+          rawY: oy,
+          priceText: this.formatChartPrice(this._sessionRefPriceVal),
+          color: '#94a3b8',
+          preferAbove: false,
+          priority: 4
+        });
+      }
+    }
+    if (axisBadges.length > 0) {
+      const sortedAxis = this._solveUnifiedAxisLadder(
+        axisBadges,
+        liveCloseForAxis,
+        livePriceYForAxis,
+        isMobile ? 10 : 10,
+        Math.max(24, h - (isMobile ? 26 : 24)),
+        isMobile
+      );
+      sortedAxis.forEach((b) => occupiedAxisYs.push(b.axisY));
+      this._renderUnifiedAxisLadder(ctx, sortedAxis, w, h, maxPlotX, priceScaleW, isMobile, livePriceYForAxis);
     }
 
     // تحديث شريط البيانات الخارجي أسفل الشارت بدون أي تغطية للشموع
@@ -8610,7 +8849,7 @@ const CustomChartEngine = {
     return Math.min(Math.max(48, Math.round(h * 0.42)), top);
   },
 
-  drawClassicalPatternsOverlay(fgCtx, zoneCtx, w, h, maxPlotX, priceScaleW, timeScale, activeSeries, occupiedTradeYs = [], occupiedRects = [], candleEnv = null, occupiedAxisYs = [], safeOverlayBox = null) {
+  drawClassicalPatternsOverlay(fgCtx, zoneCtx, w, h, maxPlotX, priceScaleW, timeScale, activeSeries, occupiedTradeYs = [], occupiedRects = [], candleEnv = null, occupiedAxisYs = [], safeOverlayBox = null, axisBadges = null) {
     const cfg = this.getIndicatorSettings('vip_chart_patterns');
     const patterns = this.computeClassicalPatternsCached(this.candlesData, cfg);
     if (!patterns.length) return [];
@@ -9079,42 +9318,36 @@ const CustomChartEngine = {
       }
       fgCtx.restore();
 
-      // 3. بطاقة سعر المستهدف على حافة المحور الأيمن مع تجنب البطاقة الحية وبطاقات الصفقة وتدريجات المحور
+      // 3. إدراج سعر المستهدف ضمن سلم المحور الرأسي الموحّد والمرتب سعرياً (مع احتياطي آمن عند الاستدعاء المعزول)
       if (cfg.showTargets !== false && priceScaleW >= 40) {
-        const badgeW = Math.max(42, priceScaleW - 4);
-        const badgeH = isMobile ? 15 : 16;
-        const minAxisY = 22;
-        const maxAxisY = Math.max(minAxisY + 4, h - badgeH - 22);
-        let badgeY = Math.max(minAxisY, Math.min(maxAxisY, yTarg - badgeH * 0.5));
-        const axisCollides = (by) => {
-          const mid = by + badgeH * 0.5;
-          if (liveBadgeY != null && Math.abs(mid - liveBadgeY) < 19) return true;
-          for (const prevMid of placedAxisBadgeYs) {
-            if (Math.abs(mid - prevMid) < 18) return true;
-          }
-          return false;
-        };
-        if (axisCollides(badgeY)) {
-          for (let step = 1; step <= 12; step++) {
-            const dn = badgeY + step * 10;
-            if (dn <= maxAxisY && !axisCollides(dn)) { badgeY = dn; break; }
-            const up = badgeY - step * 10;
-            if (up >= minAxisY && !axisCollides(up)) { badgeY = up; break; }
-          }
+        if (Array.isArray(axisBadges)) {
+          axisBadges.push({
+            kind: 'pattern',
+            tag: patCode,
+            price: Number(pat.targetPrice || 0),
+            rawY: yTarg,
+            priceText: targetStr,
+            color: dirCol,
+            isDimmed,
+            isFocused,
+            preferAbove: isBull,
+            priority: 2
+          });
+        } else {
+          const singleSolved = this._solveUnifiedAxisLadder([{
+            kind: 'pattern',
+            tag: patCode,
+            price: Number(pat.targetPrice || 0),
+            rawY: yTarg,
+            priceText: targetStr,
+            color: dirCol,
+            isDimmed,
+            isFocused,
+            preferAbove: isBull,
+            priority: 2
+          }], lastPrice, liveBadgeY, 12, Math.max(24, h - 24), isMobile);
+          this._renderUnifiedAxisLadder(fgCtx, singleSolved, w, h, maxPlotX, priceScaleW, isMobile, liveBadgeY);
         }
-        placedAxisBadgeYs.push(badgeY + badgeH * 0.5);
-        fgCtx.save();
-        fgCtx.globalAlpha = isDimmed ? 0.45 : 1;
-        this._drawPatternRoundedPill(fgCtx, maxPlotX + 2, badgeY, badgeW, badgeH, 3);
-        fgCtx.fillStyle = dirCol;
-        fgCtx.fill();
-        fgCtx.direction = 'ltr';
-        fgCtx.textAlign = 'center';
-        fgCtx.textBaseline = 'middle';
-        fgCtx.font = `700 ${isMobile ? 9 : 9.5}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
-        fgCtx.fillStyle = '#020408';
-        fgCtx.fillText(targetStr, maxPlotX + 2 + badgeW * 0.5, badgeY + badgeH * 0.5 + 0.5);
-        fgCtx.restore();
       }
     }
     return hudPatterns;

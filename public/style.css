@@ -7858,7 +7858,7 @@ body {
   }
 }
 
-/* Impressive Current Price Scale Badge on Right Axis */
+/* Impressive Current Price Scale Badge on Right Axis (Unified Ladder Anchor) */
 .live-price-scale-badge {
   position: absolute;
   right: 1px;
@@ -7870,14 +7870,15 @@ body {
   align-items: center;
   justify-content: center;
   gap: 3px;
-  height: 20px;
+  height: 19px;
   padding: 0 4px;
   border-radius: 4px 0 0 4px;
   font-family: var(--font-mono, monospace);
-  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
   font-weight: 800;
   color: var(--ink-primary);
-  letter-spacing: 0.15px;
+  letter-spacing: 0.1px;
   transition: background-color var(--dur-micro) var(--ease-out), box-shadow var(--dur-micro) var(--ease-out);
   will-change: top;
 }
@@ -8153,9 +8154,9 @@ body {
   }
 
   .live-price-scale-badge {
-    height: 19px !important;
-    font-size: 10px !important;
-    padding: 0 4px !important;
+    height: 18px !important;
+    font-size: 9.5px !important;
+    padding: 0 3px !important;
   }
 
   .btn-scroll-realtime {
