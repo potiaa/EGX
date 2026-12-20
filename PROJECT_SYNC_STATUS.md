@@ -1,7 +1,7 @@
 # حالة مزامنة المشروع والتحديثات الأخيرة (Project Sync Status)
 
-**تاريخ آخر تحديث:** 15 ديسمبر 2026  
-**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — محدث بنسخة `?v=26.13` لإصلاح نوافذ المؤشرات وإعداداتها داخل حدود الشاشة + توحيد أسعار المؤشرات بدون كسور عشرية + حماية ذيول الشمعة الحالية، مبنياً على `?v=26.12` + `?v=26.11` + `992d69b` / `?v=26.10` + `v2_ultimate` `94a864e`)  
+**تاريخ آخر تحديث:** 20 ديسمبر 2026  
+**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — محدث بنسخة `?v=26.14` لمنع تغطية الشموع بالمؤشرات مع شريط البيانات الخارجي `#chartOverlaysHud` ومحرك تجنب التصادم الموحد، مبنياً على `?v=26.13` + `?v=26.12` + `?v=26.11` + `992d69b` / `?v=26.10` + `v2_ultimate` `94a864e`)  
 **المسار الفعلي المعتمد:** `C:\Users\cavo center\Desktop\REA` (ممنوع استخدام OneDrive نهائياً)  
 **النسخة الاحتياطية للاسترجاع للخوارزمية القديمة (`v1`):** `C:\Users\cavo center\Desktop\REA\backups\v1_algorithm_backup` (`BACKUP_MANIFEST.json` + `track_record_before_reset.json` — خارج `GitHub`) | **نسخ المشروع الكبرى:** `C:\Users\cavo center\Desktop\REA_Backups` (`REA_Backup_2026-12-15_6064e05.zip` — `53.23 MB` / `2,283` ملفاً)  
 **المرجع التاريخي والهندسي الكامل:** [`PLATFORM_HANDOFF_HISTORY.md`](file:///C:/Users/cavo%20center/Desktop/REA/PLATFORM_HANDOFF_HISTORY.md) | **قواعد الاستمرارية:** [`AGENTS.md`](file:///C:/Users/cavo%20center/Desktop/REA/AGENTS.md) | **ملف الإعداد العام:** [`GEMINI.md`](file:///C:/Users/cavo%20center/Desktop/REA/GEMINI.md) | **قائمة متابعة المراجعة:** [`AUDIT_FIX_CHECKLIST.md`](file:///C:/Users/cavo%20center/Desktop/REA/AUDIT_FIX_CHECKLIST.md)
@@ -71,6 +71,11 @@
 13. **نوافذ المؤشرات، توحيد أسعار المؤشرات بدون كسور عشرية، وحماية ذيول الشمعة الحالية (`?v=26.13` — 15 ديسمبر 2026):**
     - **نوافذ وقوائم المؤشرات (`public/app.js`, `public/style.css`, `public/index.html`):** نقل `#tvIndDropdownMenu` إلى `document.body` في `positionIndicatorsDropdownMenu()` لتلافي قص `backdrop-filter` وإبقاؤها بـ `340px` داخل أي شاشة، وضبط `#indicatorsModal` و`#indicatorSettingsModal` (`94dvw`, `84dvh`, `z-index: 100002`, `flex-wrap`) على الديسكتوب وموبايل `Honor Magic 8 Pro 427×933`.
     - **توحيد المؤشرات المصرية بدون كسور وحماية الذيول (`server.js`, `public/app.js`, `public/chart-engine.js`):** توحيد `getLiveIndexQuote` و`/api/stocks` و`/api/market-summary` عبر `YounitEngine.indicesStats` أولاً ومزامنتها بالواجهة (`syncActiveIndexChartFromHighlightCards`)، وإلغاء الكسور العشرية للمؤشرات المصرية في المحور و`#livePriceScaleBadge` و`OHLC` والشارت مع الحفاظ التام على الذيول في `updateLiveTick` و`enrichCandlesWithHalanRealtime` (قاعدة منع التراجع `#24`).
+
+14. **منع تغطية الشموع بالمؤشرات دون فقد أي معلومات (`?v=26.14` — 20 ديسمبر 2026):**
+    - **محرك تجنّب الشموع الموحد (`public/chart-engine.js`):** بناء `_buildCandleObstacleMap` و`_findClearPillPos` وترتيب أولويات الرسم (النماذج الكلاسيكية ← السيولة ← أنماط الشموع ← `VP`/`Heat-Zones`/`SMC`/`Footprint`)، وإلغاء التثبيت القسري للكبسولات فوق آخر شموع، وفحص التصادم قبل رسم أسهم `Price Action`، وفصل العربي عن الأرقام لمنع تداخل `bidi` في كبسولات النماذج، ورفع `scaleMargins.top` على الموبايل إلى `0.16` مع إبقاء `bgCtx` خالياً من النصوص.
+    - **شريط البيانات الخارجي المدمج (`public/index.html`, `public/style.css`):** إضافة `#chartOverlaysHud` أسفل الشارت مباشرةً بمتغيرات `tokens.css` ومعايير `Hallmark` لحفظ 100% من تفاصيل النماذج (`P1`/`P2`) والسيولة (`L1`..`Δ` والنسبة والمدى) وأنماط الشموع (`PA`) و`VP`/`Heat-Zones`/`SMC`/`Footprint` مع دعم الطي والتمييز التفاعلي على الشارت (قاعدة منع التراجع `#25`).
+    - **التحقق الحي:** `7/7` حزم اختبار (`chart_patterns_engine_test` `3/3`, `dynamic_audit_regression_test` `9/9`, `ui_ergonomics_audit` `9/9`, `pro_chart_upgrades_test` `6/6`, `mobile_ohlc_touch_test`, `e2e` `275/275`) وفحص كروم المخصص (`candleOverlaps: 0`, `pairOverlaps: 0`, `overflowX: 0`, `0` أخطاء JS).
 
 ---
 

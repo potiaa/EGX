@@ -181,6 +181,11 @@ const CustomChartEngine = {
   currentSymbol: ((typeof localStorage !== 'undefined' && localStorage.getItem('egx_last_symbol')) ? localStorage.getItem('egx_last_symbol') : 'COMI').replace(/^EGX:/i, '').replace(/\.CA$/i, '').trim().toUpperCase(),
   isReadyForTicks: false,
   isLegendCollapsed: localStorage.getItem('egx_legend_collapsed') === '1',
+  isOverlaysHudCollapsed: (typeof localStorage !== 'undefined' && localStorage.getItem('egx_overlays_hud_collapsed') === '1'),
+  _lastOverlaysHudSig: '',
+  _highlightedOverlay: null,
+  _lastVpLevels: null,
+  _vpDrawLabels: null,
   isLeftToolbarCollapsed: localStorage.getItem('egx_left_tb_collapsed') === '1',
   customMainHeight: parseInt(localStorage.getItem('egx_chart_main_height')) || null,
   customSubHeight: parseInt(localStorage.getItem('egx_chart_sub_height')) || null,
@@ -445,7 +450,7 @@ const CustomChartEngine = {
         borderColor: '#1a2846',
         minimumWidth: window.innerWidth <= 768 ? 62 : 75,
         scaleMargins: {
-          top: 0.08,
+          top: window.innerWidth <= 768 ? 0.16 : 0.08,
           bottom: 0.22,
         },
       },
@@ -1676,9 +1681,10 @@ const CustomChartEngine = {
       }
       if (!appliedManualBounds) {
         try {
+          const mobTopMargin = (typeof window !== 'undefined' && window.innerWidth <= 768) ? 0.16 : 0.08;
           this.mainChart.priceScale('right').applyOptions({
             autoScale: true,
-            scaleMargins: { top: 0.08, bottom: 0.22 }
+            scaleMargins: { top: mobTopMargin, bottom: 0.22 }
           });
         } catch (e) {}
         try {
@@ -3722,8 +3728,37 @@ const CustomChartEngine = {
   toggleVolumeProfile() {
     this.isVolumeProfileActive = !this.isVolumeProfileActive;
     localStorage.setItem('egx_vol_profile', this.isVolumeProfileActive ? '1' : '0');
+    if (!this.isVolumeProfileActive) {
+      this._lastVpLevels = null;
+      this._vpDrawLabels = null;
+    }
     const btn = document.getElementById('btnToggleVolProfile');
     if (btn) btn.classList.toggle('active', this.isVolumeProfileActive);
+    this.redrawCanvas();
+  },
+
+  toggleOverlaysHudCollapse() {
+    this.isOverlaysHudCollapsed = !this.isOverlaysHudCollapsed;
+    try { localStorage.setItem('egx_overlays_hud_collapsed', this.isOverlaysHudCollapsed ? '1' : '0'); } catch (e) {}
+    this._lastOverlaysHudSig = '';
+    this.redrawCanvas();
+  },
+
+  setHighlightedOverlay(type = null, index = -1) {
+    const next = (type && index >= 0) ? { type, index } : null;
+    const prev = this._highlightedOverlay;
+    if ((prev === null && next === null) || (prev && next && prev.type === next.type && prev.index === next.index)) return;
+    this._highlightedOverlay = next;
+    try {
+      const hudEl = typeof document !== 'undefined' ? document.getElementById('chartOverlaysHud') : null;
+      if (hudEl && typeof hudEl.querySelectorAll === 'function') {
+        hudEl.querySelectorAll('.coh-chip').forEach(ch => {
+          const ct = ch.getAttribute('data-ov-type');
+          const ci = Number(ch.getAttribute('data-ov-idx'));
+          ch.classList.toggle('is-active', Boolean(next && ct === next.type && ci === next.index));
+        });
+      }
+    } catch (e) {}
     this.redrawCanvas();
   },
 
@@ -3755,9 +3790,10 @@ const CustomChartEngine = {
       } else {
         this.mainChart.timeScale().scrollToRealTime();
       }
+      const mobTopMargin = (typeof window !== 'undefined' && window.innerWidth <= 768) ? 0.16 : 0.08;
       this.mainChart.priceScale('right').applyOptions({
         autoScale: true,
-        scaleMargins: { top: 0.08, bottom: 0.22 }
+        scaleMargins: { top: mobTopMargin, bottom: 0.22 }
       });
       this.saveChartViewPrefs({ autoScale: true, scrollPos: 0 });
       const btn = document.getElementById('btnScrollRealTime');
@@ -4893,9 +4929,12 @@ const CustomChartEngine = {
     const bgCtx = bgCanvas ? bgCanvas.getContext('2d') : null;
     if (bgCtx) bgCtx.clearRect(0, 0, w, h);
 
-    // 1. رسم بروفايل الحجم والسيولة الأفقي خلف الشموع مباشرةً
+    // 1. رسم بروفايل الحجم والسيولة الأفقي خلف الشموع مباشرةً (مع تأجيل التسميات لمحرك منع التصادم)
+    this._vpDrawLabels = null;
     if (this.isVolumeProfileActive) {
-      this.drawVolumeProfile(bgCtx || ctx, w, h);
+      this.drawVolumeProfile(bgCtx || ctx, w, h, true);
+    } else {
+      this._lastVpLevels = null;
     }
     this.drawVipOverlays(ctx, w, h, bgCtx);
 
@@ -6466,7 +6505,7 @@ const CustomChartEngine = {
   },
 
   // رسم بروفايل الحجم والسيولة الأفقي (Volume Profile / POC) — مدعوم من Worker
-  drawVolumeProfile(ctx, w, h) {
+  drawVolumeProfile(ctx, w, h, deferLabels = false) {
     const activeSeries = this.getActiveMainSeries();
     if (!this.candlesData || this.candlesData.length < 5 || !this.mainChart || !activeSeries) return;
 
@@ -6538,6 +6577,11 @@ const CustomChartEngine = {
     const priceScaleW = (typeof window !== 'undefined' && window.innerWidth <= 768) ? 62 : 75;
     const maxPlotW = Math.max(40, w - priceScaleW);
     const maxBarW = Math.min(180, w * 0.28);
+    const pocPrice = minPrice + (pocIdx + 0.5) * step;
+    const vahPrice = minPrice + (vahIdx + 1) * step;
+    const valPrice = minPrice + valIdx * step;
+    this._lastVpLevels = { poc: pocPrice, vah: vahPrice, val: valPrice };
+    const deferredLabels = [];
 
     ctx.save();
     for (let i = 0; i < binsCount; i++) {
@@ -6554,44 +6598,56 @@ const CustomChartEngine = {
       const isPoc = (i === pocIdx);
       const inValueArea = typeof valIdx === 'number' && typeof vahIdx === 'number' && i >= valIdx && i <= vahIdx;
       if (isPoc) {
-        ctx.fillStyle = 'rgba(245, 158, 11, 0.78)';
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.50)';
       } else if (inValueArea) {
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.34)';
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.20)';
       } else {
-        ctx.fillStyle = 'rgba(148, 163, 184, 0.14)';
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.10)';
       }
 
       ctx.fillRect(maxPlotW - barW, barY, barW, barH);
 
       // خط مستوى الـ POC الممتد بعرض الشارت
       if (isPoc) {
-        ctx.strokeStyle = '#f59e0b';
-        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = 'rgba(245, 158, 11, 0.72)';
+        ctx.lineWidth = 1.25;
         ctx.setLineDash([4, 4]);
         ctx.beginPath();
         ctx.moveTo(0, barY + barH / 2);
         ctx.lineTo(maxPlotW, barY + barH / 2);
         ctx.stroke();
 
-        ctx.font = 'bold 10px Inter, sans-serif';
-        ctx.fillStyle = '#fbbf24';
-        ctx.fillText(`POC: ${this.formatChartPrice(binBottomPrice + step * 0.5)}`, Math.max(6, maxPlotW - 85), barY - 2);
+        const pocLbl = `POC ${this.formatChartPrice(pocPrice)}`;
+        if (deferLabels) {
+          deferredLabels.push({ text: pocLbl, y: barY + barH / 2, color: '#fbbf24' });
+        } else {
+          ctx.font = 'bold 10px Inter, sans-serif';
+          ctx.fillStyle = '#fbbf24';
+          ctx.fillText(pocLbl, Math.max(6, maxPlotW - 85), barY - 2);
+        }
       } else if (i === vahIdx || i === valIdx) {
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
-        ctx.lineWidth = 1;
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.36)';
+        ctx.lineWidth = 0.9;
         ctx.setLineDash([3, 5]);
         const lineY = i === vahIdx ? barY : (barY + barH);
         ctx.beginPath();
         ctx.moveTo(Math.max(0, maxPlotW - maxBarW - 30), lineY);
         ctx.lineTo(maxPlotW, lineY);
         ctx.stroke();
-        ctx.font = '600 9px Inter, sans-serif';
-        ctx.fillStyle = 'rgba(125, 211, 252, 0.85)';
         const lbl = i === vahIdx ? `VAH ${this.formatChartPrice(binTopPrice)}` : `VAL ${this.formatChartPrice(binBottomPrice)}`;
-        ctx.fillText(lbl, Math.max(6, maxPlotW - maxBarW - 27), i === vahIdx ? (lineY - 2) : (lineY + 9));
+        if (deferLabels) {
+          deferredLabels.push({ text: lbl, y: lineY, color: '#7dd3fc' });
+        } else {
+          ctx.font = '600 9px Inter, sans-serif';
+          ctx.fillStyle = 'rgba(125, 211, 252, 0.85)';
+          ctx.fillText(lbl, Math.max(6, maxPlotW - maxBarW - 27), i === vahIdx ? (lineY - 2) : (lineY + 9));
+        }
       }
     }
     ctx.restore();
+    if (deferLabels) {
+      this._vpDrawLabels = deferredLabels;
+    }
   },
 
   // حفظ واستعادة الرسومات بحسب رمز السهم
@@ -7249,6 +7305,159 @@ const CustomChartEngine = {
     };
   },
 
+  _getOverlaySafeBox(isMobile, w, h, maxPlotX) {
+    let x1 = 0;
+    let y1 = 0;
+    let x2 = Math.min(maxPlotX, isMobile ? Math.round(maxPlotX * 0.96) : Math.round(Math.min(maxPlotX * 0.62, 520)));
+    let y2 = isMobile ? 74 : 52;
+    try {
+      const ov = typeof document !== 'undefined' ? document.getElementById('tvCanvasOverlay') : null;
+      if (ov && ov.offsetHeight > 0) {
+        const left = Number(ov.offsetLeft || 0);
+        const top = Number(ov.offsetTop || 8);
+        const ow = Number(ov.offsetWidth || 0);
+        const oh = Number(ov.offsetHeight || 0);
+        x1 = Math.max(0, left - 4);
+        y1 = 0;
+        if (ow > 0) x2 = Math.min(maxPlotX, left + ow + 6);
+        y2 = Math.max(y2, top + oh + 6);
+      }
+    } catch (e) {}
+    y2 = Math.min(Math.max(46, Math.round(h * 0.40)), y2);
+    return { x1, y1, x2, y2 };
+  },
+
+  _buildCandleObstacleMap(candles, timeScale, activeSeries, w, h, maxPlotX) {
+    const colW = 6;
+    const nBuckets = Math.max(2, Math.ceil(maxPlotX / colW) + 2);
+    const minY = new Float32Array(nBuckets);
+    const maxY = new Float32Array(nBuckets);
+    for (let i = 0; i < nBuckets; i++) {
+      minY[i] = Infinity;
+      maxY[i] = -Infinity;
+    }
+    if (!Array.isArray(candles) || !candles.length || !timeScale || !activeSeries) {
+      return { colW, nBuckets, minY, maxY, lastCandleX: -1, globalMinY: h, globalMaxY: 0, hasCandles: false };
+    }
+
+    let visFrom = 0;
+    let visTo = candles.length - 1;
+    try {
+      const vr = timeScale.getVisibleLogicalRange && timeScale.getVisibleLogicalRange();
+      if (vr && Number.isFinite(vr.from) && Number.isFinite(vr.to)) {
+        visFrom = Math.max(0, Math.floor(vr.from) - 2);
+        visTo = Math.min(candles.length - 1, Math.ceil(vr.to) + 2);
+      }
+    } catch (e) {}
+
+    const isLineMode = Boolean(this.sessionLineSeries && activeSeries === this.sessionLineSeries);
+    const barStep = Math.max(4, Math.min(28, Number(this.savedBarSpacing || 10)));
+    const halfSpan = Math.max(4, Math.min(16, barStep * 0.55));
+    const vPad = isLineMode ? 7 : 5;
+    let lastCandleX = -1;
+    let globalMinY = h;
+    let globalMaxY = 0;
+    let hasCandles = false;
+
+    for (let i = visFrom; i <= visTo; i++) {
+      const c = candles[i];
+      if (!c) continue;
+      let cx = timeScale.logicalToCoordinate ? timeScale.logicalToCoordinate(i) : null;
+      if (cx == null && timeScale.timeToCoordinate) cx = timeScale.timeToCoordinate(c.time);
+      if (cx == null || !Number.isFinite(cx) || cx < -24 || cx > maxPlotX + 24) continue;
+
+      if (cx > lastCandleX) lastCandleX = cx;
+      const hiVal = isLineMode ? Number(c.close || 0) : Math.max(Number(c.high || 0), Number(c.open || 0), Number(c.close || 0));
+      const loVal = isLineMode ? Number(c.close || 0) : Math.min(Number(c.low || 0), Number(c.open || 0), Number(c.close || 0));
+      if (!(hiVal > 0 && loVal > 0)) continue;
+
+      const yHi = activeSeries.priceToCoordinate(hiVal);
+      const yLo = activeSeries.priceToCoordinate(loVal);
+      if (yHi == null || yLo == null || !Number.isFinite(yHi) || !Number.isFinite(yLo)) continue;
+
+      const topY = Math.min(yHi, yLo) - vPad;
+      const botY = Math.max(yHi, yLo) + vPad;
+      if (cx >= -4 && cx <= maxPlotX + 4) {
+        if (topY < globalMinY) globalMinY = topY;
+        if (botY > globalMaxY) globalMaxY = botY;
+        hasCandles = true;
+      }
+      const b0 = Math.max(0, Math.floor((cx - halfSpan) / colW));
+      const b1 = Math.min(nBuckets - 1, Math.floor((cx + halfSpan) / colW));
+      for (let b = b0; b <= b1; b++) {
+        if (topY < minY[b]) minY[b] = topY;
+        if (botY > maxY[b]) maxY[b] = botY;
+      }
+    }
+
+    return { colW, nBuckets, minY, maxY, lastCandleX, globalMinY, globalMaxY, hasCandles };
+  },
+
+  _rectHitsCandles(rect, env, pad = 2) {
+    if (!env || !env.hasCandles || !rect) return false;
+    const b0 = Math.max(0, Math.floor((rect.x1 - pad) / env.colW));
+    const b1 = Math.min(env.nBuckets - 1, Math.floor((rect.x2 + pad) / env.colW));
+    const y1 = rect.y1 - pad;
+    const y2 = rect.y2 + pad;
+    for (let b = b0; b <= b1; b++) {
+      if (env.minY[b] <= y2 && env.maxY[b] >= y1) return true;
+    }
+    return false;
+  },
+
+  _rectHitsRects(rect, rects, pad = 2) {
+    if (!Array.isArray(rects) || !rect) return false;
+    const x1 = rect.x1 - pad;
+    const y1 = rect.y1 - pad;
+    const x2 = rect.x2 + pad;
+    const y2 = rect.y2 + pad;
+    for (let i = 0; i < rects.length; i++) {
+      const r = rects[i];
+      if (!r) continue;
+      if (x1 < r.x2 && x2 > r.x1 && y1 < r.y2 && y2 > r.y1) return true;
+    }
+    return false;
+  },
+
+  _findClearPillPos(candidates, pillW, pillH, env, occupiedRects, maxPlotX, safeTopY, safeBotY, avoidCandles = true, pad = 2) {
+    let minX = 4;
+    try {
+      const tb = typeof document !== 'undefined' ? document.getElementById('chartLeftToolbar') : null;
+      if (tb && !this.isLeftToolbarCollapsed && tb.offsetWidth > 0 && !(tb.classList && tb.classList.contains('collapsed'))) {
+        minX = Math.max(4, Math.min(Math.round(maxPlotX * 0.25), (tb.offsetLeft || 8) + tb.offsetWidth + 4));
+      }
+    } catch (e) {}
+    const maxX = Math.max(minX, maxPlotX - pillW - 4);
+    const minY = Math.max(4, safeTopY);
+    const maxY = Math.max(minY, safeBotY - pillH);
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i];
+      if (!c || !Number.isFinite(c.x) || !Number.isFinite(c.y)) continue;
+      const x = Math.round(Math.max(minX, Math.min(maxX, c.x)));
+      const y = Math.round(Math.max(minY, Math.min(maxY, c.y)));
+      const rect = { x1: x, y1: y, x2: x + pillW, y2: y + pillH };
+      if (this._rectHitsRects(rect, occupiedRects, pad)) continue;
+      if (avoidCandles && this._rectHitsCandles(rect, env, pad)) continue;
+      return { x, y, rect, mode: c.mode || 'auto' };
+    }
+    return null;
+  },
+
+  _drawSmartTagPill(fgCtx, x, y, pillW, pillH, text, color, bgAlpha = 0.78, fontSpec = '700 9.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace') {
+    this._drawPatternRoundedPill(fgCtx, x, y, pillW, pillH, 4);
+    fgCtx.fillStyle = `rgba(6, 10, 18, ${bgAlpha})`;
+    fgCtx.fill();
+    fgCtx.lineWidth = 0.9;
+    fgCtx.strokeStyle = this._hexToRgba(color, 0.62);
+    fgCtx.stroke();
+    fgCtx.direction = 'ltr';
+    fgCtx.textAlign = 'center';
+    fgCtx.textBaseline = 'middle';
+    fgCtx.font = fontSpec;
+    fgCtx.fillStyle = color;
+    fgCtx.fillText(text, x + pillW * 0.5, y + pillH * 0.5 + 0.4, Math.max(12, pillW - 6));
+  },
+
   drawVipOverlays(ctx, w, h, bgCtx = null) {
     const activeSeries = this.getActiveMainSeries();
     if (!activeSeries || !this.mainChart) return;
@@ -7256,10 +7465,16 @@ const CustomChartEngine = {
 
     const zoneCtx = bgCtx || ctx;
     const occupiedTradeYs = [];
+    const occupiedAxisYs = [];
+    const occupiedRects = [];
     const isMobile = window.innerWidth <= 768;
     const priceScaleW = isMobile ? 62 : 75;
     const maxPlotX = Math.max(40, w - priceScaleW);
     const timeScale = this.mainChart.timeScale();
+    const safeOverlayBox = this._getOverlaySafeBox(isMobile, w, h, maxPlotX);
+    occupiedRects.push(safeOverlayBox);
+    const candleEnv = this._buildCandleObstacleMap(this.candlesData, timeScale, activeSeries, w, h, maxPlotX);
+    const hudPayload = { patterns: [], liqZones: [], paList: [], heatZones: [], smc: null, footprint: null, vp: this._lastVpLevels || null };
 
     // A. رسم الصفقة المدمج: بداية دقيقة عند شمعة التوصية + تلاشي ذكي فوق الشموع + مدرج العائد/المخاطرة بالهامش الأيمن
     if (this.activeTradeSetup && this.showTradeSetupOverlay && this.candlesData && this.candlesData.length > 0) {
@@ -7590,6 +7805,7 @@ const CustomChartEngine = {
               const pillX = labelX - pillW;
               const pillY = finalY - pillH * 0.5;
               if (pillX < 4) return;
+              occupiedRects.push({ x1: pillX, y1: pillY, x2: pillX + pillW, y2: pillY + pillH });
 
               drawRoundedPill(pillX, pillY, pillW, pillH, 4);
               ctx.fillStyle = 'rgba(4, 8, 15, 0.88)';
@@ -7626,6 +7842,7 @@ const CustomChartEngine = {
           levels.forEach((lv) => {
             if (!lv.priceText || lv.priceText === '--') return;
             const ay = Math.round(lv.axisY) + 0.5;
+            occupiedAxisYs.push(ay);
             const rawSnap = Math.round(lv.rawY) + 0.5;
             if (Math.abs(ay - rawSnap) >= 2.5) {
               ctx.strokeStyle = hexToRgba(lv.color, 0.7);
@@ -7656,85 +7873,148 @@ const CustomChartEngine = {
       }
     }
 
-    // B. VIP Heat-Zones (Persistent Bid/Ask Walls) — تُرسم خلف الشموع بالكامل
+    const pendingLabels = [];
+    const safeTopY = isMobile ? 10 : 8;
+    const safeBotY = Math.max(safeTopY + 24, h - 20);
+
+    // B. VIP Heat-Zones (Persistent Bid/Ask Walls) — التظليل خلف الشموع بالكامل، التسميات خارج الشموع
     if (this.activeIndicators.vip_heat_zones && this.quantOverlayData?.book?.heatZones?.length) {
       const hzCfg = this.getIndicatorSettings('vip_heat_zones');
       const maxZ = Math.max(1, Number(hzCfg.maxZones || 6));
       const bidCol = hzCfg.bidColor || '#10b981';
       const askCol = hzCfg.askColor || '#ef4444';
-      const hzAlpha = Math.max(0.08, Math.min(0.45, (Number(hzCfg.opacity ?? 18) || 18) / 100));
-      for (const hz of this.quantOverlayData.book.heatZones.slice(0, maxZ)) {
+      const hzAlpha = Math.max(0.06, Math.min(0.32, (Number(hzCfg.opacity ?? 16) || 16) / 100));
+      const hzSlice = this.quantOverlayData.book.heatZones.slice(0, maxZ);
+      hudPayload.heatZones = hzSlice;
+      for (const hz of hzSlice) {
         const y = activeSeries.priceToCoordinate(hz.price);
         if (y == null) continue;
         const isBid = hz.side === 'BID';
+        const col = isBid ? bidCol : askCol;
         zoneCtx.save();
-        zoneCtx.fillStyle = this._hexToRgba(isBid ? bidCol : askCol, hzAlpha);
-        zoneCtx.fillRect(0, y - 5, maxPlotX, 10);
+        zoneCtx.fillStyle = this._hexToRgba(col, hzAlpha);
+        zoneCtx.fillRect(0, y - 4, maxPlotX, 8);
         zoneCtx.restore();
-        ctx.font = '600 9.5px Inter, sans-serif';
-        ctx.fillStyle = isBid ? bidCol : askCol;
-        ctx.fillText(`🔥 ${hz.side} ${hz.price.toFixed(2)} (${(hz.avgQty / 1000).toFixed(0)}k)`, 12, y - 7);
+        pendingLabels.push({
+          text: `${hz.side} ${this.formatChartPrice(hz.price)} (${Math.round((hz.avgQty || 0) / 1000)}k)`,
+          y: y - 14,
+          color: col,
+          anchorX: maxPlotX - 6
+        });
       }
     }
 
-    // C. VIP SMC (FVG & Order Blocks) — تُرسم خلف الشموع بالكامل
+    // C. VIP SMC (FVG & Order Blocks) — التظليل خلف الشموع بالكامل، التسميات خارج الشموع
     if (this.activeIndicators.vip_smc && this.quantOverlayData?.smc) {
       const smcCfg = this.getIndicatorSettings('vip_smc');
       const fvgCol = smcCfg.color || '#38bdf8';
       const obCol = smcCfg.obColor || '#fbbf24';
-      const smcAlpha = Math.max(0.08, Math.min(0.45, (Number(smcCfg.opacity ?? 16) || 16) / 100));
+      const smcAlpha = Math.max(0.06, Math.min(0.30, (Number(smcCfg.opacity ?? 14) || 14) / 100));
       const smc = this.quantOverlayData.smc;
+      hudPayload.smc = smc;
       for (const fvg of (smc.fvgZones || [])) {
         const yTop = activeSeries.priceToCoordinate(fvg.top);
         const yBot = activeSeries.priceToCoordinate(fvg.bottom);
         if (yTop == null || yBot == null) continue;
+        const zTop = Math.min(yTop, yBot);
+        const zH = Math.max(3, Math.abs(yBot - yTop));
+        const col = fvg.type === 'bullish' ? fvgCol : '#f43f5e';
         zoneCtx.save();
-        zoneCtx.fillStyle = this._hexToRgba(fvg.type === 'bullish' ? fvgCol : '#f43f5e', smcAlpha);
-        zoneCtx.fillRect(w * 0.45, Math.min(yTop, yBot), Math.max(10, maxPlotX - w * 0.45), Math.max(3, Math.abs(yBot - yTop)));
+        zoneCtx.fillStyle = this._hexToRgba(col, smcAlpha);
+        zoneCtx.fillRect(w * 0.45, zTop, Math.max(10, maxPlotX - w * 0.45), zH);
         zoneCtx.restore();
-        ctx.font = '600 9.5px Inter, sans-serif';
-        ctx.fillStyle = this._hexToRgba(fvgCol, 0.85);
-        ctx.fillText('FVG', w * 0.46, Math.min(yTop, yBot) + 10);
+        pendingLabels.push({ text: 'FVG', y: zTop + zH * 0.5 - 7, color: col, anchorX: maxPlotX - 4 });
       }
       for (const ob of (smc.orderBlocks || [])) {
         const yTop = activeSeries.priceToCoordinate(ob.top);
         const yBot = activeSeries.priceToCoordinate(ob.bottom);
         if (yTop == null || yBot == null) continue;
+        const zTop = Math.min(yTop, yBot);
+        const zH = Math.max(4, Math.abs(yBot - yTop));
         zoneCtx.save();
-        zoneCtx.strokeStyle = this._hexToRgba(obCol, 0.72);
+        zoneCtx.strokeStyle = this._hexToRgba(obCol, 0.62);
         zoneCtx.lineWidth = 1;
-        zoneCtx.strokeRect(w * 0.35, Math.min(yTop, yBot), Math.max(10, maxPlotX - w * 0.35), Math.max(4, Math.abs(yBot - yTop)));
+        zoneCtx.strokeRect(w * 0.35, zTop, Math.max(10, maxPlotX - w * 0.35), zH);
         zoneCtx.restore();
-        ctx.font = '700 9.5px Inter, sans-serif';
-        ctx.fillStyle = this._hexToRgba(obCol, 0.88);
-        ctx.fillText('OB', w * 0.36, Math.min(yTop, yBot) - 3);
+        pendingLabels.push({ text: 'OB', y: zTop - 15, color: obCol, anchorX: maxPlotX - 4 });
       }
     }
 
-    // D. VIP Footprint Divergence Badge
+    // D. VIP Footprint Divergence (لا يُثبت فوق شريط OHLC أو الشموع)
     if (this.activeIndicators.vip_footprint && this.quantOverlayData?.tape?.cvdDivergence && this.quantOverlayData.tape.cvdDivergence !== 'none') {
       const fpCfg = this.getIndicatorSettings('vip_footprint');
-      const isBull = this.quantOverlayData.tape.cvdDivergence === 'bullish';
-      ctx.font = `bold ${fpCfg.fontSize || 12}px Inter, sans-serif`;
-      ctx.fillStyle = isBull ? (fpCfg.color || '#10b981') : '#ef4444';
-      ctx.fillText(isBull ? '⚡ Footprint: Bullish CVD Absorption' : '⚠️ Footprint: Bearish CVD Distribution', 18, 28);
+      const divType = this.quantOverlayData.tape.cvdDivergence;
+      const isBull = divType === 'bullish';
+      hudPayload.footprint = { type: divType, label: isBull ? 'امتصاص شرائي CVD' : 'تصريف بيعي CVD' };
+      pendingLabels.push({
+        text: isBull ? 'Footprint: CVD +' : 'Footprint: CVD -',
+        y: safeOverlayBox.y2 + 6,
+        color: isBull ? (fpCfg.color || '#10b981') : '#f43f5e',
+        anchorX: Math.max(8, safeOverlayBox.x1 + 4)
+      });
     }
 
-    // D2. VIP Liquidity Zones (مناطق تكدس السيولة المؤسسية خلف الشموع + شارات دلتا موحدة بالهامش)
-    if (this.activeIndicators.vip_liquidity && this.candlesData && this.candlesData.length >= 8) {
-      this.drawLiquidityZonesOverlay(ctx, w, h, maxPlotX, timeScale, activeSeries, zoneCtx, occupiedTradeYs);
-    }
-
-    const occupiedPatternBoxes = [];
-    // D3. VIP Classical Chart Patterns & Measured-Move Targets (تظليل وهيكل خلف الشموع + كبسولات المستهدف على المقياس)
+    // D1. أولوية 1: VIP Classical Chart Patterns & Measured-Move Targets (تظليل وهيكل خلف الشموع + كبسولة خارج الشموع + محور)
     if (this.activeIndicators.vip_chart_patterns && this.candlesData && this.candlesData.length >= 16) {
-      this.drawClassicalPatternsOverlay(ctx, zoneCtx, w, h, maxPlotX, priceScaleW, timeScale, activeSeries, occupiedTradeYs, occupiedPatternBoxes);
+      hudPayload.patterns = this.drawClassicalPatternsOverlay(
+        ctx, zoneCtx, w, h, maxPlotX, priceScaleW, timeScale, activeSeries,
+        occupiedTradeYs, occupiedRects, candleEnv, occupiedAxisYs, safeOverlayBox
+      ) || [];
     }
 
-    // D4. VIP Price Action Candlestick Patterns (أسهم وتسميات ذكية غير متزاحمة على أي فريم)
-    if (this.activeIndicators.vip_price_action && this.candlesData && this.candlesData.length >= 5) {
-      this.drawPriceActionOverlay(ctx, w, h, maxPlotX, timeScale, activeSeries, occupiedPatternBoxes);
+    // D2. أولوية 2: VIP Liquidity Zones (مناطق خلف الشموع + شارات دلتا خارج الشموع وخارج كبسولات النماذج)
+    if (this.activeIndicators.vip_liquidity && this.candlesData && this.candlesData.length >= 8) {
+      hudPayload.liqZones = this.drawLiquidityZonesOverlay(
+        ctx, w, h, maxPlotX, timeScale, activeSeries, zoneCtx,
+        occupiedTradeYs, occupiedRects, candleEnv, safeOverlayBox
+      ) || [];
     }
+
+    // D3. أولوية 3: VIP Price Action Candlestick Patterns (لا ترسم أسهم أو تسميات فوق النماذج أو السيولة أو الشموع)
+    if (this.activeIndicators.vip_price_action && this.candlesData && this.candlesData.length >= 5) {
+      hudPayload.paList = this.drawPriceActionOverlay(
+        ctx, w, h, maxPlotX, timeScale, activeSeries,
+        occupiedRects, candleEnv, safeOverlayBox
+      ) || [];
+    }
+
+    // D4. تسميات Volume Profile / Heat-Zones / SMC / Footprint في المساحات الفارغة فقط خارج الشموع
+    const deferredVp = Array.isArray(this._vpDrawLabels) ? this._vpDrawLabels : [];
+    for (const vpl of deferredVp) {
+      pendingLabels.push({ text: vpl.text, y: vpl.y - 7, color: vpl.color, anchorX: maxPlotX - 6 });
+    }
+    if (pendingLabels.length > 0) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, maxPlotX, h);
+      ctx.clip();
+      const tagFont = `700 ${isMobile ? 8.5 : 9.5}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+      for (const lbl of pendingLabels) {
+        if (!lbl || !lbl.text) continue;
+        ctx.font = tagFont;
+        const tw = Math.ceil(ctx.measureText(lbl.text).width);
+        const pillW = Math.min(maxPlotX - 12, tw + 10);
+        const pillH = isMobile ? 14 : 15;
+        const cands = [];
+        if (candleEnv.lastCandleX >= 0 && candleEnv.lastCandleX + 8 + pillW <= maxPlotX - 4) {
+          cands.push({ x: maxPlotX - pillW - 4, y: lbl.y });
+          cands.push({ x: candleEnv.lastCandleX + 8, y: lbl.y });
+        }
+        cands.push({ x: lbl.anchorX - pillW, y: lbl.y });
+        cands.push({ x: 6, y: lbl.y });
+        for (let sx = maxPlotX - pillW - 6; sx >= 6; sx -= 22) {
+          cands.push({ x: sx, y: lbl.y });
+        }
+        const placed = this._findClearPillPos(cands, pillW, pillH, candleEnv, occupiedRects, maxPlotX, safeTopY, safeBotY, true, 2);
+        if (!placed) continue;
+        occupiedRects.push(placed.rect);
+        this._drawSmartTagPill(ctx, placed.x, placed.y, pillW, pillH, lbl.text, lbl.color, 0.76, tagFont);
+      }
+      ctx.restore();
+    }
+
+    // تحديث شريط البيانات الخارجي أسفل الشارت بدون أي تغطية للشموع
+    this.updateOverlaysHud(hudPayload);
 
     // E. خط السعر الحالي المميز (Laser Current Price Line + Live Beacon) وبطاقة السعر الاحترافية على المقياس
     this.drawDistinctCurrentPriceLine(ctx, w, h, maxPlotX, priceScaleW);
@@ -7932,10 +8212,10 @@ const CustomChartEngine = {
     return `${sign}${Math.round(abs)}`;
   },
 
-  drawLiquidityZonesOverlay(fgCtx, w, h, maxPlotX, timeScale, activeSeries, bgCtx = null, occupiedTradeYs = []) {
+  drawLiquidityZonesOverlay(fgCtx, w, h, maxPlotX, timeScale, activeSeries, bgCtx = null, occupiedTradeYs = [], occupiedRects = [], candleEnv = null, safeOverlayBox = null) {
     const cfg = this.getIndicatorSettings('vip_liquidity');
     const zones = this.computeLiquidityZones(this.candlesData, cfg);
-    if (!zones.length) return;
+    if (!zones.length) return [];
 
     const zoneCtx = bgCtx || fgCtx;
     const isMobile = w < 520;
@@ -7943,12 +8223,14 @@ const CustomChartEngine = {
     const bearCol = cfg.bearColor || '#ef4444';
     const opPct = Math.max(10, Math.min(90, Number(cfg.opacity ?? 35) || 35));
     const fillAlpha = opPct / 100;
-    const effFill = Math.min(0.40, fillAlpha * 0.68);
-    const effTint = effFill * 0.30;
+    const effFill = Math.min(0.26, fillAlpha * 0.48);
+    const effTint = effFill * 0.24;
     const bullTint = this._hexToRgba(bullCol, effTint);
     const bullFill = this._hexToRgba(bullCol, effFill);
     const bearTint = this._hexToRgba(bearCol, effTint);
     const bearFill = this._hexToRgba(bearCol, effFill);
+    const hl = this._highlightedOverlay;
+    const hasLiqHighlight = Boolean(hl && hl.type === 'liq');
 
     const drawLiqRoundedPill = (c2d, rx, ry, rw, rh, rad) => {
       const r = Math.min(rad, rw * 0.5, rh * 0.5);
@@ -7966,17 +8248,21 @@ const CustomChartEngine = {
     };
 
     const lastIdx = this.candlesData.length - 1;
-    let lastCandleX = timeScale.logicalToCoordinate(lastIdx);
+    let lastCandleX = (candleEnv && candleEnv.lastCandleX >= 0) ? candleEnv.lastCandleX : timeScale.logicalToCoordinate(lastIdx);
     if (lastCandleX == null && this.candlesData[lastIdx]) {
       lastCandleX = timeScale.timeToCoordinate(this.candlesData[lastIdx].time);
     }
     const hasActiveTrade = Boolean(this.activeTradeSetup && this.showTradeSetupOverlay);
-    const pillW = isMobile ? 66 : 84;
-    const pillH = isMobile ? 22 : 25;
+    const pillW = isMobile ? 62 : 78;
+    const pillH = isMobile ? 20 : 22;
     const maxPillRight = maxPlotX - (hasActiveTrade ? (isMobile ? 16 : 18) : 4);
+    const safeTopY = 8;
+    const safeBotY = Math.max(safeTopY + pillH + 4, h - 20);
+    const placedZones = [];
     const placedPillYs = [];
 
-    for (const z of zones) {
+    for (let zIdx = 0; zIdx < zones.length; zIdx++) {
+      const z = zones[zIdx];
       let yTop = activeSeries.priceToCoordinate(z.top);
       let yBot = activeSeries.priceToCoordinate(z.bottom);
       if (yTop == null || yBot == null) continue;
@@ -7984,8 +8270,12 @@ const CustomChartEngine = {
       let yMax = Math.max(yTop, yBot);
       if (yMax < 8 || yMin > h - 18) continue;
 
+      const liqCode = `L${zIdx + 1}`;
+      const isDimmed = hasLiqHighlight && hl.index !== zIdx;
+      const isFocused = hasLiqHighlight && hl.index === zIdx;
+
       // ارتفاع متوازن للمنطقة خلف الشموع
-      const minBandPx = isMobile ? 14 : 18;
+      const minBandPx = isMobile ? 12 : 16;
       if ((yMax - yMin) < minBandPx) {
         const yCenter = (yMin + yMax) / 2;
         yMin = yCenter - minBandPx / 2;
@@ -8002,15 +8292,25 @@ const CustomChartEngine = {
       if (x1 == null || x2 == null) continue;
       if (x2 < 4 || x1 > maxPlotX - 4) continue;
 
-      const marginReserve = cfg.showDeltaBox !== false ? (pillW + (hasActiveTrade ? 18 : 8)) : 4;
-      const maxEnd = Math.max(24, maxPlotX - marginReserve);
-      const boxLeft = Math.max(2, Math.min(x1, maxEnd - 12));
-      const boxRight = Math.max(boxLeft + 10, Math.min(x2, maxEnd));
+      const boxLeft = Math.max(2, Math.min(x1, maxPlotX - 14));
+      const boxRight = Math.max(boxLeft + 10, Math.min(x2, maxPlotX - 4));
       const boxW = boxRight - boxLeft;
       const dominantCol = z.netDelta >= 0 ? bullCol : bearCol;
 
-      // 1. رسم نطاق السيولة بالكامل على الطبقة الخلفية (#chartBgOverlayCanvas) خلف الشموع تماماً بدون أي نصوص فوق الشموع
+      placedZones.push({
+        code: liqCode,
+        index: zIdx,
+        top: z.top,
+        bottom: z.bottom,
+        netDelta: z.netDelta,
+        bullPct: z.bullPct,
+        bearPct: z.bearPct,
+        isBullDom: z.netDelta >= 0
+      });
+
+      // 1. رسم نطاق السيولة بالكامل على الطبقة الخلفية (#chartBgOverlayCanvas) خلف الشموع تماماً مع شفافية هوائية مريحة للعين
       zoneCtx.save();
+      zoneCtx.globalAlpha = isDimmed ? 0.35 : (isFocused ? 1 : 0.92);
       zoneCtx.beginPath();
       zoneCtx.rect(0, 0, maxPlotX, h);
       zoneCtx.clip();
@@ -8026,22 +8326,22 @@ const CustomChartEngine = {
       zoneCtx.fillRect(boxLeft, yMid, Math.max(4, boxW * (z.bearPct / 100)), halfH);
 
       // حدود شعريّة نظيفة أعلى وأسفل المنطقة
-      zoneCtx.strokeStyle = this._hexToRgba(bullCol, 0.36);
-      zoneCtx.lineWidth = 0.75;
+      zoneCtx.strokeStyle = this._hexToRgba(bullCol, isFocused ? 0.65 : 0.28);
+      zoneCtx.lineWidth = isFocused ? 1.15 : 0.75;
       zoneCtx.beginPath();
       zoneCtx.moveTo(boxLeft, Math.round(yMin) + 0.5);
       zoneCtx.lineTo(boxRight, Math.round(yMin) + 0.5);
       zoneCtx.stroke();
 
-      zoneCtx.strokeStyle = this._hexToRgba(bearCol, 0.36);
+      zoneCtx.strokeStyle = this._hexToRgba(bearCol, isFocused ? 0.65 : 0.28);
       zoneCtx.beginPath();
       zoneCtx.moveTo(boxLeft, Math.round(yMax) + 0.5);
       zoneCtx.lineTo(boxRight, Math.round(yMax) + 0.5);
       zoneCtx.stroke();
 
       if (cfg.showMidline !== false) {
-        zoneCtx.strokeStyle = this._hexToRgba(dominantCol, 0.55);
-        zoneCtx.lineWidth = 1;
+        zoneCtx.strokeStyle = this._hexToRgba(dominantCol, isFocused ? 0.80 : 0.42);
+        zoneCtx.lineWidth = isFocused ? 1.2 : 0.9;
         zoneCtx.setLineDash([4, 4]);
         zoneCtx.beginPath();
         zoneCtx.moveTo(boxLeft, Math.round(yMid) + 0.5);
@@ -8049,75 +8349,76 @@ const CustomChartEngine = {
         zoneCtx.stroke();
         zoneCtx.setLineDash([]);
       }
+
+      // رمز تعريف خفيف للمنطقة (L1, L2) يُرسم في الشريط السفلي وداخل الكبسولة الأمامية لمنع أي نص في الطبقة الخلفية خلف الشموع
       zoneCtx.restore();
 
-      // 2. كبسولة قياس موحدة وأنيقة في الهامش الأيمن الفارغ (Delta + Bull%/Bear%) دون حجب الشموع أو تصادم مع شارات الصفقة أو شريط OHLC
+      // 2. كبسولة قياس موحدة تُرسم حصراً في المساحات الفارغة خارج الشموع وخارج كبسولات النماذج — وإلا تظهر كاملةً في الشريط السفلي
       if (cfg.showDeltaBox !== false) {
-        const minPitch = pillH + 5;
-        const safeTopY = pillH * 0.5 + (isMobile ? 44 : 34);
-        const safeBotY = Math.max(safeTopY + 4, h - pillH * 0.5 - 18);
-        let candidateMidY = Math.max(safeTopY, Math.min(safeBotY, yMid));
-
-        const hasCollision = (cy) => {
-          for (let i = 0; i < placedPillYs.length; i++) {
-            if (Math.abs(placedPillYs[i] - cy) < minPitch) return true;
-          }
-          for (let j = 0; j < occupiedTradeYs.length; j++) {
-            if (Math.abs(occupiedTradeYs[j] - cy) < (pillH * 0.5 + 9)) return true;
-          }
-          return false;
-        };
-
-        if (hasCollision(candidateMidY)) {
-          let resolved = false;
-          for (let step = 1; step <= 10; step++) {
-            const dnY = candidateMidY + step * (minPitch * 0.5);
-            if (dnY <= safeBotY && !hasCollision(dnY)) {
-              candidateMidY = dnY;
-              resolved = true;
-              break;
-            }
-            const upY = candidateMidY - step * (minPitch * 0.5);
-            if (upY >= safeTopY && !hasCollision(upY)) {
-              candidateMidY = upY;
-              resolved = true;
-              break;
-            }
-          }
-          if (!resolved) continue;
+        const deltaTxt = `Δ ${this._formatLiquidityDelta(z.netDelta)}`;
+        fgCtx.font = `700 ${isMobile ? 8 : 9}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+        const dTxtW = Math.ceil(fgCtx.measureText(deltaTxt).width);
+        fgCtx.font = `700 ${isMobile ? 6.5 : 7.5}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+        const cTxtW = Math.ceil(fgCtx.measureText(liqCode).width);
+        const effPillW = Math.max(pillW, Math.min(isMobile ? 88 : 112, dTxtW + cTxtW + 18));
+        const baseY = Math.round(yMid - pillH * 0.5);
+        const cands = [];
+        const rightGapX = (lastCandleX != null && Number.isFinite(lastCandleX)) ? (lastCandleX + 8) : -1;
+        if (rightGapX > 0 && rightGapX + effPillW <= maxPillRight) {
+          cands.push({ x: maxPillRight - effPillW, y: baseY, mode: 'right' });
+          cands.push({ x: maxPillRight - effPillW, y: baseY - pillH - 4, mode: 'right' });
+          cands.push({ x: maxPillRight - effPillW, y: baseY + pillH + 4, mode: 'right' });
+          cands.push({ x: rightGapX, y: baseY, mode: 'right' });
         }
-        placedPillYs.push(candidateMidY);
+        if (boxLeft - effPillW - 6 >= 4) {
+          cands.push({ x: boxLeft - effPillW - 6, y: baseY, mode: 'left' });
+        }
+        const yOffsets = [0, -(pillH + 4), (pillH + 4)];
+        for (const yo of yOffsets) {
+          for (let sx = maxPillRight - effPillW; sx >= 6; sx -= 18) {
+            cands.push({ x: sx, y: baseY + yo, mode: 'pocket' });
+          }
+        }
 
-        const preferredLeft = (lastCandleX != null && Number.isFinite(lastCandleX))
-          ? Math.max(boxRight + 4, lastCandleX + 6)
-          : (boxRight + 4);
-        const dX = Math.max(4, Math.min(maxPillRight - pillW, preferredLeft));
-        const dY = Math.round(candidateMidY - pillH * 0.5) + 0.5;
+        const placed = this._findClearPillPos(
+          cands, effPillW, pillH, candleEnv, occupiedRects, maxPillRight + 4, safeTopY, safeBotY, true, 2
+        );
+        if (!placed) continue;
+
+        const dX = placed.x;
+        const dY = placed.y + 0.5;
+        const placedMidY = dY + pillH * 0.5;
+        if (placedPillYs.some(py => Math.abs(py - placedMidY) < pillH + 2)) continue;
+        placedPillYs.push(placedMidY);
+        occupiedRects.push(placed.rect);
         const isBullDom = z.netDelta >= 0;
 
         fgCtx.save();
+        fgCtx.globalAlpha = isDimmed ? 0.35 : 1;
         fgCtx.beginPath();
         fgCtx.rect(0, 0, maxPlotX, h);
         fgCtx.clip();
 
-        // خط ربط متقطع خفيف بين المنطقة والكبسولة في الهامش
-        if (dX > boxRight + 2) {
-          fgCtx.strokeStyle = this._hexToRgba(dominantCol, 0.45);
-          fgCtx.lineWidth = 0.85;
+        // خط ربط متقطع خفيف بين المنطقة والكبسولة في المساحة الفارغة
+        if (dX > boxRight + 3 || Math.abs(placedMidY - yMid) > 6 || (dX + effPillW) < boxLeft - 3) {
+          const anchorX = dX >= boxRight ? boxRight : (dX + effPillW <= boxLeft ? boxLeft : Math.max(boxLeft, Math.min(boxRight, dX + effPillW * 0.5)));
+          const targetEdgeX = dX >= anchorX ? dX : (dX + effPillW <= anchorX ? dX + effPillW : dX + effPillW * 0.5);
+          fgCtx.strokeStyle = this._hexToRgba(dominantCol, 0.40);
+          fgCtx.lineWidth = 0.8;
           fgCtx.setLineDash([2, 2]);
           fgCtx.beginPath();
-          fgCtx.moveTo(boxRight, Math.round(yMid) + 0.5);
-          fgCtx.lineTo(dX, Math.round(candidateMidY) + 0.5);
+          fgCtx.moveTo(anchorX, Math.round(yMid) + 0.5);
+          fgCtx.lineTo(targetEdgeX, Math.round(placedMidY) + 0.5);
           fgCtx.stroke();
           fgCtx.setLineDash([]);
         }
 
-        // الكبسولة الزجاجية المرسومة بالمسار (Obsidian Glass Capsule)
-        drawLiqRoundedPill(fgCtx, dX, dY, pillW, pillH, 4);
-        fgCtx.fillStyle = 'rgba(6, 10, 18, 0.90)';
+        // الكبسولة الزجاجية الشفافة المرسومة بالمسار
+        drawLiqRoundedPill(fgCtx, dX, dY, effPillW, pillH, 4);
+        fgCtx.fillStyle = 'rgba(6, 10, 18, 0.78)';
         fgCtx.fill();
-        fgCtx.lineWidth = 1;
-        fgCtx.strokeStyle = this._hexToRgba(dominantCol, 0.55);
+        fgCtx.lineWidth = isFocused ? 1.3 : 0.9;
+        fgCtx.strokeStyle = this._hexToRgba(dominantCol, isFocused ? 0.9 : 0.55);
         fgCtx.stroke();
 
         // شريط لوني جانبي رفيع للتمييز اللحظي
@@ -8126,32 +8427,39 @@ const CustomChartEngine = {
         fgCtx.fill();
 
         // شريط نسبة مصغّر في قاع الكبسولة (Bull أخضر / Bear أحمر)
-        const barInnerW = pillW - 9;
+        const barInnerW = effPillW - 9;
         const bullRatioW = Math.max(2, barInnerW * (z.bullPct / 100));
-        drawLiqRoundedPill(fgCtx, dX + 6, dY + pillH - 3.5, barInnerW, 2, 1);
+        drawLiqRoundedPill(fgCtx, dX + 6, dY + pillH - 3, barInnerW, 1.8, 1);
         fgCtx.fillStyle = this._hexToRgba(bearCol, 0.72);
         fgCtx.fill();
-        drawLiqRoundedPill(fgCtx, dX + 6, dY + pillH - 3.5, bullRatioW, 2, 1);
+        drawLiqRoundedPill(fgCtx, dX + 6, dY + pillH - 3, bullRatioW, 1.8, 1);
         fgCtx.fillStyle = this._hexToRgba(bullCol, 0.90);
         fgCtx.fill();
 
-        // الصف العلوي: صافي الدلتا
+        // الصف العلوي: صافي الدلتا + رمز المنطقة المختصر (L1 / L2) للمطابقة الفورية مع الشريط السفلي
         fgCtx.direction = 'ltr';
         fgCtx.textAlign = 'left';
         fgCtx.textBaseline = 'top';
-        fgCtx.font = `700 ${isMobile ? 8.5 : 9.5}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+        fgCtx.font = `700 ${isMobile ? 8 : 9}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
         fgCtx.fillStyle = isBullDom ? '#34d399' : '#fb7185';
-        fgCtx.fillText(`Δ ${this._formatLiquidityDelta(z.netDelta)}`, dX + 6, dY + 2.5);
+        fgCtx.fillText(deltaTxt, dX + 6, dY + 2);
+        if (!isMobile || effPillW >= 62) {
+          fgCtx.textAlign = 'right';
+          fgCtx.font = `700 ${isMobile ? 6.5 : 7.5}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+          fgCtx.fillStyle = this._hexToRgba(dominantCol, 0.88);
+          fgCtx.fillText(liqCode, dX + effPillW - 4, dY + 2.5);
+          fgCtx.textAlign = 'left';
+        }
 
         // الصف السفلي: نسبة الشراء / البيع المختصرة
-        const pctFontSz = isMobile ? 7.5 : 8.5;
+        const pctFontSz = isMobile ? 7.2 : 8;
         fgCtx.font = `600 ${pctFontSz}px Inter, sans-serif`;
         const bTxt = `${Math.round(z.bullPct)}%`;
         const sepTxt = ' / ';
         const sTxt = `${Math.round(z.bearPct)}%`;
         const bW = fgCtx.measureText(bTxt).width;
         const sepW = fgCtx.measureText(sepTxt).width;
-        const pctY = dY + (isMobile ? 11.5 : 13);
+        const pctY = dY + (isMobile ? 10.5 : 11.5);
         fgCtx.fillStyle = '#6ee7b7';
         fgCtx.fillText(bTxt, dX + 6, pctY);
         fgCtx.fillStyle = '#64748b';
@@ -8162,6 +8470,7 @@ const CustomChartEngine = {
         fgCtx.restore();
       }
     }
+    return placedZones;
   },
 
   drawDistinctCurrentPriceLine(ctx, w, h, maxPlotX, priceScaleW) {
@@ -8301,10 +8610,10 @@ const CustomChartEngine = {
     return Math.min(Math.max(48, Math.round(h * 0.42)), top);
   },
 
-  drawClassicalPatternsOverlay(fgCtx, zoneCtx, w, h, maxPlotX, priceScaleW, timeScale, activeSeries, occupiedTradeYs = [], occupiedPatternBoxes = []) {
+  drawClassicalPatternsOverlay(fgCtx, zoneCtx, w, h, maxPlotX, priceScaleW, timeScale, activeSeries, occupiedTradeYs = [], occupiedRects = [], candleEnv = null, occupiedAxisYs = [], safeOverlayBox = null) {
     const cfg = this.getIndicatorSettings('vip_chart_patterns');
     const patterns = this.computeClassicalPatternsCached(this.candlesData, cfg);
-    if (!patterns.length) return;
+    if (!patterns.length) return [];
 
     const bgTarget = zoneCtx || fgCtx;
     const isMobile = w < 520;
@@ -8313,6 +8622,8 @@ const CustomChartEngine = {
     const bullCol = cfg.bullColor || '#10b981';
     const bearCol = cfg.bearColor || '#f43f5e';
     const accCol = cfg.accentColor || '#38bdf8';
+    const hl = this._highlightedOverlay;
+    const hasPatHighlight = Boolean(hl && hl.type === 'pat');
 
     const idxToX = (idx) => {
       const clamped = Math.max(0, Math.min(this.candlesData.length - 1, Math.round(idx)));
@@ -8326,13 +8637,18 @@ const CustomChartEngine = {
     const lastIdx = this.candlesData.length - 1;
     const lastPrice = Number(this.candlesData[lastIdx]?.close || 0);
     const liveBadgeY = lastPrice > 0 ? activeSeries.priceToCoordinate(lastPrice) : null;
-    const placedCapsuleYs = [];
-    const placedAxisBadgeYs = [];
-    const overlaySafeTop = this._getOverlaySafeTopY(isMobile, h);
+    const placedAxisBadgeYs = Array.isArray(occupiedAxisYs) ? occupiedAxisYs.slice() : [];
+    const safeTopY = 8;
+    const safeBotY = Math.max(safeTopY + 28, h - 20);
+    const hudPatterns = [];
 
-    for (const pat of patterns) {
+    for (let pIdx = 0; pIdx < patterns.length; pIdx++) {
+      const pat = patterns[pIdx];
+      const patCode = `P${pIdx + 1}`;
       const isBull = pat.dir === 'bull';
       const dirCol = isBull ? bullCol : bearCol;
+      const isDimmed = hasPatHighlight && hl.index !== pIdx;
+      const isFocused = hasPatHighlight && hl.index === pIdx;
       const xStart = idxToX(pat.startIdx);
       const xEnd = idxToX(pat.endIdx);
       const xBrk = idxToX(pat.breakoutIdx);
@@ -8344,13 +8660,33 @@ const CustomChartEngine = {
       const yInv = pat.invalidationPrice != null ? activeSeries.priceToCoordinate(pat.invalidationPrice) : null;
       if (yBrk == null || yTarg == null) continue;
 
-      // 1. رسم التظليل الهندسي وهيكل النموذج على الطبقة الخلفية (خلف الشموع z=2)
+      const targetStr = this.formatChartPrice(pat.targetPrice);
+      const brkStr = this.formatChartPrice(pat.breakoutPrice);
+      const invStr = pat.invalidationPrice != null ? this.formatChartPrice(pat.invalidationPrice) : '';
+      const statusTxt = pat.status === 'BREAKOUT' ? 'اخترق' : (pat.status === 'TARGET_HIT' ? 'تحقق الهدف' : 'قيد التكوّن');
+      const signPct = pat.targetPct >= 0 ? '+' : '';
+
+      hudPatterns.push({
+        code: patCode,
+        index: pIdx,
+        nameAr: pat.nameAr,
+        status: pat.status,
+        statusTxt,
+        dir: pat.dir,
+        targetStr,
+        targetPct: `${signPct}${pat.targetPct}%`,
+        brkStr,
+        invStr
+      });
+
+      // 1. رسم التظليل الهندسي وهيكل النموذج ونقاط الارتكاز كاملةً على الطبقة الخلفية (خلف الشموع z=2)
       bgTarget.save();
+      bgTarget.globalAlpha = isDimmed ? 0.34 : 1;
       bgTarget.beginPath();
       bgTarget.rect(0, 0, maxPlotX, h);
       bgTarget.clip();
 
-      // منطقة المستهدف المتوقع كشريط متدرج خفيف خلف الشموع بين الاختراق والهدف
+      // منطقة المستهدف المتوقع كشريط متدرج خفيف خلف الشموع
       if (cfg.showTargets !== false) {
         const zoneLeft = Math.max(2, Math.min(maxPlotX - 8, xBrk));
         const zoneRight = maxPlotX - 2;
@@ -8358,8 +8694,8 @@ const CustomChartEngine = {
           const zTop = Math.min(yBrk, yTarg);
           const zH = Math.max(4, Math.abs(yTarg - yBrk));
           const grad = bgTarget.createLinearGradient(zoneLeft, yBrk, zoneLeft, yTarg);
-          grad.addColorStop(0, this._hexToRgba(dirCol, Math.min(0.24, fillAlpha * 0.45)));
-          grad.addColorStop(1, this._hexToRgba(dirCol, Math.min(0.32, fillAlpha * 1.15)));
+          grad.addColorStop(0, this._hexToRgba(dirCol, Math.min(0.14, fillAlpha * (isFocused ? 0.55 : 0.32))));
+          grad.addColorStop(1, this._hexToRgba(dirCol, Math.min(0.22, fillAlpha * (isFocused ? 1.05 : 0.72))));
           bgTarget.fillStyle = grad;
           bgTarget.fillRect(zoneLeft, zTop, zoneRight - zoneLeft, zH);
         }
@@ -8376,7 +8712,7 @@ const CustomChartEngine = {
         const l0y = activeSeries.priceToCoordinate(pat.lowerLine[0].price);
         const l1y = activeSeries.priceToCoordinate(pat.lowerLine[1].price);
         if (u0x != null && u1x != null && l0x != null && l1x != null && u0y != null && u1y != null && l0y != null && l1y != null) {
-          bgTarget.fillStyle = this._hexToRgba(accCol, fillAlpha * 0.85);
+          bgTarget.fillStyle = this._hexToRgba(accCol, fillAlpha * (isFocused ? 0.90 : 0.58));
           bgTarget.beginPath();
           bgTarget.moveTo(u0x, u0y);
           bgTarget.lineTo(u1x, u1y);
@@ -8385,8 +8721,8 @@ const CustomChartEngine = {
           bgTarget.closePath();
           bgTarget.fill();
 
-          bgTarget.strokeStyle = this._hexToRgba(accCol, 0.78);
-          bgTarget.lineWidth = 1.4;
+          bgTarget.strokeStyle = this._hexToRgba(accCol, isFocused ? 0.95 : 0.72);
+          bgTarget.lineWidth = isFocused ? 1.8 : 1.3;
           bgTarget.beginPath();
           bgTarget.moveTo(u0x, u0y);
           bgTarget.lineTo(u1x, u1y);
@@ -8402,8 +8738,8 @@ const CustomChartEngine = {
         const py0 = activeSeries.priceToCoordinate(pat.poleLine[0].price);
         const py1 = activeSeries.priceToCoordinate(pat.poleLine[1].price);
         if (px0 != null && px1 != null && py0 != null && py1 != null) {
-          bgTarget.strokeStyle = this._hexToRgba(dirCol, 0.82);
-          bgTarget.lineWidth = 2;
+          bgTarget.strokeStyle = this._hexToRgba(dirCol, 0.80);
+          bgTarget.lineWidth = 1.8;
           bgTarget.beginPath();
           bgTarget.moveTo(px0, py0);
           bgTarget.lineTo(px1, py1);
@@ -8417,7 +8753,7 @@ const CustomChartEngine = {
           y: activeSeries.priceToCoordinate(pt.price)
         }));
         if (pts.every(p => p.x != null && p.y != null)) {
-          bgTarget.fillStyle = this._hexToRgba(accCol, fillAlpha * 0.85);
+          bgTarget.fillStyle = this._hexToRgba(accCol, fillAlpha * 0.62);
           bgTarget.beginPath();
           bgTarget.moveTo(pts[0].x, pts[0].y);
           bgTarget.quadraticCurveTo(pts[1].x, pts[2].y, pts[2].x, pts[2].y);
@@ -8425,8 +8761,8 @@ const CustomChartEngine = {
           bgTarget.closePath();
           bgTarget.fill();
 
-          bgTarget.strokeStyle = this._hexToRgba(accCol, 0.85);
-          bgTarget.lineWidth = 1.6;
+          bgTarget.strokeStyle = this._hexToRgba(accCol, 0.82);
+          bgTarget.lineWidth = 1.5;
           bgTarget.beginPath();
           bgTarget.moveTo(pts[0].x, pts[0].y);
           bgTarget.quadraticCurveTo(pts[1].x, pts[2].y, pts[2].x, pts[2].y);
@@ -8459,7 +8795,7 @@ const CustomChartEngine = {
           y: activeSeries.priceToCoordinate(pt.price)
         }));
         if (pCoords.every(p => p.x != null && p.y != null)) {
-          bgTarget.fillStyle = this._hexToRgba(accCol, fillAlpha * 0.72);
+          bgTarget.fillStyle = this._hexToRgba(accCol, fillAlpha * 0.56);
           bgTarget.beginPath();
           bgTarget.moveTo(pCoords[0].x, pCoords[0].y);
           for (let j = 1; j < pCoords.length; j++) {
@@ -8468,8 +8804,8 @@ const CustomChartEngine = {
           bgTarget.closePath();
           bgTarget.fill();
 
-          bgTarget.strokeStyle = this._hexToRgba(accCol, 0.85);
-          bgTarget.lineWidth = 1.5;
+          bgTarget.strokeStyle = this._hexToRgba(accCol, 0.80);
+          bgTarget.lineWidth = 1.4;
           bgTarget.beginPath();
           bgTarget.moveTo(pCoords[0].x, pCoords[0].y);
           for (let j = 1; j < pCoords.length; j++) {
@@ -8485,8 +8821,8 @@ const CustomChartEngine = {
         const ny0 = activeSeries.priceToCoordinate(pat.neckline[0].price);
         const ny1 = activeSeries.priceToCoordinate(pat.neckline[1].price);
         if (nx0 != null && nx1 != null && ny0 != null && ny1 != null) {
-          bgTarget.strokeStyle = this._hexToRgba(dirCol, 0.86);
-          bgTarget.lineWidth = 1.4;
+          bgTarget.strokeStyle = this._hexToRgba(dirCol, 0.82);
+          bgTarget.lineWidth = 1.3;
           bgTarget.setLineDash([5, 4]);
           bgTarget.beginPath();
           bgTarget.moveTo(nx0, ny0);
@@ -8497,14 +8833,15 @@ const CustomChartEngine = {
       }
 
       // قياس الارتفاع المرجعي وإسقاط المستهدف الدقيق
+      const arrowX = Math.max(8, Math.min(maxPlotX - (isMobile ? 16 : 22), xBrk));
       if (cfg.showTargets !== false) {
         if (pat.measureFrom && pat.measureTo) {
           const mx0 = idxToX(pat.measureFrom.index);
           const my0 = activeSeries.priceToCoordinate(pat.measureFrom.price);
           const my1 = activeSeries.priceToCoordinate(pat.measureTo.price);
           if (mx0 != null && my0 != null && my1 != null) {
-            bgTarget.strokeStyle = 'rgba(251, 191, 36, 0.65)';
-            bgTarget.lineWidth = 1.1;
+            bgTarget.strokeStyle = 'rgba(251, 191, 36, 0.58)';
+            bgTarget.lineWidth = 1;
             bgTarget.setLineDash([2, 3]);
             bgTarget.beginPath();
             bgTarget.moveTo(mx0, my0);
@@ -8515,9 +8852,8 @@ const CustomChartEngine = {
         }
 
         // سهم الإسقاط من الاختراق للمستهدف
-        const arrowX = Math.max(8, Math.min(maxPlotX - (isMobile ? 16 : 22), xBrk));
-        bgTarget.strokeStyle = this._hexToRgba(dirCol, 0.85);
-        bgTarget.lineWidth = 1.3;
+        bgTarget.strokeStyle = this._hexToRgba(dirCol, 0.78);
+        bgTarget.lineWidth = 1.25;
         bgTarget.setLineDash([3, 3]);
         bgTarget.beginPath();
         bgTarget.moveTo(arrowX, yBrk);
@@ -8525,20 +8861,18 @@ const CustomChartEngine = {
         bgTarget.stroke();
         bgTarget.setLineDash([]);
 
-        // رأس السهم عند المستهدف
         const dirSign = yTarg < yBrk ? 1 : -1;
         bgTarget.fillStyle = dirCol;
         bgTarget.beginPath();
         bgTarget.moveTo(arrowX, yTarg);
-        bgTarget.lineTo(arrowX - 4, yTarg + dirSign * 6);
-        bgTarget.lineTo(arrowX + 4, yTarg + dirSign * 6);
+        bgTarget.lineTo(arrowX - 3.5, yTarg + dirSign * 5.5);
+        bgTarget.lineTo(arrowX + 3.5, yTarg + dirSign * 5.5);
         bgTarget.closePath();
         bgTarget.fill();
 
-        // خط المستهدف الأفقي الممتد للمقياس الأيمن
         const yTargLine = Math.round(yTarg) + 0.5;
-        bgTarget.strokeStyle = this._hexToRgba(dirCol, 0.90);
-        bgTarget.lineWidth = 1.4;
+        bgTarget.strokeStyle = this._hexToRgba(dirCol, isFocused ? 1 : 0.85);
+        bgTarget.lineWidth = isFocused ? 1.8 : 1.3;
         bgTarget.setLineDash([6, 4]);
         bgTarget.beginPath();
         bgTarget.moveTo(Math.max(4, xBrk), yTargLine);
@@ -8549,7 +8883,7 @@ const CustomChartEngine = {
 
       if (cfg.showInvalidation !== false && yInv != null && Number.isFinite(yInv)) {
         const yInvLine = Math.round(yInv) + 0.5;
-        bgTarget.strokeStyle = 'rgba(148, 163, 184, 0.50)';
+        bgTarget.strokeStyle = 'rgba(148, 163, 184, 0.45)';
         bgTarget.lineWidth = 1;
         bgTarget.setLineDash([2, 4]);
         bgTarget.beginPath();
@@ -8559,102 +8893,193 @@ const CustomChartEngine = {
         bgTarget.setLineDash([]);
       }
 
-      bgTarget.restore();
-
-      // 2. نقاط الارتكاز وكبسولة النموذج والمستهدف على الطبقة الأمامية (بدون fillRect/strokeRect)
-      fgCtx.save();
+      // نقاط الارتكاز تُرسم خلف الشموع حتى لا تغطي أي ذيل أو جسم شمعة
       if (Array.isArray(pat.points)) {
         for (const pt of pat.points) {
           const px = idxToX(pt.index);
           const py = activeSeries.priceToCoordinate(pt.price);
           if (px == null || py == null || px < 2 || px > maxPlotX - 2) continue;
-          fgCtx.fillStyle = 'rgba(6, 10, 18, 0.95)';
-          fgCtx.strokeStyle = accCol;
-          fgCtx.lineWidth = 1.4;
-          fgCtx.beginPath();
-          fgCtx.arc(px, py, 3, 0, Math.PI * 2);
-          fgCtx.fill();
-          fgCtx.stroke();
+          bgTarget.fillStyle = 'rgba(6, 10, 18, 0.92)';
+          bgTarget.strokeStyle = accCol;
+          bgTarget.lineWidth = 1.25;
+          bgTarget.beginPath();
+          bgTarget.arc(px, py, 2.8, 0, Math.PI * 2);
+          bgTarget.fill();
+          bgTarget.stroke();
         }
       }
 
-      // كبسولة ملخص النموذج والمستهدف المتوقع
-      const targetStr = this.formatChartPrice(pat.targetPrice);
-      const brkStr = this.formatChartPrice(pat.breakoutPrice);
-      const statusTxt = pat.status === 'BREAKOUT' ? 'اخترق' : (pat.status === 'TARGET_HIT' ? 'تحقق الهدف' : 'قيد التكوّن');
-      const line1 = `${pat.nameAr} · ${statusTxt}`;
-      const signPct = pat.targetPct >= 0 ? '+' : '';
-      const line2 = isMobile
-        ? `🎯 ${targetStr} (${signPct}${pat.targetPct}%)`
-        : `🎯 ${targetStr} (${signPct}${pat.targetPct}%) · كسر ${brkStr}`;
+      bgTarget.restore();
 
-      fgCtx.font = `700 ${isMobile ? 9 : 10}px Cairo, Inter, sans-serif`;
-      const w1 = fgCtx.measureText(line1).width;
-      fgCtx.font = `700 ${isMobile ? 8.5 : 9.5}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
-      const w2 = fgCtx.measureText(line2).width;
+      // 2. كبسولة النموذج المدمجة أحادية السطر — فصل العربي عن الإنجليزي والأرقام لمنع أي تداخل bidi، وتُوضع حصراً خارج الشموع
+      const compactPct = isMobile ? `${signPct}${Number(pat.targetPct).toFixed(1)}%` : `${signPct}${pat.targetPct}%`;
+      const targOnlyTxt = `🎯 ${targetStr} (${compactPct})`;
+      const nameOnlyTxt = isMobile ? '' : String(pat.nameAr || '');
+      const pillFont = `700 ${isMobile ? 8.5 : 9.5}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+      const nameFont = `700 ${isMobile ? 8.5 : 9.5}px Cairo, Inter, sans-serif`;
+      const codeFont = `800 ${isMobile ? 7.5 : 8}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
 
-      const pillW = Math.min(maxPlotX - 12, Math.ceil(Math.max(w1, w2)) + 26);
-      const pillH = isMobile ? 28 : 31;
-      const safeTopY = overlaySafeTop + pillH * 0.5;
-      const safeBotY = Math.max(safeTopY + 4, h - pillH * 0.5 - 18);
+      fgCtx.save();
+      fgCtx.font = pillFont;
+      const targW = Math.ceil(fgCtx.measureText(targOnlyTxt).width);
+      fgCtx.font = nameFont;
+      const nameW = nameOnlyTxt ? Math.ceil(fgCtx.measureText(nameOnlyTxt).width) : 0;
+      const sepGap = nameW > 0 ? 10 : 0;
+      const codeBadgeW = isMobile ? 16 : 18;
+      const pillW = Math.min(maxPlotX - 10, codeBadgeW + targW + nameW + sepGap + 16);
+      const pillH = isMobile ? 18 : 20;
 
-      let targetMidY = Math.max(safeTopY, Math.min(safeBotY, yTarg));
-      const minGapY = pillH + 6;
-      const collides = (cy) => {
-        for (const oy of occupiedTradeYs) {
-          if (Math.abs(oy - cy) < (pillH * 0.5 + 10)) return true;
+      const cands = [];
+      // أولوية 1: الهامش الأيمن الفارغ يمين آخر شمعة بالكامل
+      const rightFreeX = (candleEnv && candleEnv.lastCandleX >= 0) ? (candleEnv.lastCandleX + 8) : -1;
+      if (rightFreeX > 0 && rightFreeX + pillW <= maxPlotX - 4) {
+        cands.push({ x: maxPlotX - pillW - 4, y: yTarg - pillH * 0.5, mode: 'right' });
+        cands.push({ x: maxPlotX - pillW - 4, y: yTarg - pillH - 4, mode: 'right' });
+        cands.push({ x: maxPlotX - pillW - 4, y: yTarg + 4, mode: 'right' });
+      }
+      // أولوية 2: السماء الفارغة أعلى الشموع
+      if (candleEnv && candleEnv.hasCandles) {
+        const skyMaxY = candleEnv.globalMinY - pillH - 6;
+        const ovBot = safeOverlayBox ? safeOverlayBox.y2 : safeTopY;
+        const skyYs = [
+          Math.max(safeTopY, Math.min(skyMaxY, yTarg - pillH * 0.5)),
+          skyMaxY,
+          ovBot + 6,
+          safeTopY
+        ];
+        for (const sy of skyYs) {
+          if (sy >= safeTopY - 1 && sy <= skyMaxY + 1) {
+            cands.push({ x: arrowX - pillW * 0.5, y: sy, mode: 'sky' });
+            cands.push({ x: maxPlotX - pillW - 6, y: sy, mode: 'sky' });
+            for (let sx = Math.max(6, Math.round(maxPlotX - pillW - 8)); sx >= 6; sx -= 24) {
+              cands.push({ x: sx, y: sy, mode: 'sky' });
+            }
+          }
         }
-        for (const py of placedCapsuleYs) {
-          if (Math.abs(py - cy) < minGapY) return true;
-        }
-        return false;
-      };
-      if (collides(targetMidY)) {
-        for (let step = 1; step <= 14; step++) {
-          const dn = targetMidY + step * 10;
-          if (dn <= safeBotY && !collides(dn)) { targetMidY = dn; break; }
-          const up = targetMidY - step * 10;
-          if (up >= safeTopY && !collides(up)) { targetMidY = up; break; }
+        // أولوية 3: الفراغ أسفل الشموع
+        const floorMinY = candleEnv.globalMaxY + 6;
+        if (floorMinY + pillH <= safeBotY) {
+          cands.push({ x: arrowX - pillW * 0.5, y: floorMinY, mode: 'floor' });
+          cands.push({ x: 6, y: floorMinY, mode: 'floor' });
+          for (let sx = Math.max(6, Math.round(maxPlotX - pillW - 8)); sx >= 6; sx -= 24) {
+            cands.push({ x: sx, y: floorMinY, mode: 'floor' });
+          }
         }
       }
-      placedCapsuleYs.push(targetMidY);
-      occupiedTradeYs.push(targetMidY);
+      // أولوية 4: جيب أفقي فارغ على نفس مستوى خط الهدف أو أعلاه/أسفله قليلاً (يسار الاختراق / وسط الشارت)
+      const bandYs = [yTarg - pillH * 0.5, yTarg - pillH - 5, yTarg + 5];
+      for (const by of bandYs) {
+        if (xBrk - pillW - 8 >= 6) cands.push({ x: xBrk - pillW - 8, y: by, mode: 'left' });
+        if (xStart - pillW - 6 >= 6) cands.push({ x: xStart - pillW - 6, y: by, mode: 'left' });
+        for (let sx = maxPlotX - pillW - 6; sx >= 6; sx -= 18) {
+          cands.push({ x: sx, y: by, mode: 'pocket' });
+        }
+      }
 
-      const pillX = Math.max(6, Math.min(maxPlotX - pillW - 6, Math.max(xBrk - pillW * 0.35, maxPlotX - pillW - 12)));
-      const pillY = Math.round(targetMidY - pillH * 0.5) + 0.5;
-      occupiedPatternBoxes.push({ x1: pillX - 4, y1: pillY - 4, x2: pillX + pillW + 4, y2: pillY + pillH + 4 });
+      const placed = this._findClearPillPos(cands, pillW, pillH, candleEnv, occupiedRects, maxPlotX, safeTopY, safeBotY, true, 2);
 
+      fgCtx.globalAlpha = isDimmed ? 0.35 : 1;
       fgCtx.beginPath();
       fgCtx.rect(0, 0, maxPlotX, h);
       fgCtx.clip();
 
-      this._drawPatternRoundedPill(fgCtx, pillX, pillY, pillW, pillH, 5);
-      fgCtx.fillStyle = 'rgba(6, 10, 18, 0.92)';
-      fgCtx.fill();
-      fgCtx.lineWidth = 1;
-      fgCtx.strokeStyle = this._hexToRgba(dirCol, 0.72);
-      fgCtx.stroke();
+      if (placed) {
+        const pillX = placed.x;
+        const pillY = placed.y + 0.5;
+        occupiedRects.push(placed.rect);
+        occupiedTradeYs.push(pillY + pillH * 0.5);
 
-      // شريط لوني جانبي
-      this._drawPatternRoundedPill(fgCtx, pillX + 1.5, pillY + 2.5, 2.5, pillH - 5, 1);
-      fgCtx.fillStyle = dirCol;
-      fgCtx.fill();
+        // خط ربط متقطع ناعم إن كانت الكبسولة مزاحة عن محور خط الهدف/الاختراق
+        const distY = Math.abs((pillY + pillH * 0.5) - yTarg);
+        if (distY > pillH * 0.7 || pillX + pillW < arrowX - 8 || pillX > arrowX + 8) {
+          const lx1 = Math.max(pillX + 4, Math.min(pillX + pillW - 4, arrowX));
+          const ly1 = (pillY + pillH * 0.5) < yTarg ? (pillY + pillH) : pillY;
+          fgCtx.strokeStyle = this._hexToRgba(dirCol, 0.45);
+          fgCtx.lineWidth = 0.85;
+          fgCtx.setLineDash([2, 3]);
+          fgCtx.beginPath();
+          fgCtx.moveTo(lx1, ly1);
+          fgCtx.lineTo(Math.max(4, Math.min(maxPlotX - 4, arrowX)), Math.round(yTarg) + 0.5);
+          fgCtx.stroke();
+          fgCtx.setLineDash([]);
+        }
 
-      fgCtx.direction = 'rtl';
-      fgCtx.textAlign = 'right';
-      fgCtx.textBaseline = 'top';
-      fgCtx.font = `700 ${isMobile ? 9 : 10}px Cairo, Inter, sans-serif`;
-      fgCtx.fillStyle = '#f0f6fc';
-      fgCtx.fillText(line1, pillX + pillW - 7, pillY + 3, pillW - 14);
+        // الكبسولة الزجاجية الشفافة (path بدون fillRect/strokeRect)
+        this._drawPatternRoundedPill(fgCtx, pillX, pillY, pillW, pillH, 4);
+        fgCtx.fillStyle = 'rgba(6, 10, 18, 0.78)';
+        fgCtx.fill();
+        fgCtx.lineWidth = isFocused ? 1.35 : 0.9;
+        fgCtx.strokeStyle = this._hexToRgba(dirCol, isFocused ? 0.95 : 0.65);
+        fgCtx.stroke();
 
-      fgCtx.direction = 'ltr';
-      fgCtx.textAlign = 'left';
-      fgCtx.font = `700 ${isMobile ? 8.5 : 9.5}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
-      fgCtx.fillStyle = isBull ? '#34d399' : '#fb7185';
-      fgCtx.fillText(line2, pillX + 8, pillY + (isMobile ? 15.5 : 17), pillW - 14);
+        // شارة الرقم اللونية (P1 / P2) المطابقة للشريط السفلي
+        const cbX = pillX + 3;
+        const cbY = pillY + 3;
+        const cbH = pillH - 6;
+        this._drawPatternRoundedPill(fgCtx, cbX, cbY, codeBadgeW, cbH, 3);
+        fgCtx.fillStyle = dirCol;
+        fgCtx.fill();
+
+        fgCtx.direction = 'ltr';
+        fgCtx.textAlign = 'center';
+        fgCtx.textBaseline = 'middle';
+        fgCtx.font = codeFont;
+        fgCtx.fillStyle = '#020408';
+        fgCtx.fillText(patCode, cbX + codeBadgeW * 0.5, cbY + cbH * 0.5 + 0.4);
+
+        if (nameW > 0) {
+          const contentLeft = cbX + codeBadgeW + 6;
+          const contentRight = pillX + pillW - 6;
+          const availW = Math.max(24, contentRight - contentLeft);
+          const drawNameW = Math.min(nameW, Math.floor(availW * 0.44));
+          const drawTargW = Math.max(24, availW - drawNameW - 8);
+          fgCtx.direction = 'ltr';
+          fgCtx.textAlign = 'left';
+          fgCtx.textBaseline = 'middle';
+          fgCtx.font = pillFont;
+          fgCtx.fillStyle = isBull ? '#6ee7b7' : '#fda4af';
+          fgCtx.fillText(targOnlyTxt, contentLeft, pillY + pillH * 0.5 + 0.4, drawTargW);
+
+          fgCtx.strokeStyle = this._hexToRgba(dirCol, 0.35);
+          fgCtx.lineWidth = 0.8;
+          fgCtx.beginPath();
+          fgCtx.moveTo(contentRight - drawNameW - 4, pillY + 4);
+          fgCtx.lineTo(contentRight - drawNameW - 4, pillY + pillH - 4);
+          fgCtx.stroke();
+
+          fgCtx.direction = 'rtl';
+          fgCtx.textAlign = 'right';
+          fgCtx.font = nameFont;
+          fgCtx.fillStyle = '#e6edf7';
+          fgCtx.fillText(nameOnlyTxt, contentRight, pillY + pillH * 0.5 + 0.4, drawNameW);
+        } else {
+          fgCtx.direction = 'ltr';
+          fgCtx.textAlign = 'center';
+          fgCtx.textBaseline = 'middle';
+          fgCtx.font = pillFont;
+          fgCtx.fillStyle = isBull ? '#6ee7b7' : '#fda4af';
+          fgCtx.fillText(targOnlyTxt, cbX + codeBadgeW + (pillW - codeBadgeW - 4) * 0.5, pillY + pillH * 0.5 + 0.4, Math.max(20, pillW - codeBadgeW - 10));
+        }
+      } else {
+        // احتياطي نظيف جداً في الشاشات المزدحمة كلياً: شارة رمز صغيرة (P1) عند حافة خط الهدف فقط دون تغطية أي شمعة
+        const miniW = 20;
+        const miniH = 14;
+        const miniX = Math.max(4, maxPlotX - miniW - 2);
+        const miniY = Math.max(safeTopY, Math.min(safeBotY - miniH, Math.round(yTarg - miniH * 0.5))) + 0.5;
+        occupiedRects.push({ x1: miniX, y1: miniY, x2: miniX + miniW, y2: miniY + miniH });
+        this._drawPatternRoundedPill(fgCtx, miniX, miniY, miniW, miniH, 3);
+        fgCtx.fillStyle = dirCol;
+        fgCtx.fill();
+        fgCtx.direction = 'ltr';
+        fgCtx.textAlign = 'center';
+        fgCtx.textBaseline = 'middle';
+        fgCtx.font = codeFont;
+        fgCtx.fillStyle = '#020408';
+        fgCtx.fillText(patCode, miniX + miniW * 0.5, miniY + miniH * 0.5 + 0.4);
+      }
       fgCtx.restore();
 
-      // 3. بطاقة سعر المستهدف على حافة المحور الأيمن مع تجنب البطاقة الحية وتدريجات المحور العليا
+      // 3. بطاقة سعر المستهدف على حافة المحور الأيمن مع تجنب البطاقة الحية وبطاقات الصفقة وتدريجات المحور
       if (cfg.showTargets !== false && priceScaleW >= 40) {
         const badgeW = Math.max(42, priceScaleW - 4);
         const badgeH = isMobile ? 15 : 16;
@@ -8670,7 +9095,7 @@ const CustomChartEngine = {
           return false;
         };
         if (axisCollides(badgeY)) {
-          for (let step = 1; step <= 10; step++) {
+          for (let step = 1; step <= 12; step++) {
             const dn = badgeY + step * 10;
             if (dn <= maxAxisY && !axisCollides(dn)) { badgeY = dn; break; }
             const up = badgeY - step * 10;
@@ -8679,6 +9104,7 @@ const CustomChartEngine = {
         }
         placedAxisBadgeYs.push(badgeY + badgeH * 0.5);
         fgCtx.save();
+        fgCtx.globalAlpha = isDimmed ? 0.45 : 1;
         this._drawPatternRoundedPill(fgCtx, maxPlotX + 2, badgeY, badgeW, badgeH, 3);
         fgCtx.fillStyle = dirCol;
         fgCtx.fill();
@@ -8687,24 +9113,25 @@ const CustomChartEngine = {
         fgCtx.textBaseline = 'middle';
         fgCtx.font = `700 ${isMobile ? 9 : 9.5}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
         fgCtx.fillStyle = '#020408';
-        fgCtx.fillText(this.formatChartPrice(pat.targetPrice), maxPlotX + 2 + badgeW * 0.5, badgeY + badgeH * 0.5 + 0.5);
+        fgCtx.fillText(targetStr, maxPlotX + 2 + badgeW * 0.5, badgeY + badgeH * 0.5 + 0.5);
         fgCtx.restore();
       }
     }
+    return hudPatterns;
   },
 
-  drawPriceActionOverlay(fgCtx, w, h, maxPlotX, timeScale, activeSeries, occupiedPatternBoxes = []) {
+  drawPriceActionOverlay(fgCtx, w, h, maxPlotX, timeScale, activeSeries, occupiedRects = [], candleEnv = null, safeOverlayBox = null) {
     const cfg = this.getIndicatorSettings('vip_price_action');
     const patterns = this.computePriceActionPatternsCached(this.candlesData, cfg);
-    if (!patterns.length) return;
+    if (!patterns.length) return [];
 
     const isMobile = w < 520;
     const bullCol = cfg.bullColor || '#10b981';
     const bearCol = cfg.bearColor || '#f43f5e';
     const neuCol = cfg.color || '#38bdf8';
     const showLabels = cfg.showLabels !== false;
-    const safeTopY = this._getOverlaySafeTopY(isMobile, h);
-    const safeBotY = h - 18;
+    const safeTopY = 8;
+    const safeBotY = Math.max(safeTopY + 20, h - 18);
     const minLabelGapX = isMobile ? 54 : 44;
 
     let visFrom = 0;
@@ -8724,8 +9151,20 @@ const CustomChartEngine = {
 
     let lastLabelXTop = -999;
     let lastLabelXBot = -999;
+    const recentPa = [];
 
-    for (const pat of patterns) {
+    for (let i = 0; i < patterns.length; i++) {
+      const pat = patterns[i];
+      if (pat.index >= visFrom && pat.index <= visTo) {
+        recentPa.push({
+          nameAr: pat.nameAr,
+          shortAr: pat.shortAr || pat.nameAr,
+          dir: pat.dir,
+          strength: pat.strength || 1,
+          priceStr: this.formatChartPrice(pat.dir === 'bear' ? pat.high : pat.low),
+          time: pat.time
+        });
+      }
       if (pat.index < visFrom || pat.index > visTo) continue;
       let cx = timeScale.logicalToCoordinate(pat.index);
       if (cx == null) cx = timeScale.timeToCoordinate(pat.time);
@@ -8740,27 +9179,32 @@ const CustomChartEngine = {
 
       const triX = Math.round(cx) + 0.5;
       const markerY = isBear
-        ? Math.max(safeTopY + 6, py - 9)
-        : Math.min(safeBotY - 6, py + 9);
+        ? Math.max(safeTopY + 6, py - 11)
+        : Math.min(safeBotY - 6, py + 11);
 
-      // رسم السهم أو المعين الصغير بدقة
+      // فحص التصادم قبل رسم السهم نفسه حتى لا يشقّ أي شارة نموذج أو سيولة أو شريط OHLC أبداً!
+      const triRect = { x1: triX - 5, y1: markerY - 5, x2: triX + 5, y2: markerY + 5 };
+      if (this._rectHitsRects(triRect, occupiedRects, 2)) continue;
+      occupiedRects.push(triRect);
+
+      // رسم السهم أو المعين الصغير بدقة بعيداً عن طرف الذيل
       fgCtx.fillStyle = col;
       fgCtx.strokeStyle = 'rgba(2, 4, 8, 0.9)';
-      fgCtx.lineWidth = 1;
+      fgCtx.lineWidth = 0.9;
       fgCtx.beginPath();
       if (isBull) {
-        fgCtx.moveTo(triX, markerY - 4);
-        fgCtx.lineTo(triX - 4.5, markerY + 3.5);
-        fgCtx.lineTo(triX + 4.5, markerY + 3.5);
+        fgCtx.moveTo(triX, markerY - 3.8);
+        fgCtx.lineTo(triX - 4, markerY + 3.2);
+        fgCtx.lineTo(triX + 4, markerY + 3.2);
       } else if (isBear) {
-        fgCtx.moveTo(triX, markerY + 4);
-        fgCtx.lineTo(triX - 4.5, markerY - 3.5);
-        fgCtx.lineTo(triX + 4.5, markerY - 3.5);
+        fgCtx.moveTo(triX, markerY + 3.8);
+        fgCtx.lineTo(triX - 4, markerY - 3.2);
+        fgCtx.lineTo(triX + 4, markerY - 3.2);
       } else {
-        fgCtx.moveTo(triX, markerY - 4);
-        fgCtx.lineTo(triX + 4, markerY);
-        fgCtx.lineTo(triX, markerY + 4);
-        fgCtx.lineTo(triX - 4, markerY);
+        fgCtx.moveTo(triX, markerY - 3.8);
+        fgCtx.lineTo(triX + 3.8, markerY);
+        fgCtx.lineTo(triX, markerY + 3.8);
+        fgCtx.lineTo(triX - 3.8, markerY);
       }
       fgCtx.closePath();
       fgCtx.fill();
@@ -8768,44 +9212,249 @@ const CustomChartEngine = {
 
       if (!showLabels) continue;
 
-      // فحص التباعد الأفقي لمنع تراكب التسميات نهائياً
       const lastX = isBear ? lastLabelXTop : lastLabelXBot;
       if (Math.abs(triX - lastX) < minLabelGapX) continue;
 
       const txt = pat.shortAr || pat.nameAr;
-      fgCtx.font = `700 ${isMobile ? 8.5 : 9.5}px Cairo, Inter, sans-serif`;
+      fgCtx.font = `700 ${isMobile ? 8 : 9}px Cairo, Inter, sans-serif`;
       const txtW = fgCtx.measureText(txt).width;
-      const pillW = txtW + 10;
-      const pillH = isMobile ? 15 : 16;
-      const pillX = Math.max(4, Math.min(maxPlotX - pillW - 4, triX - pillW * 0.5));
-      const pillY = isBear
-        ? Math.max(safeTopY, markerY - pillH - 5)
-        : Math.min(safeBotY - pillH, markerY + 6);
+      const pillW = Math.ceil(txtW + 10);
+      const pillH = isMobile ? 14 : 15;
+      const basePillX = Math.max(4, Math.min(maxPlotX - pillW - 4, triX - pillW * 0.5));
+      const basePillY = isBear ? (markerY - pillH - 4) : (markerY + 5);
 
-      // تجنب تداخل تسمية أنماط الشموع مع كبسولات الأنماط الكلاسيكية والأهداف
-      const overlapsClassical = Array.isArray(occupiedPatternBoxes) && occupiedPatternBoxes.some(b =>
-        pillX < b.x2 && (pillX + pillW) > b.x1 && pillY < b.y2 && (pillY + pillH) > b.y1
-      );
-      if (overlapsClassical) continue;
+      // تجربة 3 مستويات رأسية بعيداً عن الشموع والتسميات الأخرى — لا تُرسم فوق أي شمعة أبداً
+      const cands = [
+        { x: basePillX, y: basePillY, mode: 't1' },
+        { x: basePillX, y: isBear ? (basePillY - pillH - 3) : (basePillY + pillH + 3), mode: 't2' },
+        { x: basePillX, y: isBear ? (basePillY - (pillH + 3) * 2) : (basePillY + (pillH + 3) * 2), mode: 't3' }
+      ];
+      const placed = this._findClearPillPos(cands, pillW, pillH, candleEnv, occupiedRects, maxPlotX, safeTopY, safeBotY, true, 2);
+      if (!placed) continue;
 
       if (isBear) lastLabelXTop = triX;
       else lastLabelXBot = triX;
+      occupiedRects.push(placed.rect);
 
-      this._drawPatternRoundedPill(fgCtx, pillX, pillY, pillW, pillH, 4);
-      fgCtx.fillStyle = 'rgba(6, 10, 18, 0.88)';
+      // خط إشارة رفيع إن أُزيحت التسمية لمستوى أبعد من السهم
+      if (placed.mode !== 't1') {
+        fgCtx.strokeStyle = this._hexToRgba(col, 0.45);
+        fgCtx.lineWidth = 0.75;
+        fgCtx.beginPath();
+        fgCtx.moveTo(triX, isBear ? (markerY - 4) : (markerY + 4));
+        fgCtx.lineTo(triX, isBear ? (placed.y + pillH) : placed.y);
+        fgCtx.stroke();
+      }
+
+      this._drawPatternRoundedPill(fgCtx, placed.x, placed.y, pillW, pillH, 4);
+      fgCtx.fillStyle = 'rgba(6, 10, 18, 0.78)';
       fgCtx.fill();
-      fgCtx.lineWidth = 0.85;
-      fgCtx.strokeStyle = this._hexToRgba(col, 0.65);
+      fgCtx.lineWidth = 0.8;
+      fgCtx.strokeStyle = this._hexToRgba(col, 0.58);
       fgCtx.stroke();
 
       fgCtx.direction = 'rtl';
       fgCtx.textAlign = 'center';
       fgCtx.textBaseline = 'middle';
       fgCtx.fillStyle = col;
-      fgCtx.fillText(txt, pillX + pillW * 0.5, pillY + pillH * 0.5 + 0.5);
+      fgCtx.fillText(txt, placed.x + pillW * 0.5, placed.y + pillH * 0.5 + 0.4);
     }
 
     fgCtx.restore();
+    return recentPa.slice(-3).reverse();
+  },
+
+  updateOverlaysHud(payload = {}) {
+    const hudEl = typeof document !== 'undefined' ? document.getElementById('chartOverlaysHud') : null;
+    if (!hudEl) return;
+
+    const pats = Array.isArray(payload.patterns) ? payload.patterns : [];
+    const liqs = Array.isArray(payload.liqZones) ? payload.liqZones : [];
+    const pas = Array.isArray(payload.paList) ? payload.paList : [];
+    const hzs = Array.isArray(payload.heatZones) ? payload.heatZones : [];
+    const smc = payload.smc || null;
+    const fp = payload.footprint || null;
+    const vp = payload.vp || null;
+
+    const smcFvgCount = smc && Array.isArray(smc.fvgZones) ? smc.fvgZones.length : 0;
+    const smcObCount = smc && Array.isArray(smc.orderBlocks) ? smc.orderBlocks.length : 0;
+    const totalCount = pats.length + liqs.length + pas.length + (hzs.length > 0 ? Math.min(2, hzs.length) : 0) + (smcFvgCount + smcObCount > 0 ? 1 : 0) + (fp ? 1 : 0) + (vp ? 1 : 0);
+
+    const collapsed = Boolean(this.isOverlaysHudCollapsed);
+    const sig = JSON.stringify({
+      sym: this.currentSymbol || '',
+      tf: this.activeInterval || '',
+      col: collapsed,
+      pats,
+      liqs: liqs.map(z => [z.code, Math.round(z.netDelta), Math.round(z.bullPct), Math.round(z.bearPct), z.top, z.bottom]),
+      pas: pas.map(p => [p.nameAr, p.dir, p.strength, p.priceStr]),
+      hzs: hzs.slice(0, 2).map(h => [h.side, h.price, Math.round((h.avgQty || 0) / 1000)]),
+      smc: [smcFvgCount, smcObCount],
+      fp: fp ? fp.type : '',
+      vp: vp ? [vp.poc, vp.vah, vp.val] : null
+    });
+
+    if (sig === this._lastOverlaysHudSig) return;
+    this._lastOverlaysHudSig = sig;
+
+    if (!totalCount) {
+      hudEl.classList.add('hidden');
+      hudEl.innerHTML = '';
+      return;
+    }
+
+    hudEl.classList.remove('hidden');
+    hudEl.classList.toggle('is-collapsed', collapsed);
+
+    const esc = (s) => this.escapeHtml(String(s ?? ''));
+    const chips = [];
+    const summaryParts = [];
+    if (pats.length) summaryParts.push(`${pats.length} نماذج`);
+    if (liqs.length) summaryParts.push(`${liqs.length} سيولة`);
+    if (pas.length) summaryParts.push(`${pas.length} شموع`);
+    if (vp) summaryParts.push('حجم');
+    if (hzs.length) summaryParts.push(`${hzs.length} جدران`);
+    if (smcFvgCount + smcObCount > 0) summaryParts.push('SMC');
+    if (fp) summaryParts.push('CVD');
+
+    pats.forEach((p) => {
+      const cls = p.dir === 'bull' ? 'is-bull' : 'is-bear';
+      const valCls = p.dir === 'bull' ? 'is-up' : 'is-down';
+      const isAct = this._highlightedOverlay && this._highlightedOverlay.type === 'pat' && this._highlightedOverlay.index === p.index;
+      chips.push(`
+        <button type="button" class="coh-chip ${cls}${isAct ? ' is-active' : ''}" data-ov-type="pat" data-ov-idx="${p.index}"
+          onmouseenter="CustomChartEngine.setHighlightedOverlay('pat', ${p.index})"
+          onmouseleave="CustomChartEngine.setHighlightedOverlay(null)"
+          onfocus="CustomChartEngine.setHighlightedOverlay('pat', ${p.index})"
+          onblur="CustomChartEngine.setHighlightedOverlay(null)"
+          onclick="CustomChartEngine.openIndicatorSettings('vip_chart_patterns')"
+          title="فتح إعدادات النماذج الكلاسيكية">
+          <span class="coh-code">${esc(p.code)}</span>
+          <span class="coh-body">
+            <span class="coh-name">${esc(p.nameAr)}</span>
+            <span class="coh-status">${esc(p.statusTxt)}</span>
+            <span class="coh-metric ${valCls}">${esc(p.targetStr)} (${esc(p.targetPct)})</span>
+            <span class="coh-metric is-muted">كسر ${esc(p.brkStr)}</span>
+            ${p.invStr ? `<span class="coh-metric is-muted">إلغاء ${esc(p.invStr)}</span>` : ''}
+          </span>
+        </button>
+      `);
+    });
+
+    liqs.forEach((z) => {
+      const cls = z.isBullDom ? 'is-bull' : 'is-bear';
+      const valCls = z.isBullDom ? 'is-up' : 'is-down';
+      const bPct = Math.max(0, Math.min(100, Math.round(z.bullPct)));
+      const sPct = Math.max(0, Math.min(100, Math.round(z.bearPct)));
+      const isAct = this._highlightedOverlay && this._highlightedOverlay.type === 'liq' && this._highlightedOverlay.index === z.index;
+      chips.push(`
+        <button type="button" class="coh-chip ${cls}${isAct ? ' is-active' : ''}" data-ov-type="liq" data-ov-idx="${z.index}"
+          onmouseenter="CustomChartEngine.setHighlightedOverlay('liq', ${z.index})"
+          onmouseleave="CustomChartEngine.setHighlightedOverlay(null)"
+          onfocus="CustomChartEngine.setHighlightedOverlay('liq', ${z.index})"
+          onblur="CustomChartEngine.setHighlightedOverlay(null)"
+          onclick="CustomChartEngine.openIndicatorSettings('vip_liquidity')"
+          title="فتح إعدادات مناطق السيولة">
+          <span class="coh-code">${esc(z.code)}</span>
+          <span class="coh-body">
+            <span class="coh-metric ${valCls}">Δ ${esc(this._formatLiquidityDelta(z.netDelta))}</span>
+            <span class="coh-ratio-bar" aria-hidden="true"><span class="coh-ratio-bull" style="width:${bPct}%"></span><span class="coh-ratio-bear" style="width:${sPct}%"></span></span>
+            <span class="coh-metric is-muted">${bPct}%/${sPct}%</span>
+            <span class="coh-metric is-muted">${esc(this.formatChartPrice(z.bottom))}-${esc(this.formatChartPrice(z.top))}</span>
+          </span>
+        </button>
+      `);
+    });
+
+    pas.forEach((p, idx) => {
+      const cls = p.dir === 'bull' ? 'is-bull' : (p.dir === 'bear' ? 'is-bear' : 'is-accent');
+      const arrow = p.dir === 'bull' ? '↑' : (p.dir === 'bear' ? '↓' : '◆');
+      const stars = '★'.repeat(Math.max(1, Math.min(3, p.strength || 1)));
+      chips.push(`
+        <button type="button" class="coh-chip ${cls}"
+          onclick="CustomChartEngine.openIndicatorSettings('vip_price_action')"
+          title="فتح إعدادات أنماط الشموع">
+          <span class="coh-code">PA${idx + 1}</span>
+          <span class="coh-body">
+            <span class="coh-name">${esc(p.nameAr)} ${arrow}</span>
+            <span class="coh-stars">${stars}</span>
+            <span class="coh-metric is-muted">${esc(p.priceStr)}</span>
+          </span>
+        </button>
+      `);
+    });
+
+    if (vp) {
+      chips.push(`
+        <button type="button" class="coh-chip is-amber"
+          onclick="CustomChartEngine.toggleVolumeProfile()"
+          title="إخفاء أو إظهار بروفايل الحجم">
+          <span class="coh-code">VP</span>
+          <span class="coh-body">
+            <span class="coh-metric is-up">POC ${esc(this.formatChartPrice(vp.poc))}</span>
+            <span class="coh-metric is-muted">VAH ${esc(this.formatChartPrice(vp.vah))}</span>
+            <span class="coh-metric is-muted">VAL ${esc(this.formatChartPrice(vp.val))}</span>
+          </span>
+        </button>
+      `);
+    }
+
+    hzs.slice(0, 2).forEach((hz, idx) => {
+      const isBid = hz.side === 'BID';
+      chips.push(`
+        <button type="button" class="coh-chip ${isBid ? 'is-bull' : 'is-bear'}"
+          onclick="CustomChartEngine.openIndicatorSettings('vip_heat_zones')"
+          title="فتح إعدادات الجدران السعرية">
+          <span class="coh-code">H${idx + 1}</span>
+          <span class="coh-body">
+            <span class="coh-metric ${isBid ? 'is-up' : 'is-down'}">${esc(hz.side)}</span>
+            <span class="coh-metric">${esc(this.formatChartPrice(hz.price))}</span>
+            <span class="coh-metric is-muted">${Math.round((hz.avgQty || 0) / 1000)}k</span>
+          </span>
+        </button>
+      `);
+    });
+
+    if (smcFvgCount + smcObCount > 0) {
+      chips.push(`
+        <button type="button" class="coh-chip is-accent"
+          onclick="CustomChartEngine.openIndicatorSettings('vip_smc')"
+          title="فتح إعدادات هيكل السوق">
+          <span class="coh-code">SMC</span>
+          <span class="coh-body">
+            <span class="coh-metric">FVG ${smcFvgCount}</span>
+            <span class="coh-metric is-muted">OB ${smcObCount}</span>
+          </span>
+        </button>
+      `);
+    }
+
+    if (fp) {
+      chips.push(`
+        <button type="button" class="coh-chip ${fp.type === 'bullish' ? 'is-bull' : 'is-bear'}"
+          onclick="CustomChartEngine.openIndicatorSettings('vip_footprint')"
+          title="فتح إعدادات التدفق">
+          <span class="coh-code">FP</span>
+          <span class="coh-body">
+            <span class="coh-name">${esc(fp.label)}</span>
+          </span>
+        </button>
+      `);
+    }
+
+    const summaryBadges = summaryParts.map(p => `<span class="coh-head-count">${esc(p)}</span>`).join('');
+    hudEl.innerHTML = `
+      <div class="coh-head">
+        <div class="coh-head-info">
+          <span class="coh-head-title">قراءات المؤشرات النشطة</span>
+          ${summaryBadges}
+        </div>
+        <button type="button" class="coh-toggle-btn" onclick="CustomChartEngine.toggleOverlaysHudCollapse()" aria-expanded="${collapsed ? 'false' : 'true'}">
+          <span>${collapsed ? 'إظهار' : 'طي'}</span>
+        </button>
+      </div>
+      <div class="coh-track">${chips.join('')}</div>
+    `;
   }
 };
 

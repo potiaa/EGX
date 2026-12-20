@@ -11678,4 +11678,313 @@ html body .alpha-row.is-active-stock::before {
   }
 }
 
+/* ==========================================================================
+   Docked Chart Overlays Telemetry Strip (?v=26.14 — zero candle occlusion)
+   ========================================================================== */
+.chart-overlays-hud {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  margin-top: 4px;
+  background: var(--bg-surface-1);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--rad-md);
+  color: var(--ink-primary);
+  font-family: var(--font-ui);
+  box-sizing: border-box;
+}
+
+.chart-overlays-hud.hidden {
+  display: none !important;
+}
+
+.coh-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.coh-head-info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.coh-head-title {
+  color: var(--ink-primary);
+  white-space: nowrap;
+}
+
+.coh-head-count {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: var(--rad-sm);
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-hairline);
+  color: var(--ink-secondary);
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.coh-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 2px 8px;
+  border-radius: var(--rad-sm);
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-hairline);
+  color: var(--ink-secondary);
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
+}
+
+.coh-toggle-btn:hover {
+  background: var(--bg-surface-3);
+  border-color: var(--border-strong);
+  color: var(--ink-primary);
+}
+
+.coh-toggle-btn:focus-visible {
+  outline: 2px solid var(--sig-accent);
+  outline-offset: 1px;
+}
+
+.coh-track {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.chart-overlays-hud.is-collapsed .coh-track {
+  display: none;
+}
+
+.coh-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: var(--rad-sm);
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-hairline);
+  border-inline-start-width: 3px;
+  color: var(--ink-primary);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  line-height: 1.25;
+  text-align: right;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out);
+}
+
+.coh-chip:hover {
+  background: var(--bg-surface-3);
+  border-color: var(--border-strong);
+}
+
+.coh-chip:focus-visible {
+  outline: 2px solid var(--sig-accent);
+  outline-offset: 1px;
+}
+
+.coh-chip.is-bull {
+  border-inline-start-color: var(--sig-up);
+}
+
+.coh-chip.is-bear {
+  border-inline-start-color: var(--sig-down);
+}
+
+.coh-chip.is-accent {
+  border-inline-start-color: var(--sig-accent);
+}
+
+.coh-chip.is-amber {
+  border-inline-start-color: var(--sig-amber);
+}
+
+.coh-chip.is-active {
+  background: var(--bg-surface-3);
+  border-color: var(--border-strong);
+}
+
+.coh-code {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  direction: ltr;
+  unicode-bidi: isolate;
+  color: var(--sig-accent-ink);
+  background: var(--sig-accent);
+  flex-shrink: 0;
+}
+
+.coh-chip.is-bull .coh-code {
+  background: var(--sig-up);
+}
+
+.coh-chip.is-bear .coh-code {
+  background: var(--sig-down);
+}
+
+.coh-chip.is-amber .coh-code {
+  background: var(--sig-amber);
+}
+
+.coh-body {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.coh-name {
+  font-weight: 700;
+  color: var(--ink-primary);
+  white-space: nowrap;
+}
+
+.coh-status {
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+  background: var(--bg-surface-3);
+  color: var(--ink-secondary);
+}
+
+.coh-chip.is-bull .coh-status {
+  background: var(--sig-up-soft);
+  color: var(--sig-up);
+}
+
+.coh-chip.is-bear .coh-status {
+  background: var(--sig-down-soft);
+  color: var(--sig-down);
+}
+
+.coh-chip.is-amber .coh-status {
+  background: var(--sig-amber-soft);
+  color: var(--sig-amber);
+}
+
+.coh-metric {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  direction: ltr;
+  unicode-bidi: isolate;
+  color: var(--ink-primary);
+  white-space: nowrap;
+}
+
+.coh-metric.is-up {
+  color: var(--sig-up);
+}
+
+.coh-metric.is-down {
+  color: var(--sig-down);
+}
+
+.coh-metric.is-muted {
+  color: var(--ink-secondary);
+  font-weight: 600;
+}
+
+.coh-ratio-bar {
+  display: inline-flex;
+  width: 38px;
+  height: 4px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--sig-down-soft);
+  flex-shrink: 0;
+}
+
+.coh-ratio-bull {
+  height: 100%;
+  background: var(--sig-up);
+}
+
+.coh-ratio-bear {
+  height: 100%;
+  background: var(--sig-down);
+}
+
+.coh-stars {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--sig-amber);
+  direction: ltr;
+  unicode-bidi: isolate;
+  white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  .chart-overlays-hud {
+    padding: 5px 6px;
+    gap: 4px;
+    margin-top: 4px;
+  }
+
+  .coh-track {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x proximity;
+    padding-bottom: 2px;
+    scrollbar-width: thin;
+  }
+
+  .coh-chip {
+    scroll-snap-align: start;
+    padding: 4px 7px;
+    font-size: 10.5px;
+    min-height: 28px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .coh-toggle-btn,
+  .coh-chip {
+    transition: none;
+  }
+}
+
 

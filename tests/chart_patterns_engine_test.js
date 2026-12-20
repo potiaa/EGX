@@ -212,11 +212,23 @@ function testChartEngineIntegration() {
     EGXPatternEngine: PatternEngine,
     addEventListener: () => {}
   };
+  const fakeHudEl = {
+    innerHTML: '',
+    _cls: new Set(['hidden']),
+    classList: {
+      add: (c) => fakeHudEl._cls.add(c),
+      remove: (c) => fakeHudEl._cls.delete(c),
+      toggle: (c, f) => { if (f) fakeHudEl._cls.add(c); else fakeHudEl._cls.delete(c); },
+      contains: (c) => fakeHudEl._cls.has(c)
+    },
+    querySelectorAll: () => []
+  };
   const fakeElements = {
     ind_m_vip_price_action: { checked: false },
     ind_m_vip_chart_patterns: { checked: false },
     btnMoreTogglePriceAction: { classList: { toggle: () => {} } },
-    btnMoreToggleChartPatterns: { classList: { toggle: () => {} } }
+    btnMoreToggleChartPatterns: { classList: { toggle: () => {} } },
+    chartOverlaysHud: fakeHudEl
   };
   const ctx = {
     window: fakeWindow,
@@ -320,8 +332,33 @@ function testChartEngineIntegration() {
   assert.strictEqual(fgFillRects, 0, 'Patterns overlay must NOT call fillRect on foreground ctx');
   assert.strictEqual(fgStrokeRects, 0, 'Patterns overlay must NOT call strokeRect on foreground ctx');
   assert.ok(fgTexts.some(t => t.includes('🎯')), 'Classical pattern target capsule must render on fgCtx');
+  assert.ok(!fakeHudEl.classList.contains('hidden'), 'chartOverlaysHud must become visible when overlays are active');
+  assert.ok(fakeHudEl.innerHTML.includes('P1') && fakeHudEl.innerHTML.includes('كسر'), 'chartOverlaysHud must keep full classical pattern info');
 
-  // إخفاء المؤشرين وتأكيد توقف الرسم
+  // التحقق من منع تداخل الكبسولات مع الشموع ومع بعضها البعض عند تفعيل السيولة والنماذج وأنماط الشموع معاً
+  const env = engine._buildCandleObstacleMap(cupBars, engine.mainChart.timeScale(), engine.candleSeries, 415, 420, 353);
+  assert.strictEqual(env.hasCandles, true, 'Obstacle map must detect visible candles');
+  const blockedRect = { x1: 100, y1: 240, x2: 180, y2: 310 };
+  assert.strictEqual(engine._rectHitsCandles(blockedRect, env, 1), true, 'Rect over candle body must register collision');
+  const skyRect = { x1: 100, y1: 90, x2: 180, y2: 112 };
+  assert.strictEqual(engine._rectHitsCandles(skyRect, env, 1), false, 'Rect in empty sky must NOT register collision');
+
+  // تفعيل السيولة مع النماذج وأنماط الشموع معاً والتأكد من حفظ كل المعلومات في الشريط السفلي بدون تغطية
+  const prevLogToCoord = engine.mainChart.timeScale;
+  engine.mainChart.timeScale = () => ({
+    logicalToCoordinate: (idx) => 10 + idx * 6.5,
+    timeToCoordinate: () => 10,
+    getVisibleLogicalRange: () => ({ from: 0, to: cupBars.length - 1 })
+  });
+  engine.setIndicatorState('vip_liquidity', true);
+  fgTexts.length = 0;
+  engine.drawVipOverlays(fgSpy, 415, 420, bgSpy);
+  assert.ok(fakeHudEl.innerHTML.includes('L1') && fakeHudEl.innerHTML.includes('Δ'), 'chartOverlaysHud must display Liquidity Zone delta & ratio even when canvas is crowded');
+  assert.ok(fakeHudEl.innerHTML.includes('PA1'), 'chartOverlaysHud must preserve Price Action pattern info');
+  engine.setIndicatorState('vip_liquidity', false);
+  engine.mainChart.timeScale = prevLogToCoord;
+
+  // إخفاء المؤشرين وتأكيد توقف الرسم وإخفاء الشريط السفلي تماماً (صفر ارتفاع)
   engine.setIndicatorState('vip_chart_patterns', false);
   engine.setIndicatorState('vip_price_action', false);
   bgFills = 0;
@@ -329,6 +366,7 @@ function testChartEngineIntegration() {
   engine.drawVipOverlays(fgSpy, 415, 420, bgSpy);
   assert.strictEqual(bgFills, 0, 'Disabled pattern indicators must draw nothing');
   assert.strictEqual(fgTexts.length, 0, 'Disabled pattern indicators must emit zero labels');
+  assert.ok(fakeHudEl.classList.contains('hidden'), 'chartOverlaysHud must hide when all overlays are disabled');
 }
 
 try {

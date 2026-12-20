@@ -629,7 +629,8 @@ async function run() {
     // Verify VIP Price Action & VIP Chart Patterns integration & behind-candles compliance
     {
       const indexHtml = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
-      assert.ok(indexHtml.includes('/chart-patterns.js?v=26.13'), 'index.html must load chart-patterns.js');
+      assert.ok(/\/chart-patterns\.js\?v=26\.\d+/.test(indexHtml), 'index.html must load chart-patterns.js');
+      assert.ok(indexHtml.includes('id="chartOverlaysHud"'), 'index.html must include docked chartOverlaysHud strip');
       assert.ok(indexHtml.includes('id="ind_m_vip_price_action"') && indexHtml.includes('id="ind_m_vip_chart_patterns"'), 'index.html must include pattern indicator checkboxes');
       assert.ok(indexHtml.includes('id="btnMoreTogglePriceAction"') && indexHtml.includes('id="btnMoreToggleChartPatterns"'), 'index.html must include mobile quick toggles');
       const patCatalog = engine.getAllIndicatorsCatalog();
