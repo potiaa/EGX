@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T09:14:09.357Z",
+  "updatedAt": "2026-12-21T09:26:45.570Z",
   "resetClosedBeforeMs": 1796860319613,
   "signals": [
     {
@@ -44,7 +44,7 @@
         "microSkewPct": 20.5,
         "ofi": 333,
         "iceberg": "NONE",
-        "vpin": 0.568
+        "vpin": 0.624
       },
       "signalTime": 1797766557,
       "entry": 321.96,
@@ -73,19 +73,20 @@
       "tp2Reached": false,
       "profitSaveLocked": false,
       "earlyExitLocked": false,
-      "earlyExitWarning": false,
-      "earlyExitWarnedAt": null,
+      "earlyExitWarning": true,
+      "earlyExitWarnedAt": 1797845205569,
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "pnlPct": 0,
-      "lastPrice": 321.26,
+      "lastPrice": 321.1,
       "createdAt": 1797766557480,
       "tp1HitAt": null,
       "tp2HitAt": null,
       "closedAt": null,
       "closeReason": null,
       "notifiedEvents": {},
-      "_isNew": true
+      "_isNew": true,
+      "earlyExitReason": "رصد سمّية تدفق بيعي (VPIN)"
     },
     {
       "id": "SIG_TYCN_20261220_1265",
@@ -163,7 +164,7 @@
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "pnlPct": 0,
-      "lastPrice": 12.16,
+      "lastPrice": 12.18,
       "createdAt": 1797766511132,
       "tp1HitAt": null,
       "tp2HitAt": null,
@@ -306,7 +307,7 @@
         "microSkewPct": -11,
         "ofi": -133,
         "iceberg": "SELL_ICE",
-        "vpin": 0.176
+        "vpin": 0.18
       },
       "signalTime": 1797766124,
       "entry": 144.15,
@@ -340,7 +341,7 @@
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "pnlPct": 0,
-      "lastPrice": 145.52,
+      "lastPrice": 145.7,
       "createdAt": 1797766124328,
       "tp1HitAt": null,
       "tp2HitAt": null,
@@ -435,7 +436,8 @@
       "notifiedEvents": {
         "ISSUED": 1797763332508,
         "FLOW_WARNING": 1797843322911,
-        "EARLY_EXIT_LOCK": 1797844385175
+        "EARLY_EXIT_LOCK": 1797844385175,
+        "CLOSED": 1797844449705
       },
       "_isNew": true,
       "earlyExitReason": "انحراف سلبي تراكمي (CVD)",
