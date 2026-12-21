@@ -1,0 +1,1504 @@
+{
+  "sessionDate": "2026-12-21",
+  "exportedAt": "2026-12-21T09:58:57.802Z",
+  "trackedCount": 16,
+  "stocks": {
+    "POUL": {
+      "lastUpdated": 1797847049715,
+      "snapshotCount": 100,
+      "depthSummary": {
+        "count": 100,
+        "lastBid": 6.13,
+        "lastAsk": 6.14,
+        "recentSnapshots": [
+          {
+            "t": 1797846653895,
+            "bestBid": 6.13,
+            "bestAsk": 6.14,
+            "totalBidQty": 2322739,
+            "totalAskQty": 3892540,
+            "topBid": {
+              "price": 6.13,
+              "qty": 12320,
+              "count": 6
+            },
+            "topAsk": {
+              "price": 6.14,
+              "qty": 53839,
+              "count": 13
+            }
+          },
+          {
+            "t": 1797846668394,
+            "bestBid": 6.13,
+            "bestAsk": 6.14,
+            "totalBidQty": 2320549,
+            "totalAskQty": 3892290,
+            "topBid": {
+              "price": 6.13,
+              "qty": 8230,
+              "count": 6
+            },
+            "topAsk": {
+              "price": 6.14,
+              "qty": 54039,
+              "count": 14
+            }
+          },
+          {
+            "t": 1797846693351,
+            "bestBid": 6.13,
+            "bestAsk": 6.14,
+            "totalBidQty": 2320549,
+            "totalAskQty": 3888200,
+            "topBid": {
+              "price": 6.13,
+              "qty": 8230,
+              "count": 4
+            },
+            "topAsk": {
+              "price": 6.14,
+              "qty": 54039,
+              "count": 14
+            }
+          },
+          {
+            "t": 1797846703862,
+            "bestBid": 6.13,
+            "bestAsk": 6.14,
+            "totalBidQty": 2320549,
+            "totalAskQty": 3888050,
+            "topBid": {
+              "price": 6.13,
+              "qty": 8230,
+              "count": 4
+            },
+            "topAsk": {
+              "price": 6.14,
+              "qty": 53889,
+              "count": 14
+            }
+          },
+          {
+            "t": 1797846709519,
+            "bestBid": 6.13,
+            "bestAsk": 6.14,
+            "totalBidQty": 2317045,
+            "totalAskQty": 3899681,
+            "topBid": {
+              "price": 6.13,
+              "qty": 4730,
+              "count": 4
+            },
+            "topAsk": {
+              "price": 6.14,
+              "qty": 45520,
+              "count": 14
+            }
+          },
+          {
+            "t": 1797846754315,
+            "bestBid": 6.13,
+            "bestAsk": 6.14,
+            "totalBidQty": 2317045,
+            "totalAskQty": 3899645,
+            "topBid": {
+              "price": 6.13,
+              "qty": 4730,
+              "count": 3
+            },
+            "topAsk": {
+              "price": 6.14,
+              "qty": 45484,
+              "count": 12
+            }
+          },
+          {
+            "t": 1797846799781,
+            "bestBid": 6.13,
+            "bestAsk": 6.14,
+            "totalBidQty": 2317448,
+            "totalAskQty": 3903693,
+            "topBid": {
+              "price": 6.13,
+              "qty": 4730,
+              "count": 3
+            },
+            "topAsk": {
+              "price": 6.14,
+              "qty": 45484,
+              "count": 12
+            }
+          },
+          {
+            "t": 1797846812369,
+            "bestBid": 6.13,
+            "bestAsk": 6.14,
+            "totalBidQty": 2316448,
+            "totalAskQty": 3903693,
+            "topBid": {
+              "price": 6.13,
+              "qty": 4730,
+              "count": 3
+            },
+            "topAsk": {
+              "price": 6.14,
+              "qty": 45484,
+              "count": 12
+            }
+          },
+          {
+            "t": 1797846822913,
+            "bestBid": 6.13,
+            "bestAsk": 6.14,
+            "totalBidQty": 2327727,
+            "totalAskQty": 3900594,
+            "topBid": {
+              "price": 6.13,
+              "qty": 14309,
+              "count": 4
+            },
+            "topAsk": {
+              "price": 6.14,
+              "qty": 45484,
+              "count": 12
+            }
+          },
+          {
+            "t": 1797846833941,
+            "bestBid": 6.13,
+            "bestAsk": 6.14,
+            "totalBidQty": 2327727,
+            "totalAskQty": 3903594,
+            "topBid": {
+              "price": 6.13,
+              "qty": 14309,
+              "count": 4
+            },
+            "topAsk": {
+              "price": 6.14,
+              "qty": 48484,
+              "count": 12
+            }
+          },
+          {
+            "t": 1797846842391,
+            "bestBid": 6.13,
+            "bestAsk": 6.14,
+            "totalBidQty": 2329402,
+            "totalAskQty": 3903594,
+            "topBid": {
+              "price": 6.13,
+              "qty": 14309,
+              "count": 4
+            },
+            "topAsk": {
+              "price": 6.14,
+              "qty": 48484,
+              "count": 14
+            }
+          },
+          {
+            "t": 1797846852588,
+            "bestBid": 6.13,
+            "bestAsk": 6.14,
+            "totalBidQty": 2328402,
+            "totalAskQty": 3903594,
+            "topBid": {
+              "price": 6.13,
+              "qty": 14309,
+              "count": 4
+            },
+            "topAsk": {
+              "price": 6.14,
+              "qty": 48484,
+              "count": 14
+            }
+          },
+          {
+            "t": 1797846861840,
+            "bestBid": 6.13,
+            "bestAsk": 6.14,
+            "totalBidQty": 2328402,
+            "totalAskQty": 3905594,
+            "topBid": {
+              "price": 6.13,
+              "qty": 14309,
+              "count": 4
+            },
+            "topAsk": {
+              "price": 6.14,
+              "qty": 48484,
+              "count": 14
+            }
+          },
+          {
+            "t": 1797846900846,
+            "bestBid": 6.13,
+            "bestAsk": 6.14,
+            "totalBidQty": 2330202,
+            "totalAskQty": 3905594,
+            "topBid": {
+              "price": 6.13,
+              "qty": 14309,
+              "count": 4
+            },
+            "topAsk": {
+              "price": 6.14,
+              "qty": 48484,
+              "count": 14
+            }
+          },
+          {
+            "t": 1797846933698,
+            "bestBid": 6.13,
+            "bestAsk": 6.14,
+            "totalBidQty": 2329202,
+            "totalAskQty": 3906594,
+            "topBid": {
+              "price": 6.13,
+              "qty": 13309,
+              "count": 4
+            },
+            "topAsk": {
+              "price": 6.14,
+              "qty": 49484,
+              "count": 15
+            }
+          }
+        ]
+      },
+      "orderFlow": {
+        "totalEvents": 2346,
+        "matchedCount": 663,
+        "matchedQty": 2600740,
+        "partialFillCount": 252,
+        "partialFillQty": 1967399,
+        "withdrawnCount": 251,
+        "withdrawnQty": 72945,
+        "expiredCount": 1,
+        "expiredQty": 0,
+        "openCount": 1411,
+        "openQty": 104656,
+        "buyMatchedQty": 2526463,
+        "sellMatchedQty": 2041676,
+        "buyWithdrawnQty": 27256,
+        "sellWithdrawnQty": 45689,
+        "largeOrdersPlaced": 278,
+        "largeOrdersExecuted": 104,
+        "largeOrdersPulled": 3,
+        "totalPlacedQty": 4745740,
+        "fillRatePct": 98.43,
+        "buyFillRatePct": 98.93,
+        "sellFillRatePct": 97.81,
+        "spoofIndexPct": 2.8,
+        "updatedAt": 1797847049715
+      }
+    },
+    "MBSC": {
+      "lastUpdated": 1797847120957,
+      "snapshotCount": 2,
+      "depthSummary": {
+        "count": 2,
+        "lastBid": 321.23,
+        "lastAsk": 321.5,
+        "recentSnapshots": [
+          {
+            "t": 1797843233597,
+            "bestBid": 321.23,
+            "bestAsk": 321.5,
+            "totalBidQty": 44508,
+            "totalAskQty": 56167,
+            "topBid": {
+              "price": 321.23,
+              "qty": 109,
+              "count": 1
+            },
+            "topAsk": {
+              "price": 321.5,
+              "qty": 136,
+              "count": 2
+            }
+          },
+          {
+            "t": 1797843247227,
+            "bestBid": 321.23,
+            "bestAsk": 321.5,
+            "totalBidQty": 44841,
+            "totalAskQty": 56167,
+            "topBid": {
+              "price": 321.23,
+              "qty": 109,
+              "count": 1
+            },
+            "topAsk": {
+              "price": 321.5,
+              "qty": 179,
+              "count": 3
+            }
+          }
+        ]
+      },
+      "orderFlow": {
+        "totalEvents": 1307,
+        "matchedCount": 432,
+        "matchedQty": 58941,
+        "partialFillCount": 256,
+        "partialFillQty": 47194,
+        "withdrawnCount": 254,
+        "withdrawnQty": 1566,
+        "expiredCount": 2,
+        "expiredQty": 175,
+        "openCount": 610,
+        "openQty": 795,
+        "buyMatchedQty": 53376,
+        "sellMatchedQty": 52759,
+        "buyWithdrawnQty": 637,
+        "sellWithdrawnQty": 929,
+        "largeOrdersPlaced": 0,
+        "largeOrdersExecuted": 0,
+        "largeOrdersPulled": 0,
+        "totalPlacedQty": 108671,
+        "fillRatePct": 98.39,
+        "buyFillRatePct": 98.82,
+        "sellFillRatePct": 98.27,
+        "spoofIndexPct": 0,
+        "updatedAt": 1797847120953
+      }
+    },
+    "TYCN": {
+      "lastUpdated": 1797847122861,
+      "snapshotCount": 2,
+      "depthSummary": {
+        "count": 2,
+        "lastBid": 12.16,
+        "lastAsk": 12.25,
+        "recentSnapshots": [
+          {
+            "t": 1797843246439,
+            "bestBid": 12.16,
+            "bestAsk": 12.2,
+            "totalBidQty": 308803,
+            "totalAskQty": 508100,
+            "topBid": {
+              "price": 12.16,
+              "qty": 1459,
+              "count": 1
+            },
+            "topAsk": {
+              "price": 12.2,
+              "qty": 500,
+              "count": 1
+            }
+          },
+          {
+            "t": 1797843268489,
+            "bestBid": 12.16,
+            "bestAsk": 12.25,
+            "totalBidQty": 311066,
+            "totalAskQty": 507600,
+            "topBid": {
+              "price": 12.16,
+              "qty": 1459,
+              "count": 1
+            },
+            "topAsk": {
+              "price": 12.25,
+              "qty": 3771,
+              "count": 1
+            }
+          }
+        ]
+      },
+      "orderFlow": {
+        "totalEvents": 1004,
+        "matchedCount": 440,
+        "matchedQty": 1120735,
+        "partialFillCount": 140,
+        "partialFillQty": 370133,
+        "withdrawnCount": 140,
+        "withdrawnQty": 21696,
+        "expiredCount": 0,
+        "expiredQty": 0,
+        "openCount": 400,
+        "openQty": 25409,
+        "buyMatchedQty": 754444,
+        "sellMatchedQty": 736424,
+        "buyWithdrawnQty": 16509,
+        "sellWithdrawnQty": 5187,
+        "largeOrdersPlaced": 61,
+        "largeOrdersExecuted": 37,
+        "largeOrdersPulled": 0,
+        "totalPlacedQty": 1537973,
+        "fillRatePct": 98.57,
+        "buyFillRatePct": 97.86,
+        "sellFillRatePct": 99.3,
+        "spoofIndexPct": 0,
+        "updatedAt": 1797847122861
+      }
+    },
+    "EGREF": {
+      "lastUpdated": 1797843101407,
+      "snapshotCount": 0,
+      "depthSummary": null,
+      "orderFlow": {
+        "totalEvents": 1053,
+        "matchedCount": 577,
+        "matchedQty": 1161441,
+        "partialFillCount": 178,
+        "partialFillQty": 544122,
+        "withdrawnCount": 178,
+        "withdrawnQty": 55725,
+        "expiredCount": 0,
+        "expiredQty": 0,
+        "openCount": 278,
+        "openQty": 21023,
+        "buyMatchedQty": 931450,
+        "sellMatchedQty": 774113,
+        "buyWithdrawnQty": 31333,
+        "sellWithdrawnQty": 24392,
+        "largeOrdersPlaced": 56,
+        "largeOrdersExecuted": 38,
+        "largeOrdersPulled": 1,
+        "totalPlacedQty": 1782311,
+        "fillRatePct": 96.84,
+        "buyFillRatePct": 96.75,
+        "sellFillRatePct": 96.95,
+        "spoofIndexPct": 2.56,
+        "updatedAt": 1797843101407
+      }
+    },
+    "ETEL": {
+      "lastUpdated": 1797847133956,
+      "snapshotCount": 3,
+      "depthSummary": {
+        "count": 3,
+        "lastBid": 146.25,
+        "lastAsk": 146.5,
+        "recentSnapshots": [
+          {
+            "t": 1797843273104,
+            "bestBid": 146.25,
+            "bestAsk": 146.5,
+            "totalBidQty": 459579,
+            "totalAskQty": 394249,
+            "topBid": {
+              "price": 146.25,
+              "qty": 1607,
+              "count": 2
+            },
+            "topAsk": {
+              "price": 146.5,
+              "qty": 2240,
+              "count": 10
+            }
+          },
+          {
+            "t": 1797843282697,
+            "bestBid": 146.25,
+            "bestAsk": 146.5,
+            "totalBidQty": 459568,
+            "totalAskQty": 394046,
+            "topBid": {
+              "price": 146.25,
+              "qty": 1607,
+              "count": 2
+            },
+            "topAsk": {
+              "price": 146.5,
+              "qty": 2037,
+              "count": 9
+            }
+          },
+          {
+            "t": 1797843295439,
+            "bestBid": 146.25,
+            "bestAsk": 146.5,
+            "totalBidQty": 459589,
+            "totalAskQty": 394392,
+            "topBid": {
+              "price": 146.25,
+              "qty": 1607,
+              "count": 2
+            },
+            "topAsk": {
+              "price": 146.5,
+              "qty": 2383,
+              "count": 9
+            }
+          }
+        ]
+      },
+      "orderFlow": {
+        "totalEvents": 6021,
+        "matchedCount": 3912,
+        "matchedQty": 2409367,
+        "partialFillCount": 1417,
+        "partialFillQty": 2932215,
+        "withdrawnCount": 1193,
+        "withdrawnQty": 71970,
+        "expiredCount": 224,
+        "expiredQty": 75188,
+        "openCount": 641,
+        "openQty": 30772,
+        "buyMatchedQty": 3873425,
+        "sellMatchedQty": 1468157,
+        "buyWithdrawnQty": 56190,
+        "sellWithdrawnQty": 15780,
+        "largeOrdersPlaced": 110,
+        "largeOrdersExecuted": 103,
+        "largeOrdersPulled": 0,
+        "totalPlacedQty": 5519512,
+        "fillRatePct": 97.32,
+        "buyFillRatePct": 98.57,
+        "sellFillRatePct": 98.94,
+        "spoofIndexPct": 0,
+        "updatedAt": 1797847133955
+      }
+    },
+    "CANA": {
+      "lastUpdated": 1797847085148,
+      "snapshotCount": 16,
+      "depthSummary": {
+        "count": 16,
+        "lastBid": 30.85,
+        "lastAsk": 30.95,
+        "recentSnapshots": [
+          {
+            "t": 1797841722685,
+            "bestBid": 30.86,
+            "bestAsk": 30.94,
+            "totalBidQty": 209717,
+            "totalAskQty": 266541,
+            "topBid": {
+              "price": 30.86,
+              "qty": 1263,
+              "count": 1
+            },
+            "topAsk": {
+              "price": 30.94,
+              "qty": 3262,
+              "count": 2
+            }
+          },
+          {
+            "t": 1797841757702,
+            "bestBid": 30.86,
+            "bestAsk": 30.94,
+            "totalBidQty": 208387,
+            "totalAskQty": 266541,
+            "topBid": {
+              "price": 30.86,
+              "qty": 1263,
+              "count": 2
+            },
+            "topAsk": {
+              "price": 30.94,
+              "qty": 3262,
+              "count": 2
+            }
+          },
+          {
+            "t": 1797843053084,
+            "bestBid": 30.88,
+            "bestAsk": 30.9,
+            "totalBidQty": 211247,
+            "totalAskQty": 270562,
+            "topBid": {
+              "price": 30.88,
+              "qty": 1815,
+              "count": 2
+            },
+            "topAsk": {
+              "price": 30.9,
+              "qty": 1197,
+              "count": 1
+            }
+          },
+          {
+            "t": 1797843092392,
+            "bestBid": 30.88,
+            "bestAsk": 30.9,
+            "totalBidQty": 211247,
+            "totalAskQty": 271062,
+            "topBid": {
+              "price": 30.88,
+              "qty": 1815,
+              "count": 2
+            },
+            "topAsk": {
+              "price": 30.9,
+              "qty": 1697,
+              "count": 1
+            }
+          },
+          {
+            "t": 1797843126981,
+            "bestBid": 30.88,
+            "bestAsk": 30.9,
+            "totalBidQty": 211247,
+            "totalAskQty": 271335,
+            "topBid": {
+              "price": 30.88,
+              "qty": 1815,
+              "count": 2
+            },
+            "topAsk": {
+              "price": 30.9,
+              "qty": 1697,
+              "count": 2
+            }
+          },
+          {
+            "t": 1797843140062,
+            "bestBid": 30.88,
+            "bestAsk": 30.9,
+            "totalBidQty": 211324,
+            "totalAskQty": 271332,
+            "topBid": {
+              "price": 30.88,
+              "qty": 1815,
+              "count": 2
+            },
+            "topAsk": {
+              "price": 30.9,
+              "qty": 1694,
+              "count": 2
+            }
+          },
+          {
+            "t": 1797843169758,
+            "bestBid": 30.88,
+            "bestAsk": 30.9,
+            "totalBidQty": 211171,
+            "totalAskQty": 261332,
+            "topBid": {
+              "price": 30.88,
+              "qty": 1815,
+              "count": 2
+            },
+            "topAsk": {
+              "price": 30.9,
+              "qty": 1694,
+              "count": 2
+            }
+          },
+          {
+            "t": 1797843187386,
+            "bestBid": 30.88,
+            "bestAsk": 30.9,
+            "totalBidQty": 211144,
+            "totalAskQty": 261332,
+            "topBid": {
+              "price": 30.88,
+              "qty": 1815,
+              "count": 2
+            },
+            "topAsk": {
+              "price": 30.9,
+              "qty": 1694,
+              "count": 2
+            }
+          },
+          {
+            "t": 1797843378737,
+            "bestBid": 30.9,
+            "bestAsk": 30.95,
+            "totalBidQty": 203989,
+            "totalAskQty": 259638,
+            "topBid": {
+              "price": 30.9,
+              "qty": 170,
+              "count": 1
+            },
+            "topAsk": {
+              "price": 30.95,
+              "qty": 2243,
+              "count": 2
+            }
+          },
+          {
+            "t": 1797843496003,
+            "bestBid": 30.88,
+            "bestAsk": 30.95,
+            "totalBidQty": 252026,
+            "totalAskQty": 259638,
+            "topBid": {
+              "price": 30.88,
+              "qty": 190,
+              "count": 1
+            },
+            "topAsk": {
+              "price": 30.95,
+              "qty": 2243,
+              "count": 2
+            }
+          },
+          {
+            "t": 1797843510945,
+            "bestBid": 30.88,
+            "bestAsk": 30.95,
+            "totalBidQty": 251946,
+            "totalAskQty": 259638,
+            "topBid": {
+              "price": 30.88,
+              "qty": 190,
+              "count": 1
+            },
+            "topAsk": {
+              "price": 30.95,
+              "qty": 2243,
+              "count": 2
+            }
+          },
+          {
+            "t": 1797843546055,
+            "bestBid": 30.88,
+            "bestAsk": 30.95,
+            "totalBidQty": 271946,
+            "totalAskQty": 259638,
+            "topBid": {
+              "price": 30.88,
+              "qty": 190,
+              "count": 1
+            },
+            "topAsk": {
+              "price": 30.95,
+              "qty": 2243,
+              "count": 2
+            }
+          },
+          {
+            "t": 1797843632964,
+            "bestBid": 30.88,
+            "bestAsk": 30.95,
+            "totalBidQty": 271596,
+            "totalAskQty": 259638,
+            "topBid": {
+              "price": 30.88,
+              "qty": 190,
+              "count": 1
+            },
+            "topAsk": {
+              "price": 30.95,
+              "qty": 2243,
+              "count": 2
+            }
+          },
+          {
+            "t": 1797843667205,
+            "bestBid": 30.88,
+            "bestAsk": 30.95,
+            "totalBidQty": 271230,
+            "totalAskQty": 259638,
+            "topBid": {
+              "price": 30.88,
+              "qty": 190,
+              "count": 1
+            },
+            "topAsk": {
+              "price": 30.95,
+              "qty": 2243,
+              "count": 2
+            }
+          },
+          {
+            "t": 1797843882935,
+            "bestBid": 30.85,
+            "bestAsk": 30.95,
+            "totalBidQty": 247597,
+            "totalAskQty": 258438,
+            "topBid": {
+              "price": 30.85,
+              "qty": 27751,
+              "count": 2
+            },
+            "topAsk": {
+              "price": 30.95,
+              "qty": 2243,
+              "count": 2
+            }
+          }
+        ]
+      },
+      "orderFlow": {
+        "totalEvents": 1152,
+        "matchedCount": 314,
+        "matchedQty": 674555,
+        "partialFillCount": 256,
+        "partialFillQty": 815142,
+        "withdrawnCount": 236,
+        "withdrawnQty": 22115,
+        "expiredCount": 20,
+        "expiredQty": 29225,
+        "openCount": 557,
+        "openQty": 2425,
+        "buyMatchedQty": 924013,
+        "sellMatchedQty": 565684,
+        "buyWithdrawnQty": 18291,
+        "sellWithdrawnQty": 3824,
+        "largeOrdersPlaced": 53,
+        "largeOrdersExecuted": 51,
+        "largeOrdersPulled": 0,
+        "totalPlacedQty": 1543462,
+        "fillRatePct": 96.67,
+        "buyFillRatePct": 98.06,
+        "sellFillRatePct": 99.33,
+        "spoofIndexPct": 0,
+        "updatedAt": 1797847085147
+      }
+    },
+    "FWRY": {
+      "lastUpdated": 1797846986137,
+      "snapshotCount": 2,
+      "depthSummary": {
+        "count": 2,
+        "lastBid": 18.05,
+        "lastAsk": 18.08,
+        "recentSnapshots": [
+          {
+            "t": 1797843208804,
+            "bestBid": 18.05,
+            "bestAsk": 18.08,
+            "totalBidQty": 1070820,
+            "totalAskQty": 4178020,
+            "topBid": {
+              "price": 18.05,
+              "qty": 715,
+              "count": 2
+            },
+            "topAsk": {
+              "price": 18.08,
+              "qty": 4122,
+              "count": 3
+            }
+          },
+          {
+            "t": 1797843211772,
+            "bestBid": 18.05,
+            "bestAsk": 18.08,
+            "totalBidQty": 1070820,
+            "totalAskQty": 4178140,
+            "topBid": {
+              "price": 18.05,
+              "qty": 715,
+              "count": 2
+            },
+            "topAsk": {
+              "price": 18.08,
+              "qty": 4122,
+              "count": 3
+            }
+          }
+        ]
+      },
+      "orderFlow": {
+        "totalEvents": 2361,
+        "matchedCount": 358,
+        "matchedQty": 537712,
+        "partialFillCount": 191,
+        "partialFillQty": 458747,
+        "withdrawnCount": 188,
+        "withdrawnQty": 52320,
+        "expiredCount": 3,
+        "expiredQty": 0,
+        "openCount": 1776,
+        "openQty": 26751,
+        "buyMatchedQty": 385394,
+        "sellMatchedQty": 611065,
+        "buyWithdrawnQty": 42797,
+        "sellWithdrawnQty": 9523,
+        "largeOrdersPlaced": 148,
+        "largeOrdersExecuted": 15,
+        "largeOrdersPulled": 1,
+        "totalPlacedQty": 1075530,
+        "fillRatePct": 95.01,
+        "buyFillRatePct": 90.01,
+        "sellFillRatePct": 98.47,
+        "spoofIndexPct": 6.25,
+        "updatedAt": 1797846986136
+      }
+    },
+    "SNFC": {
+      "lastUpdated": 1797847080652,
+      "snapshotCount": 0,
+      "depthSummary": null,
+      "orderFlow": {
+        "totalEvents": 748,
+        "matchedCount": 321,
+        "matchedQty": 2197060,
+        "partialFillCount": 98,
+        "partialFillQty": 633466,
+        "withdrawnCount": 93,
+        "withdrawnQty": 51977,
+        "expiredCount": 5,
+        "expiredQty": 0,
+        "openCount": 316,
+        "openQty": 27675,
+        "buyMatchedQty": 1290274,
+        "sellMatchedQty": 1540252,
+        "buyWithdrawnQty": 0,
+        "sellWithdrawnQty": 51977,
+        "largeOrdersPlaced": 193,
+        "largeOrdersExecuted": 90,
+        "largeOrdersPulled": 1,
+        "totalPlacedQty": 2910178,
+        "fillRatePct": 98.2,
+        "buyFillRatePct": 100,
+        "sellFillRatePct": 96.74,
+        "spoofIndexPct": 1.1,
+        "updatedAt": 1797847080652
+      }
+    },
+    "CPCI": {
+      "lastUpdated": 1797847091402,
+      "snapshotCount": 2,
+      "depthSummary": {
+        "count": 2,
+        "lastBid": 462.7,
+        "lastAsk": 466.8,
+        "recentSnapshots": [
+          {
+            "t": 1797843396162,
+            "bestBid": 462.7,
+            "bestAsk": 466.8,
+            "totalBidQty": 6308,
+            "totalAskQty": 7854,
+            "topBid": {
+              "price": 462.7,
+              "qty": 20,
+              "count": 1
+            },
+            "topAsk": {
+              "price": 466.8,
+              "qty": 55,
+              "count": 1
+            }
+          },
+          {
+            "t": 1797843419890,
+            "bestBid": 462.7,
+            "bestAsk": 466.8,
+            "totalBidQty": 6298,
+            "totalAskQty": 7854,
+            "topBid": {
+              "price": 462.7,
+              "qty": 20,
+              "count": 1
+            },
+            "topAsk": {
+              "price": 466.8,
+              "qty": 55,
+              "count": 2
+            }
+          }
+        ]
+      },
+      "orderFlow": {
+        "totalEvents": 402,
+        "matchedCount": 100,
+        "matchedQty": 4006,
+        "partialFillCount": 58,
+        "partialFillQty": 5050,
+        "withdrawnCount": 58,
+        "withdrawnQty": 373,
+        "expiredCount": 0,
+        "expiredQty": 0,
+        "openCount": 239,
+        "openQty": 719,
+        "buyMatchedQty": 6064,
+        "sellMatchedQty": 2992,
+        "buyWithdrawnQty": 349,
+        "sellWithdrawnQty": 24,
+        "largeOrdersPlaced": 0,
+        "largeOrdersExecuted": 0,
+        "largeOrdersPulled": 0,
+        "totalPlacedQty": 10148,
+        "fillRatePct": 96.04,
+        "buyFillRatePct": 94.56,
+        "sellFillRatePct": 99.2,
+        "spoofIndexPct": 0,
+        "updatedAt": 1797847091402
+      }
+    },
+    "TWSA": {
+      "lastUpdated": 1797846993711,
+      "snapshotCount": 10,
+      "depthSummary": {
+        "count": 10,
+        "lastBid": 7.76,
+        "lastAsk": 7.78,
+        "recentSnapshots": [
+          {
+            "t": 1797843299554,
+            "bestBid": 7.73,
+            "bestAsk": 7.79,
+            "totalBidQty": 702883,
+            "totalAskQty": 1160718,
+            "topBid": {
+              "price": 7.73,
+              "qty": 3795,
+              "count": 2
+            },
+            "topAsk": {
+              "price": 7.79,
+              "qty": 9752,
+              "count": 1
+            }
+          },
+          {
+            "t": 1797843305701,
+            "bestBid": 7.73,
+            "bestAsk": 7.79,
+            "totalBidQty": 702883,
+            "totalAskQty": 1171618,
+            "topBid": {
+              "price": 7.73,
+              "qty": 3795,
+              "count": 2
+            },
+            "topAsk": {
+              "price": 7.79,
+              "qty": 9752,
+              "count": 1
+            }
+          },
+          {
+            "t": 1797843307655,
+            "bestBid": 7.75,
+            "bestAsk": 7.79,
+            "totalBidQty": 715269,
+            "totalAskQty": 1171718,
+            "topBid": {
+              "price": 7.75,
+              "qty": 12386,
+              "count": 1
+            },
+            "topAsk": {
+              "price": 7.79,
+              "qty": 9752,
+              "count": 1
+            }
+          },
+          {
+            "t": 1797843311821,
+            "bestBid": 7.75,
+            "bestAsk": 7.79,
+            "totalBidQty": 716919,
+            "totalAskQty": 1171718,
+            "topBid": {
+              "price": 7.75,
+              "qty": 12386,
+              "count": 1
+            },
+            "topAsk": {
+              "price": 7.79,
+              "qty": 9752,
+              "count": 1
+            }
+          },
+          {
+            "t": 1797843318245,
+            "bestBid": 7.75,
+            "bestAsk": 7.79,
+            "totalBidQty": 714404,
+            "totalAskQty": 1171718,
+            "topBid": {
+              "price": 7.75,
+              "qty": 12386,
+              "count": 1
+            },
+            "topAsk": {
+              "price": 7.79,
+              "qty": 9752,
+              "count": 1
+            }
+          },
+          {
+            "t": 1797843545333,
+            "bestBid": 7.76,
+            "bestAsk": 7.77,
+            "totalBidQty": 737191,
+            "totalAskQty": 1174701,
+            "topBid": {
+              "price": 7.76,
+              "qty": 1200,
+              "count": 1
+            },
+            "topAsk": {
+              "price": 7.77,
+              "qty": 1774,
+              "count": 1
+            }
+          },
+          {
+            "t": 1797843560117,
+            "bestBid": 7.76,
+            "bestAsk": 7.78,
+            "totalBidQty": 737191,
+            "totalAskQty": 1172927,
+            "topBid": {
+              "price": 7.76,
+              "qty": 1200,
+              "count": 1
+            },
+            "topAsk": {
+              "price": 7.78,
+              "qty": 764,
+              "count": 2
+            }
+          },
+          {
+            "t": 1797843580360,
+            "bestBid": 7.76,
+            "bestAsk": 7.78,
+            "totalBidQty": 737191,
+            "totalAskQty": 1172227,
+            "topBid": {
+              "price": 7.76,
+              "qty": 1200,
+              "count": 1
+            },
+            "topAsk": {
+              "price": 7.78,
+              "qty": 64,
+              "count": 2
+            }
+          },
+          {
+            "t": 1797843588247,
+            "bestBid": 7.76,
+            "bestAsk": 7.78,
+            "totalBidQty": 732191,
+            "totalAskQty": 1173127,
+            "topBid": {
+              "price": 7.76,
+              "qty": 1200,
+              "count": 1
+            },
+            "topAsk": {
+              "price": 7.78,
+              "qty": 64,
+              "count": 1
+            }
+          },
+          {
+            "t": 1797843596800,
+            "bestBid": 7.76,
+            "bestAsk": 7.78,
+            "totalBidQty": 732191,
+            "totalAskQty": 1174901,
+            "topBid": {
+              "price": 7.76,
+              "qty": 1200,
+              "count": 1
+            },
+            "topAsk": {
+              "price": 7.78,
+              "qty": 64,
+              "count": 1
+            }
+          }
+        ]
+      },
+      "orderFlow": {
+        "totalEvents": 840,
+        "matchedCount": 370,
+        "matchedQty": 1851999,
+        "partialFillCount": 128,
+        "partialFillQty": 626301,
+        "withdrawnCount": 122,
+        "withdrawnQty": 88713,
+        "expiredCount": 6,
+        "expiredQty": 12731,
+        "openCount": 330,
+        "openQty": 13682,
+        "buyMatchedQty": 1344884,
+        "sellMatchedQty": 1133416,
+        "buyWithdrawnQty": 60381,
+        "sellWithdrawnQty": 28332,
+        "largeOrdersPlaced": 161,
+        "largeOrdersExecuted": 90,
+        "largeOrdersPulled": 6,
+        "totalPlacedQty": 2593426,
+        "fillRatePct": 96.07,
+        "buyFillRatePct": 95.7,
+        "sellFillRatePct": 97.56,
+        "spoofIndexPct": 6.25,
+        "updatedAt": 1797846993710
+      }
+    },
+    "AMER": {
+      "lastUpdated": 1797846999213,
+      "snapshotCount": 1,
+      "depthSummary": {
+        "count": 1,
+        "lastBid": 3.57,
+        "lastAsk": 3.58,
+        "recentSnapshots": [
+          {
+            "t": 1797843325442,
+            "bestBid": 3.57,
+            "bestAsk": 3.58,
+            "totalBidQty": 4791240,
+            "totalAskQty": 10023086,
+            "topBid": {
+              "price": 3.57,
+              "qty": 64074,
+              "count": 2
+            },
+            "topAsk": {
+              "price": 3.58,
+              "qty": 48450,
+              "count": 8
+            }
+          }
+        ]
+      },
+      "orderFlow": {
+        "totalEvents": 1746,
+        "matchedCount": 519,
+        "matchedQty": 11009851,
+        "partialFillCount": 247,
+        "partialFillQty": 4574854,
+        "withdrawnCount": 239,
+        "withdrawnQty": 219617,
+        "expiredCount": 8,
+        "expiredQty": 0,
+        "openCount": 962,
+        "openQty": 235684,
+        "buyMatchedQty": 7695737,
+        "sellMatchedQty": 7888968,
+        "buyWithdrawnQty": 116480,
+        "sellWithdrawnQty": 103137,
+        "largeOrdersPlaced": 676,
+        "largeOrdersExecuted": 362,
+        "largeOrdersPulled": 7,
+        "totalPlacedQty": 16040006,
+        "fillRatePct": 98.61,
+        "buyFillRatePct": 98.51,
+        "sellFillRatePct": 98.71,
+        "spoofIndexPct": 1.9,
+        "updatedAt": 1797846999213
+      }
+    },
+    "HDBK": {
+      "lastUpdated": 1797847015349,
+      "snapshotCount": 1,
+      "depthSummary": {
+        "count": 1,
+        "lastBid": 94.72,
+        "lastAsk": 94.99,
+        "recentSnapshots": [
+          {
+            "t": 1797843331473,
+            "bestBid": 94.72,
+            "bestAsk": 94.99,
+            "totalBidQty": 90075,
+            "totalAskQty": 263825,
+            "topBid": {
+              "price": 94.72,
+              "qty": 839,
+              "count": 1
+            },
+            "topAsk": {
+              "price": 94.99,
+              "qty": 75,
+              "count": 1
+            }
+          }
+        ]
+      },
+      "orderFlow": {
+        "totalEvents": 1042,
+        "matchedCount": 244,
+        "matchedQty": 66064,
+        "partialFillCount": 98,
+        "partialFillQty": 58705,
+        "withdrawnCount": 97,
+        "withdrawnQty": 3223,
+        "expiredCount": 1,
+        "expiredQty": 0,
+        "openCount": 688,
+        "openQty": 9885,
+        "buyMatchedQty": 81937,
+        "sellMatchedQty": 42832,
+        "buyWithdrawnQty": 3165,
+        "sellWithdrawnQty": 58,
+        "largeOrdersPlaced": 2,
+        "largeOrdersExecuted": 2,
+        "largeOrdersPulled": 0,
+        "totalPlacedQty": 137877,
+        "fillRatePct": 97.48,
+        "buyFillRatePct": 96.28,
+        "sellFillRatePct": 99.86,
+        "spoofIndexPct": 0,
+        "updatedAt": 1797847015349
+      }
+    },
+    "ARCC": {
+      "lastUpdated": 1797847033954,
+      "snapshotCount": 0,
+      "depthSummary": null,
+      "orderFlow": {
+        "totalEvents": 4180,
+        "matchedCount": 2036,
+        "matchedQty": 1171377,
+        "partialFillCount": 706,
+        "partialFillQty": 721896,
+        "withdrawnCount": 698,
+        "withdrawnQty": 24956,
+        "expiredCount": 8,
+        "expiredQty": 390,
+        "openCount": 1403,
+        "openQty": 17885,
+        "buyMatchedQty": 826494,
+        "sellMatchedQty": 1066779,
+        "buyWithdrawnQty": 7404,
+        "sellWithdrawnQty": 17552,
+        "largeOrdersPlaced": 36,
+        "largeOrdersExecuted": 21,
+        "largeOrdersPulled": 0,
+        "totalPlacedQty": 1936504,
+        "fillRatePct": 98.68,
+        "buyFillRatePct": 99.11,
+        "sellFillRatePct": 98.38,
+        "spoofIndexPct": 0,
+        "updatedAt": 1797847033954
+      }
+    },
+    "AIFI": {
+      "lastUpdated": 1797847053742,
+      "snapshotCount": 2,
+      "depthSummary": {
+        "count": 2,
+        "lastBid": 2.73,
+        "lastAsk": 2.75,
+        "recentSnapshots": [
+          {
+            "t": 1797843423197,
+            "bestBid": 2.73,
+            "bestAsk": 2.75,
+            "totalBidQty": 5339219,
+            "totalAskQty": 6078861,
+            "topBid": {
+              "price": 2.73,
+              "qty": 14497,
+              "count": 3
+            },
+            "topAsk": {
+              "price": 2.75,
+              "qty": 47490,
+              "count": 2
+            }
+          },
+          {
+            "t": 1797843456736,
+            "bestBid": 2.73,
+            "bestAsk": 2.75,
+            "totalBidQty": 5345002,
+            "totalAskQty": 6078861,
+            "topBid": {
+              "price": 2.73,
+              "qty": 14497,
+              "count": 3
+            },
+            "topAsk": {
+              "price": 2.75,
+              "qty": 47490,
+              "count": 2
+            }
+          }
+        ]
+      },
+      "orderFlow": {
+        "totalEvents": 551,
+        "matchedCount": 106,
+        "matchedQty": 2789467,
+        "partialFillCount": 100,
+        "partialFillQty": 2172786,
+        "withdrawnCount": 94,
+        "withdrawnQty": 15660,
+        "expiredCount": 6,
+        "expiredQty": 13851,
+        "openCount": 329,
+        "openQty": 80012,
+        "buyMatchedQty": 2064712,
+        "sellMatchedQty": 2897541,
+        "buyWithdrawnQty": 8645,
+        "sellWithdrawnQty": 7015,
+        "largeOrdersPlaced": 257,
+        "largeOrdersExecuted": 105,
+        "largeOrdersPulled": 1,
+        "totalPlacedQty": 5071776,
+        "fillRatePct": 99.41,
+        "buyFillRatePct": 99.58,
+        "sellFillRatePct": 99.76,
+        "spoofIndexPct": 0.94,
+        "updatedAt": 1797847053742
+      }
+    },
+    "CCRS": {
+      "lastUpdated": 1797847092738,
+      "snapshotCount": 0,
+      "depthSummary": null,
+      "orderFlow": {
+        "totalEvents": 719,
+        "matchedCount": 249,
+        "matchedQty": 9619862,
+        "partialFillCount": 111,
+        "partialFillQty": 2632944,
+        "withdrawnCount": 100,
+        "withdrawnQty": 109277,
+        "expiredCount": 11,
+        "expiredQty": 70190,
+        "openCount": 343,
+        "openQty": 116363,
+        "buyMatchedQty": 5772563,
+        "sellMatchedQty": 6480243,
+        "buyWithdrawnQty": 20033,
+        "sellWithdrawnQty": 89244,
+        "largeOrdersPlaced": 436,
+        "largeOrdersExecuted": 237,
+        "largeOrdersPulled": 5,
+        "totalPlacedQty": 12548636,
+        "fillRatePct": 98.56,
+        "buyFillRatePct": 99.65,
+        "sellFillRatePct": 98.64,
+        "spoofIndexPct": 2.07,
+        "updatedAt": 1797847092738
+      }
+    },
+    "EFIH": {
+      "lastUpdated": 1797847104760,
+      "snapshotCount": 0,
+      "depthSummary": null,
+      "orderFlow": {
+        "totalEvents": 1397,
+        "matchedCount": 242,
+        "matchedQty": 350652,
+        "partialFillCount": 185,
+        "partialFillQty": 262305,
+        "withdrawnCount": 184,
+        "withdrawnQty": 4065,
+        "expiredCount": 1,
+        "expiredQty": 0,
+        "openCount": 635,
+        "openQty": 3834,
+        "buyMatchedQty": 308501,
+        "sellMatchedQty": 304456,
+        "buyWithdrawnQty": 3382,
+        "sellWithdrawnQty": 683,
+        "largeOrdersPlaced": 34,
+        "largeOrdersExecuted": 10,
+        "largeOrdersPulled": 0,
+        "totalPlacedQty": 620856,
+        "fillRatePct": 99.34,
+        "buyFillRatePct": 98.92,
+        "sellFillRatePct": 99.78,
+        "spoofIndexPct": 0,
+        "updatedAt": 1797847104754
+      }
+    }
+  }
+}
