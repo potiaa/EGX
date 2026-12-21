@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T08:55:22.590Z",
+  "updatedAt": "2026-12-21T09:13:04.868Z",
   "resetClosedBeforeMs": 1796860319613,
   "signals": [
     {
@@ -44,7 +44,7 @@
         "microSkewPct": 20.5,
         "ofi": 333,
         "iceberg": "NONE",
-        "vpin": 0.611
+        "vpin": 0.542
       },
       "signalTime": 1797766557,
       "entry": 321.96,
@@ -78,7 +78,7 @@
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "pnlPct": 0,
-      "lastPrice": 321.51,
+      "lastPrice": 321.32,
       "createdAt": 1797766557480,
       "tp1HitAt": null,
       "tp2HitAt": null,
@@ -129,7 +129,7 @@
         "microSkewPct": 0.4,
         "ofi": 510363,
         "iceberg": "BUY_ICE",
-        "vpin": 0.442
+        "vpin": 0.455
       },
       "signalTime": 1797766511,
       "entry": 12.65,
@@ -306,7 +306,7 @@
         "microSkewPct": -11,
         "ofi": -133,
         "iceberg": "SELL_ICE",
-        "vpin": 0.208
+        "vpin": 0.172
       },
       "signalTime": 1797766124,
       "entry": 144.15,
@@ -340,7 +340,7 @@
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "pnlPct": 0,
-      "lastPrice": 146.25,
+      "lastPrice": 145.75,
       "createdAt": 1797766124328,
       "tp1HitAt": null,
       "tp2HitAt": null,
@@ -385,21 +385,21 @@
       },
       "dailyAtrPct": 2.83,
       "suggestedLimitEntry": 30.97,
-      "maxPriceSeen": 31.01,
+      "maxPriceSeen": 31.6,
       "v2Managed": true,
       "l2Snapshot": {
-        "microprice": 30.891,
-        "microSkewPct": 5.1,
-        "ofi": -49763,
+        "microprice": 30.939,
+        "microSkewPct": 39.5,
+        "ofi": -39257,
         "iceberg": "SELL_ICE",
-        "vpin": 0.65
+        "vpin": 0.72
       },
       "signalTime": 1797763331,
       "entry": 31,
       "tp1": 32.62,
       "tp2": 33.67,
       "sl": 30.19,
-      "trailingSl": 30.19,
+      "trailingSl": 31.45,
       "grossTp1Pct": 5.23,
       "netTp1Pct": 4.68,
       "grossTp2Pct": 8.61,
@@ -420,23 +420,25 @@
       "tp1Reached": false,
       "tp2Reached": false,
       "profitSaveLocked": false,
-      "earlyExitLocked": false,
+      "earlyExitLocked": true,
       "earlyExitWarning": true,
       "earlyExitWarnedAt": 1797843322590,
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "pnlPct": 0,
-      "lastPrice": 30.9,
+      "lastPrice": 31.6,
       "createdAt": 1797763331431,
       "tp1HitAt": null,
       "tp2HitAt": null,
       "closedAt": null,
       "closeReason": null,
       "notifiedEvents": {
-        "ISSUED": 1797763332508
+        "ISSUED": 1797763332508,
+        "FLOW_WARNING": 1797843322911
       },
       "_isNew": true,
-      "earlyExitReason": "رصد سمّية تدفق بيعي (VPIN)"
+      "earlyExitReason": "انحراف سلبي تراكمي (CVD)",
+      "lastTransition": "EARLY_EXIT_LOCK"
     },
     {
       "id": "SIG_TWSA_20261215_664",
