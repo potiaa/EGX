@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T09:13:04.868Z",
+  "updatedAt": "2026-12-21T09:14:09.357Z",
   "resetClosedBeforeMs": 1796860319613,
   "signals": [
     {
@@ -44,7 +44,7 @@
         "microSkewPct": 20.5,
         "ofi": 333,
         "iceberg": "NONE",
-        "vpin": 0.542
+        "vpin": 0.568
       },
       "signalTime": 1797766557,
       "entry": 321.96,
@@ -78,7 +78,7 @@
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "pnlPct": 0,
-      "lastPrice": 321.32,
+      "lastPrice": 321.26,
       "createdAt": 1797766557480,
       "tp1HitAt": null,
       "tp2HitAt": null,
@@ -163,7 +163,7 @@
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "pnlPct": 0,
-      "lastPrice": 12.2,
+      "lastPrice": 12.16,
       "createdAt": 1797766511132,
       "tp1HitAt": null,
       "tp2HitAt": null,
@@ -306,7 +306,7 @@
         "microSkewPct": -11,
         "ofi": -133,
         "iceberg": "SELL_ICE",
-        "vpin": 0.172
+        "vpin": 0.176
       },
       "signalTime": 1797766124,
       "entry": 144.15,
@@ -340,7 +340,7 @@
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "pnlPct": 0,
-      "lastPrice": 145.75,
+      "lastPrice": 145.52,
       "createdAt": 1797766124328,
       "tp1HitAt": null,
       "tp2HitAt": null,
@@ -415,8 +415,8 @@
       "tp1Label": "هدف أول (قصير الأجل)",
       "tp2Label": "هدف ممتد (Swing)",
       "t0Note": "تنبيه تسوية (T1): الصفقة قصيرة الأجل (بيع بعد التسوية أو بأسهم مبيتة)",
-      "status": "OPEN",
-      "lifecycleStatus": "Active",
+      "status": "BREAKEVEN_EXIT",
+      "lifecycleStatus": "Closed",
       "tp1Reached": false,
       "tp2Reached": false,
       "profitSaveLocked": false,
@@ -425,20 +425,21 @@
       "earlyExitWarnedAt": 1797843322590,
       "nearTp1Notified": false,
       "nearTp2Notified": false,
-      "pnlPct": 0,
-      "lastPrice": 31.6,
+      "pnlPct": 0.9,
+      "lastPrice": 31.3,
       "createdAt": 1797763331431,
       "tp1HitAt": null,
       "tp2HitAt": null,
-      "closedAt": null,
-      "closeReason": null,
+      "closedAt": 1797844449357,
+      "closeReason": "خروج تأميني تلقائي عند حجز 65% من الربح المفتوح بعد رصد ضغط بيعي",
       "notifiedEvents": {
         "ISSUED": 1797763332508,
-        "FLOW_WARNING": 1797843322911
+        "FLOW_WARNING": 1797843322911,
+        "EARLY_EXIT_LOCK": 1797844385175
       },
       "_isNew": true,
       "earlyExitReason": "انحراف سلبي تراكمي (CVD)",
-      "lastTransition": "EARLY_EXIT_LOCK"
+      "lastTransition": "CLOSED"
     },
     {
       "id": "SIG_TWSA_20261215_664",
