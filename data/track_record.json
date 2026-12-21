@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T08:52:02.075Z",
+  "updatedAt": "2026-12-21T08:55:22.590Z",
   "resetClosedBeforeMs": 1796860319613,
   "signals": [
     {
@@ -40,11 +40,11 @@
       "maxPriceSeen": 325.5,
       "v2Managed": true,
       "l2Snapshot": {
-        "microprice": 0,
-        "microSkewPct": 0,
-        "ofi": 0,
+        "microprice": 321.42,
+        "microSkewPct": 20.5,
+        "ofi": 333,
         "iceberg": "NONE",
-        "vpin": 0
+        "vpin": 0.611
       },
       "signalTime": 1797766557,
       "entry": 321.96,
@@ -78,7 +78,7 @@
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "pnlPct": 0,
-      "lastPrice": 321.5,
+      "lastPrice": 321.51,
       "createdAt": 1797766557480,
       "tp1HitAt": null,
       "tp2HitAt": null,
@@ -125,11 +125,11 @@
       "maxPriceSeen": 12.73,
       "v2Managed": true,
       "l2Snapshot": {
-        "microprice": 0,
-        "microSkewPct": 0,
-        "ofi": 0,
-        "iceberg": "NONE",
-        "vpin": 0
+        "microprice": 12.205,
+        "microSkewPct": 0.4,
+        "ofi": 510363,
+        "iceberg": "BUY_ICE",
+        "vpin": 0.442
       },
       "signalTime": 1797766511,
       "entry": 12.65,
@@ -302,11 +302,11 @@
       "maxPriceSeen": 146.82,
       "v2Managed": true,
       "l2Snapshot": {
-        "microprice": 0,
-        "microSkewPct": 0,
-        "ofi": 0,
-        "iceberg": "NONE",
-        "vpin": 0
+        "microprice": 146.347,
+        "microSkewPct": -11,
+        "ofi": -133,
+        "iceberg": "SELL_ICE",
+        "vpin": 0.208
       },
       "signalTime": 1797766124,
       "entry": 144.15,
@@ -340,7 +340,7 @@
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "pnlPct": 0,
-      "lastPrice": 146.55,
+      "lastPrice": 146.25,
       "createdAt": 1797766124328,
       "tp1HitAt": null,
       "tp2HitAt": null,
@@ -389,10 +389,10 @@
       "v2Managed": true,
       "l2Snapshot": {
         "microprice": 30.891,
-        "microSkewPct": 6.1,
-        "ofi": -59390,
+        "microSkewPct": 5.1,
+        "ofi": -49763,
         "iceberg": "SELL_ICE",
-        "vpin": 0.672
+        "vpin": 0.65
       },
       "signalTime": 1797763331,
       "entry": 31,
@@ -421,8 +421,8 @@
       "tp2Reached": false,
       "profitSaveLocked": false,
       "earlyExitLocked": false,
-      "earlyExitWarning": false,
-      "earlyExitWarnedAt": null,
+      "earlyExitWarning": true,
+      "earlyExitWarnedAt": 1797843322590,
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "pnlPct": 0,
@@ -435,7 +435,8 @@
       "notifiedEvents": {
         "ISSUED": 1797763332508
       },
-      "_isNew": true
+      "_isNew": true,
+      "earlyExitReason": "رصد سمّية تدفق بيعي (VPIN)"
     },
     {
       "id": "SIG_TWSA_20261215_664",
