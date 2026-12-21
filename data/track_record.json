@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T09:26:45.570Z",
+  "updatedAt": "2026-12-21T10:07:20.462Z",
   "resetClosedBeforeMs": 1796860319613,
   "signals": [
     {
@@ -44,7 +44,7 @@
         "microSkewPct": 20.5,
         "ofi": 333,
         "iceberg": "NONE",
-        "vpin": 0.624
+        "vpin": 0.646
       },
       "signalTime": 1797766557,
       "entry": 321.96,
@@ -78,13 +78,15 @@
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "pnlPct": 0,
-      "lastPrice": 321.1,
+      "lastPrice": 320,
       "createdAt": 1797766557480,
       "tp1HitAt": null,
       "tp2HitAt": null,
       "closedAt": null,
       "closeReason": null,
-      "notifiedEvents": {},
+      "notifiedEvents": {
+        "FLOW_WARNING": 1797845205880
+      },
       "_isNew": true,
       "earlyExitReason": "رصد سمّية تدفق بيعي (VPIN)"
     },
@@ -130,7 +132,7 @@
         "microSkewPct": 0.4,
         "ofi": 510363,
         "iceberg": "BUY_ICE",
-        "vpin": 0.455
+        "vpin": 0.462
       },
       "signalTime": 1797766511,
       "entry": 12.65,
@@ -153,8 +155,8 @@
       "tp1Label": "هدف أول (قصير الأجل)",
       "tp2Label": "هدف ممتد (Swing)",
       "t0Note": "تنبيه تسوية (T1): الصفقة قصيرة الأجل (بيع بعد التسوية أو بأسهم مبيتة)",
-      "status": "OPEN",
-      "lifecycleStatus": "Active",
+      "status": "SL_HIT",
+      "lifecycleStatus": "SL",
       "tp1Reached": false,
       "tp2Reached": false,
       "profitSaveLocked": false,
@@ -163,17 +165,18 @@
       "earlyExitWarnedAt": null,
       "nearTp1Notified": false,
       "nearTp2Notified": false,
-      "pnlPct": 0,
-      "lastPrice": 12.18,
+      "pnlPct": -5.06,
+      "lastPrice": 12,
       "createdAt": 1797766511132,
       "tp1HitAt": null,
       "tp2HitAt": null,
-      "closedAt": null,
-      "closeReason": null,
+      "closedAt": 1797847640461,
+      "closeReason": "تحقق وقف الخسارة (SL)",
       "notifiedEvents": {
         "ISSUED": 1797766511825
       },
-      "_isNew": true
+      "_isNew": true,
+      "lastTransition": "SL"
     },
     {
       "id": "SIG_EGREF_20261220_2399",
@@ -307,7 +310,7 @@
         "microSkewPct": -11,
         "ofi": -133,
         "iceberg": "SELL_ICE",
-        "vpin": 0.18
+        "vpin": 0.17
       },
       "signalTime": 1797766124,
       "entry": 144.15,
