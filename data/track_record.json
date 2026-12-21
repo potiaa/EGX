@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T10:07:20.462Z",
+  "updatedAt": "2026-12-21T11:23:51.979Z",
   "resetClosedBeforeMs": 1796860319613,
   "signals": [
     {
@@ -44,7 +44,7 @@
         "microSkewPct": 20.5,
         "ofi": 333,
         "iceberg": "NONE",
-        "vpin": 0.646
+        "vpin": 0.649
       },
       "signalTime": 1797766557,
       "entry": 321.96,
@@ -78,7 +78,7 @@
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "pnlPct": 0,
-      "lastPrice": 320,
+      "lastPrice": 315,
       "createdAt": 1797766557480,
       "tp1HitAt": null,
       "tp2HitAt": null,
@@ -173,7 +173,8 @@
       "closedAt": 1797847640461,
       "closeReason": "تحقق وقف الخسارة (SL)",
       "notifiedEvents": {
-        "ISSUED": 1797766511825
+        "ISSUED": 1797766511825,
+        "SL": 1797847640918
       },
       "_isNew": true,
       "lastTransition": "SL"
@@ -310,7 +311,7 @@
         "microSkewPct": -11,
         "ofi": -133,
         "iceberg": "SELL_ICE",
-        "vpin": 0.17
+        "vpin": 0.199
       },
       "signalTime": 1797766124,
       "entry": 144.15,
@@ -339,12 +340,12 @@
       "tp2Reached": false,
       "profitSaveLocked": false,
       "earlyExitLocked": false,
-      "earlyExitWarning": false,
-      "earlyExitWarnedAt": null,
+      "earlyExitWarning": true,
+      "earlyExitWarnedAt": 1797852231979,
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "pnlPct": 0,
-      "lastPrice": 145.7,
+      "lastPrice": 143.7,
       "createdAt": 1797766124328,
       "tp1HitAt": null,
       "tp2HitAt": null,
@@ -353,7 +354,8 @@
       "notifiedEvents": {
         "ISSUED": 1797766125122
       },
-      "_isNew": true
+      "_isNew": true,
+      "earlyExitReason": "انقلاب تدفق الأوامر (OFI) مع ضغط هبوطي"
     },
     {
       "id": "SIG_CANA_20261220_3100",
