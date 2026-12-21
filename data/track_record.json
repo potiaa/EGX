@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-20T11:35:57.525Z",
+  "updatedAt": "2026-12-21T08:52:02.075Z",
   "resetClosedBeforeMs": 1796860319613,
   "signals": [
     {
@@ -37,14 +37,14 @@
       },
       "dailyAtrPct": 4.8,
       "suggestedLimitEntry": null,
-      "maxPriceSeen": 321.96,
+      "maxPriceSeen": 325.5,
       "v2Managed": true,
       "l2Snapshot": {
         "microprice": 0,
         "microSkewPct": 0,
         "ofi": 0,
         "iceberg": "NONE",
-        "vpin": 0.307
+        "vpin": 0
       },
       "signalTime": 1797766557,
       "entry": 321.96,
@@ -78,7 +78,7 @@
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "pnlPct": 0,
-      "lastPrice": 321.96,
+      "lastPrice": 321.5,
       "createdAt": 1797766557480,
       "tp1HitAt": null,
       "tp2HitAt": null,
@@ -125,11 +125,11 @@
       "maxPriceSeen": 12.73,
       "v2Managed": true,
       "l2Snapshot": {
-        "microprice": 12.693,
-        "microSkewPct": -11.4,
-        "ofi": -1408469,
-        "iceberg": "SELL_ICE",
-        "vpin": 0.238
+        "microprice": 0,
+        "microSkewPct": 0,
+        "ofi": 0,
+        "iceberg": "NONE",
+        "vpin": 0
       },
       "signalTime": 1797766511,
       "entry": 12.65,
@@ -163,7 +163,7 @@
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "pnlPct": 0,
-      "lastPrice": 12.73,
+      "lastPrice": 12.2,
       "createdAt": 1797766511132,
       "tp1HitAt": null,
       "tp2HitAt": null,
@@ -209,14 +209,14 @@
       },
       "dailyAtrPct": 5.75,
       "suggestedLimitEntry": null,
-      "maxPriceSeen": 24.09,
+      "maxPriceSeen": 24.49,
       "v2Managed": true,
       "l2Snapshot": {
-        "microprice": 24.014,
-        "microSkewPct": -13.5,
-        "ofi": 408176,
-        "iceberg": "BUY_ICE",
-        "vpin": 0.441
+        "microprice": 0,
+        "microSkewPct": 0,
+        "ofi": 0,
+        "iceberg": "NONE",
+        "vpin": 0
       },
       "signalTime": 1797766140,
       "entry": 23.99,
@@ -239,8 +239,8 @@
       "tp1Label": "هدف أول (قصير الأجل)",
       "tp2Label": "هدف ممتد (Swing)",
       "t0Note": "تنبيه تسوية (T1): الصفقة قصيرة الأجل (بيع بعد التسوية أو بأسهم مبيتة)",
-      "status": "OPEN",
-      "lifecycleStatus": "Active",
+      "status": "SL_HIT",
+      "lifecycleStatus": "SL",
       "tp1Reached": false,
       "tp2Reached": false,
       "profitSaveLocked": false,
@@ -249,17 +249,19 @@
       "earlyExitWarnedAt": null,
       "nearTp1Notified": false,
       "nearTp2Notified": false,
-      "pnlPct": 0,
-      "lastPrice": 24.09,
+      "pnlPct": -3.51,
+      "lastPrice": 23.19,
       "createdAt": 1797766140734,
       "tp1HitAt": null,
       "tp2HitAt": null,
-      "closedAt": null,
-      "closeReason": null,
+      "closedAt": 1797843122075,
+      "closeReason": "تحقق وقف الخسارة (SL)",
       "notifiedEvents": {
-        "ISSUED": 1797766142025
+        "ISSUED": 1797766142025,
+        "SL": 1797843122571
       },
-      "_isNew": true
+      "_isNew": true,
+      "lastTransition": "SL"
     },
     {
       "id": "SIG_ETEL_20261220_14415",
@@ -297,14 +299,14 @@
       },
       "dailyAtrPct": 2.97,
       "suggestedLimitEntry": null,
-      "maxPriceSeen": 144.8,
+      "maxPriceSeen": 146.82,
       "v2Managed": true,
       "l2Snapshot": {
-        "microprice": 144.213,
-        "microSkewPct": -40.3,
-        "ofi": 360047,
-        "iceberg": "SELL_ICE",
-        "vpin": 0.27
+        "microprice": 0,
+        "microSkewPct": 0,
+        "ofi": 0,
+        "iceberg": "NONE",
+        "vpin": 0
       },
       "signalTime": 1797766124,
       "entry": 144.15,
@@ -338,7 +340,7 @@
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "pnlPct": 0,
-      "lastPrice": 144.6,
+      "lastPrice": 146.55,
       "createdAt": 1797766124328,
       "tp1HitAt": null,
       "tp2HitAt": null,
@@ -386,11 +388,11 @@
       "maxPriceSeen": 31.01,
       "v2Managed": true,
       "l2Snapshot": {
-        "microprice": 30.934,
-        "microSkewPct": -3.2,
-        "ofi": -277829,
-        "iceberg": "BUY_ICE",
-        "vpin": 0.533
+        "microprice": 30.891,
+        "microSkewPct": 6.1,
+        "ofi": -59390,
+        "iceberg": "SELL_ICE",
+        "vpin": 0.672
       },
       "signalTime": 1797763331,
       "entry": 31,
@@ -424,7 +426,7 @@
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "pnlPct": 0,
-      "lastPrice": 30.91,
+      "lastPrice": 30.9,
       "createdAt": 1797763331431,
       "tp1HitAt": null,
       "tp2HitAt": null,
