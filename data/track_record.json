@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T11:23:51.979Z",
+  "updatedAt": "2026-12-21T11:26:46.357Z",
   "resetClosedBeforeMs": 1796860319613,
   "signals": [
     {
@@ -44,7 +44,7 @@
         "microSkewPct": 20.5,
         "ofi": 333,
         "iceberg": "NONE",
-        "vpin": 0.649
+        "vpin": 0.654
       },
       "signalTime": 1797766557,
       "entry": 321.96,
@@ -74,11 +74,11 @@
       "profitSaveLocked": false,
       "earlyExitLocked": false,
       "earlyExitWarning": true,
-      "earlyExitWarnedAt": 1797845205569,
+      "earlyExitWarnedAt": 1797852406357,
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "pnlPct": 0,
-      "lastPrice": 315,
+      "lastPrice": 314.35,
       "createdAt": 1797766557480,
       "tp1HitAt": null,
       "tp2HitAt": null,
@@ -311,7 +311,7 @@
         "microSkewPct": -11,
         "ofi": -133,
         "iceberg": "SELL_ICE",
-        "vpin": 0.199
+        "vpin": 0.201
       },
       "signalTime": 1797766124,
       "entry": 144.15,
@@ -345,14 +345,15 @@
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "pnlPct": 0,
-      "lastPrice": 143.7,
+      "lastPrice": 143.71,
       "createdAt": 1797766124328,
       "tp1HitAt": null,
       "tp2HitAt": null,
       "closedAt": null,
       "closeReason": null,
       "notifiedEvents": {
-        "ISSUED": 1797766125122
+        "ISSUED": 1797766125122,
+        "FLOW_WARNING": 1797852232362
       },
       "_isNew": true,
       "earlyExitReason": "انقلاب تدفق الأوامر (OFI) مع ضغط هبوطي"
