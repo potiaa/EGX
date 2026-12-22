@@ -1503,9 +1503,13 @@ async function run() {
       assert.strictEqual(typeof alphaRes.body.scanDurationMs, 'number', 'Alpha scanner must expose scanDurationMs telemetry');
       assert.ok(!alphaRes.body.opportunities.some(o => /^EGX(30|70|100)/i.test(o.symbol)), 'Alpha scanner must never include market indices');
 
-      // Verify Alpha Scanner UI fix: T+2 stock must NOT display hardcoded "T+0" TP1 label
+      // Verify Alpha Scanner UI fix: T+2 stock must NOT display hardcoded "T+0" TP1 label + minimal filter & rank priority
       const appSrcCheck = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
       assert.ok(!appSrcCheck.includes('هدف <span dir="ltr">T+0</span>:'), 'Alpha Scanner UI must not hardcode T+0 label for T+1/T+2 stocks');
+      assert.ok(appSrcCheck.includes('setAlphaScannerFilter') && appSrcCheck.includes('renderAlphaScannerRows'), 'Alpha Scanner must support local client-side filter without extra server calls');
+      const srvSrcCheck = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+      assert.ok(srvSrcCheck.includes('const hasOrderFlow = rawFillRate != null'), 'postmortemRiskFlag must require measured orderFlow instead of treating null as 0%');
+      assert.ok(srvSrcCheck.includes('const rankOf = (x) => (x.gate1 && x.gate1.passed && !x.activeSignal) ? 2'), 'Alpha Scanner must rank qualified new entries above open signals and rejected items');
     } finally {
       try {
         if (process.platform === 'win32' && srv.pid) execSync(`taskkill /F /T /PID ${srv.pid}`, { stdio: 'ignore' });

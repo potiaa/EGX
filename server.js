@@ -6182,8 +6182,10 @@ function buildGate1RiskInputs(cleanSym, signalsHistory = [], analysis = null) {
   let postmortemRiskFlag = false;
   if (symClosedRecent.length >= 2 && Number(symClosedRecent[0].pnlPct || 0) < 0 && Number(symClosedRecent[1].pnlPct || 0) < 0) {
     const rvolNow = Number(analysis?.rvol || 1);
-    const fillRateNow = Number(analysis?.orderFlow?.fillRatePct || 0);
-    if (rvolNow < 1.25 && fillRateNow < 60) {
+    const rawFillRate = analysis?.orderFlow?.fillRatePct;
+    const hasOrderFlow = rawFillRate != null && Number.isFinite(Number(rawFillRate));
+    // اشتراط توفر قياس فعلي لتدفق الأوامر (مُثبت عبر الباكتيست السنوي: +7.67% عائد، +0.07 PF، -0.60% تراجع)
+    if (hasOrderFlow && rvolNow < 1.25 && Number(rawFillRate) < 60) {
       postmortemRiskFlag = true;
     }
   }
@@ -7271,10 +7273,11 @@ async function evaluateStockUnified(symbol, options = {}) {
           reasons: (q.reasons || []).slice(0, 3)
         };
       });
+      const rankOf = (x) => (x.gate1 && x.gate1.passed && !x.activeSignal) ? 2 : (x.activeSignal ? 1 : 0);
       const results = scanned.filter(Boolean).sort((a, b) => {
-        const aPass = (a.gate1 && a.gate1.passed) || a.activeSignal ? 1 : 0;
-        const bPass = (b.gate1 && b.gate1.passed) || b.activeSignal ? 1 : 0;
-        if (aPass !== bPass) return bPass - aPass;
+        const ra = rankOf(a);
+        const rb = rankOf(b);
+        if (ra !== rb) return rb - ra;
         return b.score - a.score;
       });
       return {

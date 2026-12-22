@@ -30,9 +30,9 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   
-  <link rel="stylesheet" href="/tokens.css?v=26.17">
-  <link rel="stylesheet" href="/base.css?v=26.17">
-  <link rel="stylesheet" href="/style.css?v=26.17">
+  <link rel="stylesheet" href="/tokens.css?v=26.18">
+  <link rel="stylesheet" href="/base.css?v=26.18">
+  <link rel="stylesheet" href="/style.css?v=26.18">
 </head>
 <body>
 
@@ -1791,9 +1791,9 @@
 
 
   <!-- سكريبتات الواجهة ومحرك الشارت -->
-  <script src="/chart-patterns.js?v=26.17"></script>
-  <script src="/chart-engine.js?v=26.17"></script>
-  <script src="/app.js?v=26.17"></script>
+  <script src="/chart-patterns.js?v=26.18"></script>
+  <script src="/chart-engine.js?v=26.18"></script>
+  <script src="/app.js?v=26.18"></script>
 
   <!-- نافذة بطاقة بصمة السهم التاريخية (Stock DNA Card) -->
   <div class="modal-backdrop hidden" id="stockDnaModal">
@@ -1817,6 +1817,13 @@
         <div class="alpha-scanner-toolbar">
           <span class="alpha-scanner-desc">فرز تلقائي لأعلى الفرص اللحظية حسب درجة التوافق المؤسسي <span dir="ltr">(Confluence Score)</span></span>
           <button type="button" id="alphaScannerRefreshBtn" class="ai-dock-btn ai-dock-btn-gold alpha-refresh-btn" onclick="refreshAlphaScanner(true)">تحديث الآن</button>
+        </div>
+        <div class="alpha-filter-bar" id="alphaFilterBar" role="tablist" aria-label="تصفية نتائج ماسح ألفا">
+          <button type="button" role="tab" aria-selected="true" class="alpha-filter-btn is-active" data-alpha-filter="all" onclick="setAlphaScannerFilter('all')">الكل</button>
+          <button type="button" role="tab" aria-selected="false" class="alpha-filter-btn" data-alpha-filter="qualified" onclick="setAlphaScannerFilter('qualified')">مؤهل</button>
+          <button type="button" role="tab" aria-selected="false" class="alpha-filter-btn" data-alpha-filter="t0" onclick="setAlphaScannerFilter('t0')">T+0</button>
+          <button type="button" role="tab" aria-selected="false" class="alpha-filter-btn" data-alpha-filter="active" onclick="setAlphaScannerFilter('active')">مفتوح</button>
+          <span class="alpha-scan-meta" id="alphaScanMeta" dir="ltr"></span>
         </div>
         <div id="alphaScannerBody">جاري المسح...</div>
       </div>

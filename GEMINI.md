@@ -53,7 +53,7 @@
    - نقل الحسابات الرياضية الثقيلة للـ `quant-worker.js` لتشغيل الشارت بسلاسة تامة بمعدل 60 إطاراً في الثانية، مع فريم `SESSION` اللحظي ومقاس اختبار الموبايل المعتمد دائماً (**Honor Magic 8 Pro**: `427×933` بكثافة `3x` وتفعيل اللمس الكامل `hasTouch` و`isMobile`).
    - `10` مؤشرات VIP مؤسسية في نافذة المؤشرات، مع زر تبديل سريع لرسم مستويات الصفقة (`🎯 الصفقة`) ونافذة تأكيد حفظ/إلغاء الإعدادات.
    - نوافذ تفاعلية حديثة: المحلل الذكي، ماسح Alpha، بصمة السهم، سجل الأداء، وتحديث توكن حالا برقم سري (`PIN: 2210`).
-   - تصميم داكن أنيق وموحد (`#020408`) مع زجاج الـ `Glassmorphism` وتحديث كسر الكاش إلى `?v=26.17`.
+   - تصميم داكن أنيق وموحد (`#020408`) مع زجاج الـ `Glassmorphism` وتحديث كسر الكاش إلى `?v=26.18`.
 
 7. **حالة الاختبارات والاعتمادية:**
    - اجتياز كامل الحزم الآلية: `tests/dynamic_audit_regression_test.js` (`9/9`)، `tests/pro_chart_upgrades_test.js` (`6/6`)، `tests/ui_ergonomics_audit.js` (`9/9`)، `tests/e2e/runner.js` (`275/275`)، وحزم `phase1..4` و`trades_matching_test.js` و`younit_hybrid_test.js` و`stock_dna_upgrades_test.js` و`mobile_ohlc_touch_test.js` و`render_stability_and_high_volume_test.js`.
@@ -125,3 +125,6 @@
 
 19. **تدقيق وإصلاح ماسح الفرص `Alpha Scanner` والمحرك الكمي المرتبط (`?v=26.17` — 2026-12-22):**
     - تفعيل `QUANT_MEMO_CACHE` فعلياً ببصمة `weightsSig`، وتقييد `iceberg` بزمن اللقطة السابقة، وحماية `isBboOnly` من `Younit L1`، واستدعاء `YounitEngine._getSortedTrades` و`TVLiveStream` داخل `evaluateStockUnified`، وترقية `runBoundedConcurrency` إلى `Worker Pool` بتزامن `4` (`2/6` محجوزة لشارت المستخدم) و`computeAllLiveSectorChanges()`، وأولوية الصفقات المفتوحة وتعبئة `25` سهماً بدون مؤشرات، وإصلاح تسميات `T+0/T+1/T+2` و`dir="rtl"` و`VWAP 0%` ولون رفض `Gate 1` (قاعدة منع التراجع `#28`؛ `8/8` اختبارات، `275/275` E2E، وفحص كروم المخصص: `overflowX: 0`, `0` أخطاء JS).
+
+20. **التحسينات المثبتة باختبارات `A/B` وترتيب وتبسيط `Alpha Scanner` (`?v=26.18` — 2026-12-22):**
+    - اشتراط `hasOrderFlow` في `postmortemRiskFlag` بعد إثبات تحسن الباكتيست السنوي (`WR 57.7%->58.8%`, `PF 1.42->1.49`, `Net +57.01%->+64.68%`, `AvgMaxDD 8.59%->7.99%`)، ورفض تغيير `OFI` (`fullBook + Microprice 69.23%` متفوقاً على `L1 44.44%`) و`getExpectedVolumeShare` و`Top-25` (`25/25` تطابق)، وترتيب `مؤهل جديد > مفتوح > مرفوض` مع فلاتر محلية هادئة (`الكل`/`مؤهل`/`T+0`/`مفتوح` + `1.4s`)، ومرفوع بـ `[skip render]` حفاظاً على حالة السيرفر (`6/6` اختبارات، `275/275` E2E، وفحص كروم المخصص: `overflowX: 0`, `0` أخطاء JS).

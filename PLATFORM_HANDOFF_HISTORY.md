@@ -560,3 +560,21 @@
 - **قاعدة منع التراجع `#28` (`Alpha Scanner Live Memo`, `isBboOnly` Safety, `Worker Pool 4/6` & Settlement Labels):**
   - يُمنع إعادة `!factorWeights` إلى شروط `QUANT_MEMO_CACHE` أو تجاهل `prevSnap.t` في `Iceberg` أو استخدام `yBuf.trades` الخام داخل `evaluateStockUnified` بدلاً من `_getSortedTrades` أو استهلاك كافة مقابس `TV_WS_SEMAPHORE` الـ `6` في `alpha-scanner` أو طباعة `T+0` ثابتة لأسهم `T+1`/`T+2` داخل واجهة الماسح.
 - **التحقق الشامل (`?v=26.17`):** اجتياز `8/8` حزم اختبار (`syntax`, `dynamic_audit_regression_test.js` `9/9` مع فحوصات كاش الأوزان و`isBboOnly` و`iceberg` وتصفية المؤشرات وتسمية `T+0`, `v2_ultimate_upgrade_test.js`, `render_stability_and_high_volume_test.js`, `trades_matching_test.js` + `younit_hybrid_test.js`, `ui_ergonomics_audit.js` `9/9`, `phase2_test.js` + `phase3_test.js`, `e2e` `275/275`)، وفحص بصري داخل **نافذة كروم جديدة مخصصة ومغلقة تلقائياً** على `Desktop (1440×900)` و`Honor Magic 8 Pro (427×933, 3x)` لسيناريوهات `COMI T+0` المفتوحة و`ORWE T+2` المعتمدة و`FWRY` المرفوضة من `Gate 1` (`overflowX: 0`, `consoleErrors: []`, `pageErrors: []`).
+
+---
+
+## 19. التحسينات المثبتة باختبارات `A/B` وترتيب وتبسيط `Alpha Scanner` (`?v=26.18` — 2026-12-22)
+
+- **1) ما تم اعتماده بالدليل الرقمي القاطع:**
+  - **`postmortemRiskFlag` عند غياب `orderFlow` (`server.js`):** أثبت الباكتيست السنوي الأعمى (`2,440` جلسة سهم / `10` أسهم × عام) أن اشتراط قياس فعلي لتدفق الأوامر (`hasOrderFlow = rawFillRate != null && Number.isFinite(Number(rawFillRate))`) بدلاً من افتراض `null -> 0% < 60%` يحسّن جميع المقاييس الأربعة معاً:
+    - `WinRate`: `57.7%` ⬅️ **`58.8%`** (`+1.1%`) | `ProfitFactor`: `1.42` ⬅️ **`1.49`** (`+0.07`)
+    - `NetSumPct`: `+57.01%` ⬅️ **`+64.68%`** (`+7.67%`) | `AvgMaxDD`: `8.59%` ⬅️ **`7.99%`** (`-0.60%`؛ `GBCO`: `-21.40%` ⬅️ `-13.73%`، `DD 24.41%` ⬅️ `18.43%`).
+    - يبقى حارس `postmortemRiskFlag` فعّالاً `100%` عند وجود `orderFlow` فعلي (`fillRatePct < 60 && rvol < 1.25`).
+  - **إعادة ترتيب `Alpha Scanner` (`server.js`):** `(2)` فرص جديدة معتمدة (`gate1.passed && !activeSignal`) أولاً ← `(1)` صفقات مفتوحة ثانياً ← `(0)` مرفوضة/مراقبة ثالثاً (ثم تنازلياً بـ `score`) لمنع دفن فرص جديدة قوية تحت صفقات مفتوحة متراجعة.
+  - **واجهة تصفية هادئة بدون زحمة (`public/index.html`, `public/app.js`, `public/style.css`):** شريط تصفية واحد محلي (`0ms`, صفر طلبات خادم): `الكل` / `مؤهل` / `T+0` / `مفتوح` + مؤشر هادئ للعدد وزمن المسح (`3/3 | 1.4s`) بمتغيرات `:root` فقط (`tokens.css` ومعايير `Hallmark`).
+- **2) ما تم رفضه عمداً التزاماً بقاعدة عدم التعديل بلا إثبات تحسن:**
+  - **معادلة `OFI` (`top 3` مقابل `fullBook`):** على `31` جلسة سهم حقيقية (`50` انتقال سعري في `data/sessions/*.json`) تفوّق `fullBook + Microprice` (`69.23%`, `9/13`) على `L1` (`44.44%`, `4/9`)، كما أن الأرشيف لا يخزن `topBids[0..2]`؛ أُبقيت المعادلة الحالية دون تغيير.
+  - **`getExpectedVolumeShare` (`10:00–10:04`):** ملفات `data/audit/*_tape.json` فارغة (`0` صفقات) ودخول `T+0` محظور قبل `10:05` في `Gate 1`، فلم يُجرَ تعديل بلا بيانات قياس حقيقية.
+  - **موسّع قائمة الـ `25`:** تطابق **`25/25`** (`100%`) بين `StockDnaStore.getTopLiquidSymbols(25)` وأعلى `25` سهماً بآخر `20` جلسة في الأرشيف؛ أُبقيت القائمة بسيطة كما هي.
+- **حالة السيرفر:** رُفع الالتزام مع **`[skip render]`** احتراماً لتعليمات المستخدم بعدم إعادة تشغيل السيرفر، وهو جاهز للنشر على `Render` في أي وقت لاحق.
+- **التحقق الشامل (`?v=26.18`):** اجتياز `6/6` حزم اختبار (`syntax`, `dynamic_audit_regression_test.js` `9/9`, `v2_ultimate_upgrade_test.js`, `ui_ergonomics_audit.js` `9/9`, `phase2_test.js` + `phase3_test.js`, `e2e` `275/275`)، وفحص بصري داخل **نافذة كروم جديدة مخصصة ومغلقة تلقائياً** على `Desktop (1440×900)` و`Honor Magic 8 Pro (427×933, 3x)` (`counts: { all:3, qualified:1, qualifiedFirst:'ORWE', t0:1, active:1 }`, `meta: '3/3 | 1.4s'`, `overflowX: 0`, `consoleErrors: []`, `pageErrors: []`).

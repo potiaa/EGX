@@ -5206,6 +5206,99 @@ function closeAlphaScannerModal() {
   if (modal) modal.classList.add('hidden');
 }
 
+let _alphaScannerFilter = 'all';
+let _alphaScannerLastPayload = null;
+
+function setAlphaScannerFilter(filterKey = 'all') {
+  const allowed = ['all', 'qualified', 't0', 'active'];
+  _alphaScannerFilter = allowed.includes(filterKey) ? filterKey : 'all';
+  document.querySelectorAll('#alphaFilterBar .alpha-filter-btn').forEach(btn => {
+    const isAct = btn.getAttribute('data-alpha-filter') === _alphaScannerFilter;
+    btn.classList.toggle('is-active', isAct);
+    btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
+  });
+  renderAlphaScannerRows();
+}
+
+function renderAlphaScannerRows() {
+  const body = document.getElementById('alphaScannerBody');
+  const metaEl = document.getElementById('alphaScanMeta');
+  if (!body) return;
+  const payload = _alphaScannerLastPayload;
+  const allOps = (payload && Array.isArray(payload.opportunities)) ? payload.opportunities : [];
+  const filtered = allOps.filter(o => {
+    const gatePassed = Boolean(o.gate1 && o.gate1.passed === true);
+    const isT0 = Boolean(o.settlement === 'T0' || (o.tradeSetup && (o.tradeSetup.isT0 || String(o.tradeSetup.settlement || '').toUpperCase() === 'T0')));
+    if (_alphaScannerFilter === 'qualified') return gatePassed && !o.activeSignal;
+    if (_alphaScannerFilter === 't0') return isT0;
+    if (_alphaScannerFilter === 'active') return Boolean(o.activeSignal);
+    return true;
+  });
+  if (metaEl && payload) {
+    const secs = payload.scanDurationMs != null ? `${(Number(payload.scanDurationMs) / 1000).toFixed(1)}s` : '';
+    metaEl.textContent = secs ? `${filtered.length}/${allOps.length} | ${secs}` : `${filtered.length}/${allOps.length}`;
+  }
+  if (!allOps.length) {
+    body.innerHTML = '<div style="color:var(--text-muted); text-align:center; padding:20px;">لا توجد أسهم مرصودة في الجلسة حالياً — افتح أسهماً أو انتظر نبضة الجلسة.</div>';
+    return;
+  }
+  if (!filtered.length) {
+    body.innerHTML = '<div style="color:var(--text-muted); text-align:center; padding:18px;">لا توجد نتائج تطابق التصفية المختارة حالياً.</div>';
+    return;
+  }
+  body.innerHTML = filtered.map(o => {
+    const gateRejected = Boolean(o.gate1 && o.gate1.passed === false && !o.activeSignal);
+    const clr = gateRejected
+      ? 'var(--gold)'
+      : (o.score >= 75 ? 'var(--green)' : (o.score <= 38 ? 'var(--red)' : 'var(--gold)'));
+    const ts = !gateRejected ? o.tradeSetup : null;
+    const isT0Trade = Boolean(ts && (ts.isT0 || String(ts.settlement || '').toUpperCase() === 'T0'));
+    const cleanSettle = ts ? String(ts.settlement || (isT0Trade ? 'T0' : 'T2')).toUpperCase() : '';
+    const settleLabel = cleanSettle === 'T0' ? 'T+0' : (cleanSettle === 'T1' ? 'T+1' : 'T+2');
+    const hText = ts
+      ? (isT0Trade ? 'لحظي T+0 + قصير الأجل' : `قصير الأجل (${settleLabel})`)
+      : '';
+    const hTag = ts ? `<span class="ai-horizon-badge ${isT0Trade ? 'is-t0' : 'is-swing'}" dir="rtl">${escapeHtml(hText)}</span>` : '';
+    const activeBadge = o.activeSignal ? `<span class="ai-horizon-badge is-t0">صفقة مفتوحة</span>` : '';
+    const rejectBadge = gateRejected ? `<span class="ai-horizon-badge alpha-reject-badge">مرفوض من بوابة المخاطر</span>` : '';
+    const rejectReason = gateRejected && o.gate1 && Array.isArray(o.gate1.blockers) && o.gate1.blockers[0] ? o.gate1.blockers[0] : o.verdict;
+    const tp1Lbl = ts ? (isT0Trade ? 'هدف أول (T+0)' : `هدف أول (${settleLabel})`) : 'هدف أول';
+    const tp2Lbl = ts ? (isT0Trade ? 'هدف ممتد' : 'هدف ثانٍ') : 'هدف ثانٍ';
+    const netTp1Num = ts ? Number(ts.netTp1Pct || 0) : 0;
+    const netTp1Str = `${netTp1Num >= 0 ? '+' : ''}${netTp1Num.toFixed(2)}%`;
+    const setupTxt = ts
+      ? `دخول <b dir="ltr">${escapeHtml(ts.entry)}</b> | ${escapeHtml(tp1Lbl)}: <b dir="ltr">${escapeHtml(ts.tp1)}</b> <span dir="ltr">(${escapeHtml(netTp1Str)})</span> | ${escapeHtml(tp2Lbl)}: <b dir="ltr">${escapeHtml(ts.tp2)}</b>`
+      : escapeHtml(rejectReason || '');
+    const cleanAlphaSym = cleanSymbol(o.symbol);
+    const isAlphaSel = cleanAlphaSym === normalizeHighlightSym(currentChartSymbol);
+    const safeName = o.nameAr && o.nameAr !== o.symbol ? `<span class="alpha-sym-name">${escapeHtml(o.nameAr)}</span>` : '';
+    const vwapPct = Number(o.dnaSummary?.vwapRespectPct || 0);
+    const atrPct = Number(o.dnaSummary?.dailyAtrPct || 0);
+    const dnaParts = [];
+    if (atrPct > 0) dnaParts.push(`ATR ${atrPct.toFixed(1)}%`);
+    if (vwapPct > 0) dnaParts.push(`VWAP ${vwapPct}%`);
+    const dnaNote = (o.dnaSummary && o.dnaSummary.lastSessionDate && dnaParts.length)
+      ? `<span class="alpha-dna-chip" dir="ltr">${escapeHtml(dnaParts.join(' · '))}</span>`
+      : '';
+    return `
+      <div class="alpha-row ${isAlphaSel ? 'is-active-stock' : ''}" data-stock-symbol="${escapeJsAttr(cleanAlphaSym)}" onclick="closeAlphaScannerModal(); selectStockForChart('${escapeJsAttr(o.symbol)}')">
+        <div class="alpha-row-main">
+          <div class="alpha-row-head">
+            <strong class="alpha-sym-code" dir="ltr">${escapeHtml(o.symbol)}</strong>
+            ${safeName}
+            ${activeBadge}${rejectBadge}${hTag}${dnaNote}
+          </div>
+          <div class="alpha-row-sub">${setupTxt}</div>
+        </div>
+        <div class="alpha-row-score" dir="ltr" style="color:${clr};">
+          <span>Grade ${escapeHtml(o.grade)}</span>
+          <span class="alpha-score-num">(${o.score}/100)</span>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
 async function refreshAlphaScanner(forceRefresh = false) {
   const body = document.getElementById('alphaScannerBody');
   if (!body || _isRefreshingAlphaScanner) return;
@@ -5245,62 +5338,8 @@ async function refreshAlphaScanner(forceRefresh = false) {
         : '<div style="color:var(--gold); text-align:center; padding:18px;">تم تجاوز حد الطلبات مؤقتاً — يرجى المحاولة بعد بضع ثوانٍ.</div>';
       return;
     }
-    const ops = (res && Array.isArray(res.opportunities)) ? res.opportunities : [];
-    if (!ops.length) {
-      body.innerHTML = '<div style="color:var(--text-muted); text-align:center; padding:20px;">لا توجد أسهم مرصودة في الجلسة حالياً — افتح أسهماً أو انتظر نبضة الجلسة.</div>';
-      return;
-    }
-    body.innerHTML = ops.map(o => {
-      const gateRejected = Boolean(o.gate1 && o.gate1.passed === false && !o.activeSignal);
-      const clr = gateRejected
-        ? 'var(--gold)'
-        : (o.score >= 75 ? 'var(--green)' : (o.score <= 38 ? 'var(--red)' : 'var(--gold)'));
-      const ts = !gateRejected ? o.tradeSetup : null;
-      const isT0Trade = Boolean(ts && (ts.isT0 || String(ts.settlement || '').toUpperCase() === 'T0'));
-      const cleanSettle = ts ? String(ts.settlement || (isT0Trade ? 'T0' : 'T2')).toUpperCase() : '';
-      const settleLabel = cleanSettle === 'T0' ? 'T+0' : (cleanSettle === 'T1' ? 'T+1' : 'T+2');
-      const hText = ts
-        ? (isT0Trade ? 'لحظي T+0 + قصير الأجل' : `قصير الأجل (${settleLabel})`)
-        : '';
-      const hTag = ts ? `<span class="ai-horizon-badge ${isT0Trade ? 'is-t0' : 'is-swing'}" dir="rtl">${escapeHtml(hText)}</span>` : '';
-      const activeBadge = o.activeSignal ? `<span class="ai-horizon-badge is-t0">صفقة مفتوحة</span>` : '';
-      const rejectBadge = gateRejected ? `<span class="ai-horizon-badge alpha-reject-badge">مرفوض من بوابة المخاطر</span>` : '';
-      const rejectReason = gateRejected && o.gate1 && Array.isArray(o.gate1.blockers) && o.gate1.blockers[0] ? o.gate1.blockers[0] : o.verdict;
-      const tp1Lbl = ts ? (isT0Trade ? 'هدف أول (T+0)' : `هدف أول (${settleLabel})`) : 'هدف أول';
-      const tp2Lbl = ts ? (isT0Trade ? 'هدف ممتد' : 'هدف ثانٍ') : 'هدف ثانٍ';
-      const netTp1Num = ts ? Number(ts.netTp1Pct || 0) : 0;
-      const netTp1Str = `${netTp1Num >= 0 ? '+' : ''}${netTp1Num.toFixed(2)}%`;
-      const setupTxt = ts
-        ? `دخول <b dir="ltr">${escapeHtml(ts.entry)}</b> | ${escapeHtml(tp1Lbl)}: <b dir="ltr">${escapeHtml(ts.tp1)}</b> <span dir="ltr">(${escapeHtml(netTp1Str)})</span> | ${escapeHtml(tp2Lbl)}: <b dir="ltr">${escapeHtml(ts.tp2)}</b>`
-        : escapeHtml(rejectReason || '');
-      const cleanAlphaSym = cleanSymbol(o.symbol);
-      const isAlphaSel = cleanAlphaSym === normalizeHighlightSym(currentChartSymbol);
-      const safeName = o.nameAr && o.nameAr !== o.symbol ? `<span class="alpha-sym-name">${escapeHtml(o.nameAr)}</span>` : '';
-      const vwapPct = Number(o.dnaSummary?.vwapRespectPct || 0);
-      const atrPct = Number(o.dnaSummary?.dailyAtrPct || 0);
-      const dnaParts = [];
-      if (atrPct > 0) dnaParts.push(`ATR ${atrPct.toFixed(1)}%`);
-      if (vwapPct > 0) dnaParts.push(`VWAP ${vwapPct}%`);
-      const dnaNote = (o.dnaSummary && o.dnaSummary.lastSessionDate && dnaParts.length)
-        ? `<span class="alpha-dna-chip" dir="ltr">${escapeHtml(dnaParts.join(' · '))}</span>`
-        : '';
-      return `
-        <div class="alpha-row ${isAlphaSel ? 'is-active-stock' : ''}" data-stock-symbol="${escapeJsAttr(cleanAlphaSym)}" onclick="closeAlphaScannerModal(); selectStockForChart('${escapeJsAttr(o.symbol)}')">
-          <div class="alpha-row-main">
-            <div class="alpha-row-head">
-              <strong class="alpha-sym-code" dir="ltr">${escapeHtml(o.symbol)}</strong>
-              ${safeName}
-              ${activeBadge}${rejectBadge}${hTag}${dnaNote}
-            </div>
-            <div class="alpha-row-sub">${setupTxt}</div>
-          </div>
-          <div class="alpha-row-score" dir="ltr" style="color:${clr};">
-            <span>Grade ${escapeHtml(o.grade)}</span>
-            <span class="alpha-score-num">(${o.score}/100)</span>
-          </div>
-        </div>
-      `;
-    }).join('');
+    _alphaScannerLastPayload = res || { opportunities: [] };
+    renderAlphaScannerRows();
   } catch (e) {
     body.innerHTML = '<div class="alpha-error-box">تعذر المسح حالياً. يرجى الضغط على «تحديث الآن» لإعادة المحاولة.</div>';
   } finally {
@@ -5314,6 +5353,7 @@ window.closeStockDnaModal = closeStockDnaModal;
 window.openAlphaScannerModal = openAlphaScannerModal;
 window.closeAlphaScannerModal = closeAlphaScannerModal;
 window.refreshAlphaScanner = refreshAlphaScanner;
+window.setAlphaScannerFilter = setAlphaScannerFilter;
 window.toggleChartTradeSetup = toggleChartTradeSetup;
 
 
