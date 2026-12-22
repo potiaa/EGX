@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T11:26:46.357Z",
+  "updatedAt": "2026-12-22T07:00:01.685Z",
   "resetClosedBeforeMs": 1796860319613,
   "signals": [
     {
@@ -40,11 +40,11 @@
       "maxPriceSeen": 325.5,
       "v2Managed": true,
       "l2Snapshot": {
-        "microprice": 321.42,
-        "microSkewPct": 20.5,
+        "microprice": 0,
+        "microSkewPct": 0,
         "ofi": 333,
         "iceberg": "NONE",
-        "vpin": 0.654
+        "vpin": 0.648
       },
       "signalTime": 1797766557,
       "entry": 321.96,
@@ -74,11 +74,11 @@
       "profitSaveLocked": false,
       "earlyExitLocked": false,
       "earlyExitWarning": true,
-      "earlyExitWarnedAt": 1797852406357,
+      "earlyExitWarnedAt": 1797922801685,
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "pnlPct": 0,
-      "lastPrice": 314.35,
+      "lastPrice": 315.01,
       "createdAt": 1797766557480,
       "tp1HitAt": null,
       "tp2HitAt": null,
@@ -307,11 +307,11 @@
       "maxPriceSeen": 146.82,
       "v2Managed": true,
       "l2Snapshot": {
-        "microprice": 146.347,
-        "microSkewPct": -11,
+        "microprice": 0,
+        "microSkewPct": 0,
         "ofi": -133,
-        "iceberg": "SELL_ICE",
-        "vpin": 0.201
+        "iceberg": "NONE",
+        "vpin": 0.375
       },
       "signalTime": 1797766124,
       "entry": 144.15,
@@ -345,7 +345,7 @@
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "pnlPct": 0,
-      "lastPrice": 143.71,
+      "lastPrice": 145.85,
       "createdAt": 1797766124328,
       "tp1HitAt": null,
       "tp2HitAt": null,
