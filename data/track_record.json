@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-22T07:00:01.685Z",
+  "updatedAt": "2026-12-22T08:00:15.260Z",
   "resetClosedBeforeMs": 1796860319613,
   "signals": [
     {
@@ -42,9 +42,9 @@
       "l2Snapshot": {
         "microprice": 0,
         "microSkewPct": 0,
-        "ofi": 333,
+        "ofi": 0,
         "iceberg": "NONE",
-        "vpin": 0.648
+        "vpin": 0
       },
       "signalTime": 1797766557,
       "entry": 321.96,
@@ -78,7 +78,7 @@
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "pnlPct": 0,
-      "lastPrice": 315.01,
+      "lastPrice": 318.4,
       "createdAt": 1797766557480,
       "tp1HitAt": null,
       "tp2HitAt": null,
@@ -309,9 +309,9 @@
       "l2Snapshot": {
         "microprice": 0,
         "microSkewPct": 0,
-        "ofi": -133,
+        "ofi": 0,
         "iceberg": "NONE",
-        "vpin": 0.375
+        "vpin": 0.845
       },
       "signalTime": 1797766124,
       "entry": 144.15,
@@ -341,11 +341,11 @@
       "profitSaveLocked": false,
       "earlyExitLocked": false,
       "earlyExitWarning": true,
-      "earlyExitWarnedAt": 1797852231979,
+      "earlyExitWarnedAt": 1797926415260,
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "pnlPct": 0,
-      "lastPrice": 145.85,
+      "lastPrice": 145.8,
       "createdAt": 1797766124328,
       "tp1HitAt": null,
       "tp2HitAt": null,
@@ -356,7 +356,7 @@
         "FLOW_WARNING": 1797852232362
       },
       "_isNew": true,
-      "earlyExitReason": "انقلاب تدفق الأوامر (OFI) مع ضغط هبوطي"
+      "earlyExitReason": "رصد سمّية تدفق بيعي (VPIN)"
     },
     {
       "id": "SIG_CANA_20261220_3100",
