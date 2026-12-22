@@ -1,7 +1,7 @@
 # حالة مزامنة المشروع والتحديثات الأخيرة (Project Sync Status)
 
-**تاريخ آخر تحديث:** 20 ديسمبر 2026  
-**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — محدث بنسخة `?v=26.15` لسلم محور الأسعار الرأسي الموحّد والمرتب سعرياً حول السعر الحي، مبنياً على `?v=26.14` + `?v=26.13` + `?v=26.12` + `?v=26.11` + `992d69b` / `?v=26.10` + `v2_ultimate` `94a864e`)  
+**تاريخ آخر تحديث:** 22 ديسمبر 2026  
+**المستودع الرئيسي:** `https://github.com/potiaa/EGX.git` (Branch: `main` — محدث بنسخة `?v=26.16` لإبراز أقرب منطقتي سيولة أعلى وأسفل الشمعة الحالية افتراضياً، مبنياً على `?v=26.15` + `?v=26.14` + `?v=26.13` + `?v=26.12` + `?v=26.11` + `992d69b` / `?v=26.10` + `v2_ultimate` `94a864e`)  
 **المسار الفعلي المعتمد:** `C:\Users\cavo center\Desktop\REA` (ممنوع استخدام OneDrive نهائياً)  
 **النسخة الاحتياطية للاسترجاع للخوارزمية القديمة (`v1`):** `C:\Users\cavo center\Desktop\REA\backups\v1_algorithm_backup` (`BACKUP_MANIFEST.json` + `track_record_before_reset.json` — خارج `GitHub`) | **نسخ المشروع الكبرى:** `C:\Users\cavo center\Desktop\REA_Backups` (`REA_Backup_2026-12-20_f200fe9.zip` — `58.56 MB` / `2,284` ملفاً)  
 **المرجع التاريخي والهندسي الكامل:** [`PLATFORM_HANDOFF_HISTORY.md`](file:///C:/Users/cavo%20center/Desktop/REA/PLATFORM_HANDOFF_HISTORY.md) | **قواعد الاستمرارية:** [`AGENTS.md`](file:///C:/Users/cavo%20center/Desktop/REA/AGENTS.md) | **ملف الإعداد العام:** [`GEMINI.md`](file:///C:/Users/cavo%20center/Desktop/REA/GEMINI.md) | **قائمة متابعة المراجعة:** [`AUDIT_FIX_CHECKLIST.md`](file:///C:/Users/cavo%20center/Desktop/REA/AUDIT_FIX_CHECKLIST.md)
@@ -81,6 +81,10 @@
 15. **سلم محور الأسعار الرأسي الموحّد والمرتب سعرياً (`?v=26.15` — 20 ديسمبر 2026):**
     - **مُحلّل الترتيب المقسّم حول السعر الحي (`public/chart-engine.js`, `public/style.css`, `public/index.html`):** `_packMonotonicPartition` و`_solveUnifiedAxisLadder` و`_renderUnifiedAxisLadder` لتوحيد وترتيب جميع شارات المحور (`T2`/`T1`/`E`/`SL`/`BE`, `P1`.., `!`, `OP`) تنازلياً حول `#livePriceScaleBadge` دون أي انقلاب سعري أو تصادم أو تسرب أرقام مقصوصة، مع لوحات `Obsidian` وروابط `S-Curve Bezier` ووسوم مصغرة تكيفية (قاعدة منع التراجع `#26`).
     - **التحقق:** `7/7` حزم اختبار (`dynamic_audit_regression_test` `9/9`, `e2e` `275/275`) وفحص كروم المخصص (`strictDesc: true`, `noCrossLive: true`, `overflowX: 0`, `0` أخطاء JS).
+
+16. **إبراز أقرب منطقتي سيولة أعلى وأسفل الشمعة الحالية افتراضياً (`?v=26.16` — 22 ديسمبر 2026):**
+    - **التركيز الافتراضي الذكي (`public/chart-engine.js`, `public/style.css`, `public/index.html`):** `_resolveNearestLiquidityZones` و`highlightMode: 'Nearest'` (مع خيار `All` داخل `#indicatorSettingsModal`) لإبراز أقرب منطقة أعلى وأقرب منطقة أسفل السعر الحي بوضوح تام (تعبئة أوضح، شريط ارتكاز `3px`، امتداد أفقي متقطع حتى المحور على `bgCtx`، كبسولتي `Δ` واضحتين، وشارتي محور `kind: 'liq'` داخل `_solveUnifiedAxisLadder`) مع بقاء باقي المناطق بالشكل الباهت دون تغيير، وإضافة `_getOverlaySafeRects` لقياس الأسطر الفعلية داخل `#chartIndicatorsLegend` واستعادة الفراغ الأيمن لظهور الكبسولة العلوية على اللابتوب والموبايل، وتمييز بطاقتَي `أقرب أعلى`/`أقرب أسفل` داخل `#chartOverlaysHud` بمتغيرات `tokens.css` (قاعدة منع التراجع `#27`).
+    - **التحقق:** `7/7` حزم اختبار (`dynamic_audit_regression_test` `9/9`, `chart_patterns_engine_test` `3/3`, `pro_chart_upgrades_test` `6/6`, `ui_ergonomics_audit` `9/9`, `mobile_ohlc_touch_test`, `e2e` `275/275`) وفحص كروم المخصص (`1440×900`, `hover`, `1024×768`, `Honor Magic 8 Pro 427×933 3x`, `overflowX: 0`, `0` أخطاء JS).
 
 ---
 

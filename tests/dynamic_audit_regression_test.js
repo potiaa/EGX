@@ -542,6 +542,104 @@ async function run() {
     assert.ok(!fgLiqTexts.some(t => t.includes('Bull %') || t.includes('Bear %')), 'Obtrusive Bull%/Bear% labels must NOT be painted over candles');
     assert.ok(fgLiqTexts.some(t => t.startsWith('Δ ')), 'Compact margin Δ callout pill must render on fgCtx');
 
+    // Verify Nearest-Above & Nearest-Below default VIP Liquidity highlighting (?v=26.16 — COMI scenario)
+    {
+      const comiZones = [
+        { code: 'L1', kind: 'HIGH', bottom: 129.81, top: 131.36, mid: 130.585, bullPct: 76, bearPct: 24, netDelta: 3800000, startIdx: 20, endIdx: 44, startTime: liqCandles[20].time, endTime: liqCandles[44].time },
+        { code: 'L2', kind: 'LOW', bottom: 117.41, top: 119.04, mid: 118.225, bullPct: 55, bearPct: 45, netDelta: 823300, startIdx: 15, endIdx: 44, startTime: liqCandles[15].time, endTime: liqCandles[44].time },
+        { code: 'L3', kind: 'HIGH', bottom: 141.47, top: 142.80, mid: 142.135, bullPct: 6, bearPct: 94, netDelta: -3400000, startIdx: 10, endIdx: 44, startTime: liqCandles[10].time, endTime: liqCandles[44].time },
+        { code: 'L4', kind: 'HIGH', bottom: 143.11, top: 144.93, mid: 144.02, bullPct: 19, bearPct: 81, netDelta: -6120000, startIdx: 5, endIdx: 44, startTime: liqCandles[5].time, endTime: liqCandles[44].time },
+        { code: 'L5', kind: 'LOW', bottom: 111.00, top: 115.55, mid: 113.275, bullPct: 70, bearPct: 30, netDelta: 2580000, startIdx: 2, endIdx: 44, startTime: liqCandles[2].time, endTime: liqCandles[44].time }
+      ];
+      assert.strictEqual(engine.getIndicatorSettings('vip_liquidity').highlightMode, 'Nearest', 'Default liquidity highlightMode must be Nearest');
+      const nearRes = engine._resolveNearestLiquidityZones(comiZones, 127.35);
+      assert.strictEqual(nearRes.aboveIdx, 0, 'Nearest above 127.35 must be L1 (129.81-131.36)');
+      assert.strictEqual(nearRes.belowIdx, 1, 'Nearest below 127.35 must be L2 (117.41-119.04)');
+
+      // All zones below price (all-time high breakout): only belowIdx returned
+      const athRes = engine._resolveNearestLiquidityZones(comiZones, 150.0);
+      assert.strictEqual(athRes.aboveIdx, -1, 'No zone above ATH price should be fabricated');
+      assert.strictEqual(athRes.belowIdx, 3, 'Nearest below 150.0 must be L4 (143.11-144.93)');
+
+      // Price inside a HIGH zone: distance 0 classifies HIGH as above, LOW as below
+      const insideRes = engine._resolveNearestLiquidityZones(comiZones, 130.50);
+      assert.strictEqual(insideRes.aboveIdx, 0, 'Price inside HIGH zone L1 must map L1 as above');
+      assert.strictEqual(insideRes.belowIdx, 1, 'Nearest below 130.50 must remain L2');
+
+      // Render check: only nearest above (L1) & nearest below (L2) emit axis badges, pills, & extended bgCtx bars; zero fg fillRect & zero bg fillText
+      const prevCompute = engine.computeLiquidityZones;
+      const prevSeries = engine.candleSeries;
+      const prevCandles = engine.candlesData;
+      const prevHudEl = elements.get('chartOverlaysHud');
+      const fakeLiqHud = {
+        _cls: new Set(['hidden']),
+        innerHTML: '',
+        classList: {
+          add: (c) => fakeLiqHud._cls.add(c),
+          remove: (c) => fakeLiqHud._cls.delete(c),
+          toggle: (c, f) => { if (f === undefined) { fakeLiqHud._cls.has(c) ? fakeLiqHud._cls.delete(c) : fakeLiqHud._cls.add(c); } else if (f) fakeLiqHud._cls.add(c); else fakeLiqHud._cls.delete(c); },
+          contains: (c) => fakeLiqHud._cls.has(c)
+        },
+        querySelectorAll: () => []
+      };
+      elements.set('chartOverlaysHud', fakeLiqHud);
+      engine.computeLiquidityZones = () => comiZones;
+      engine.candlesData = liqCandles.map((b, idx) => idx === liqCandles.length - 1 ? { ...b, close: 127.35, high: 128, low: 126.5 } : b);
+      engine.candleSeries = {
+        priceToCoordinate: (p) => 400 - (Number(p) - 105) * 8.2,
+        coordinateToPrice: (y) => 105 + (400 - y) / 8.2
+      };
+      let fgRectsN = 0;
+      const bgTextsN = [];
+      const fgTextsN = [];
+      const bgExtRects = [];
+      const mkLiqSpy = (onFill, textArr) => new Proxy({
+        measureText: (t) => ({ width: String(t || '').length * 5.8 }),
+        createLinearGradient: () => ({ addColorStop() { } }),
+        fillRect: onFill,
+        fillText: (txt) => textArr.push(String(txt))
+      }, { get: (t, p) => (p in t) ? t[p] : () => { } });
+      const bgSpyN = mkLiqSpy((x, y, rw) => { if (x >= 503 && x <= 505 && rw > 200) bgExtRects.push({ x, y, rw }); }, bgTextsN);
+      const fgSpyN = mkLiqSpy(() => { fgRectsN++; }, fgTextsN);
+      const outZones = engine.drawLiquidityZonesOverlay(
+        fgSpyN, 900, 420, 825,
+        { logicalToCoordinate: (i) => 20 + i * 11, timeToCoordinate: () => 20, getVisibleLogicalRange: () => ({ from: 0, to: 44 }) },
+        engine.candleSeries, bgSpyN, [], [], { hasCandles: false, lastCandleX: 504 }, null, (engine._testLiqAxis = [])
+      );
+      engine.updateOverlaysHud({ liqZones: outZones });
+      assert.strictEqual(fgRectsN, 0, 'Nearest liquidity mode must NOT call fillRect on fgCtx');
+      assert.strictEqual(bgTextsN.length, 0, 'Nearest liquidity mode must NOT draw text on bgCtx');
+      assert.strictEqual(engine._testLiqAxis.length, 2, 'Exactly 2 axis badges (nearest above & below) must be emitted by default');
+      assert.strictEqual(JSON.stringify(engine._testLiqAxis.map(a => a.tag).sort()), JSON.stringify(['L1', 'L2']));
+      assert.strictEqual(bgExtRects.length, 2, 'Only the 2 nearest zones (L1 & L2) should draw right-edge background extension bands');
+      assert.strictEqual(outZones.filter(z => z.isNearest).length, 2, 'Exactly 2 zones flagged isNearest');
+      assert.ok(fakeLiqHud.innerHTML.includes('أقرب أعلى') && fakeLiqHud.innerHTML.includes('أقرب أسفل'), 'HUD must label nearest above & below zones');
+      assert.ok(fakeLiqHud.innerHTML.includes('L3') && fakeLiqHud.innerHTML.includes('L4') && fakeLiqHud.innerHTML.includes('L5') && fakeLiqHud.innerHTML.includes('is-secondary-liq'), 'HUD must retain all secondary zones subtly');
+
+      // Hovering L4 must spotlight L4 exclusively on axisBadges
+      engine._highlightedOverlay = { type: 'liq', index: 3 };
+      const hoverAxis = [];
+      const hoverBgExt = [];
+      engine.drawLiquidityZonesOverlay(
+        fgSpyN, 900, 420, 825,
+        { logicalToCoordinate: (i) => 20 + i * 11, timeToCoordinate: () => 20, getVisibleLogicalRange: () => ({ from: 0, to: 44 }) },
+        engine.candleSeries,
+        mkLiqSpy((x, y, rw) => { if (x >= 503 && x <= 505 && rw > 200) hoverBgExt.push({ x, y, rw }); }, []),
+        [], [], { hasCandles: false, lastCandleX: 504 }, null, hoverAxis
+      );
+      assert.strictEqual(hoverAxis.length, 1);
+      assert.strictEqual(hoverAxis[0].tag, 'L4', 'Hovering L4 must focus L4 axis badge');
+      assert.strictEqual(hoverBgExt.length, 1, 'Hovering L4 must extend only L4 background band');
+      engine._highlightedOverlay = null;
+      delete engine._testLiqAxis;
+
+      engine.computeLiquidityZones = prevCompute;
+      engine.candleSeries = prevSeries;
+      engine.candlesData = prevCandles;
+      if (prevHudEl) elements.set('chartOverlaysHud', prevHudEl);
+      else elements.delete('chartOverlaysHud');
+    }
+
     const chartCss = fs.readFileSync(path.join(ROOT, 'public', 'style.css'), 'utf8');
     assert.ok(chartCss.includes('.chart-bg-overlay-canvas') && chartCss.includes('#lwMainChart > .tv-lightweight-charts') && chartCss.includes('z-index: 4;') && chartCss.includes('z-index: 2;') && chartCss.includes('z-index: 1 !important;'), 'style.css must layer watermark (z=1) & bg canvas (z=2) behind LightweightCharts candles (z=4)');
 

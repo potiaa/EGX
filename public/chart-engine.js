@@ -2940,7 +2940,7 @@ const CustomChartEngine = {
     vip_smc: { name: 'VIP SMC (BOS / FVG / OB)', showFvg: true, showOb: true, color: '#38bdf8', obColor: '#fbbf24', opacity: 16 },
     vip_squeeze: { name: 'VIP TTM Squeeze', period: 20, mult: 2.0, color: '#10b981' },
     vip_heat_zones: { name: 'VIP Heat-Zones (مناطق السيولة)', maxZones: 6, bidColor: '#10b981', askColor: '#ef4444', color: '#fbbf24', opacity: 18 },
-    vip_liquidity: { name: 'VIP Liquidity Zones (تكدس السيولة)', swingLen: 10, maxZones: 5, zoneMult: 1.0, mitigationMode: 'Wick', sideMode: 'Both', bullColor: '#10b981', bearColor: '#ef4444', opacity: 35, showMidline: true, showDeltaBox: true, color: '#10b981' },
+    vip_liquidity: { name: 'VIP Liquidity Zones (تكدس السيولة)', swingLen: 10, maxZones: 5, zoneMult: 1.0, mitigationMode: 'Wick', sideMode: 'Both', highlightMode: 'Nearest', bullColor: '#10b981', bearColor: '#ef4444', opacity: 35, showMidline: true, showDeltaBox: true, color: '#10b981' },
     vip_footprint: { name: 'VIP Footprint Delta', color: '#10b981', fontSize: 12 },
     vip_rs: { name: 'VIP RS vs EGX30', color: '#fbbf24', lineWidth: 2 },
     vip_price_action: { name: 'VIP Price Action (أنماط الشموع)', sensitivity: 'balanced', maxPatterns: 12, sideMode: 'Both', requireContext: true, showLabels: true, bullColor: '#10b981', bearColor: '#f43f5e', color: '#38bdf8' },
@@ -2953,6 +2953,9 @@ const CustomChartEngine = {
       const merged = Object.assign({}, this.defaultIndicatorSettings[key], saved[key]);
       if (key === 'vip_liquidity' && merged.mitigationMode === 'Off' && merged.mitigationUserSet !== true) {
         merged.mitigationMode = 'Wick';
+      }
+      if (key === 'vip_liquidity' && merged.highlightMode !== 'All' && merged.highlightMode !== 'Nearest') {
+        merged.highlightMode = 'Nearest';
       }
       return merged;
     } catch(e) {
@@ -3301,6 +3304,13 @@ const CustomChartEngine = {
           </select>
         </div>
         <div class="ind-set-row">
+          <label for="indSetLiqHighlightMode">نمط إبراز المناطق:</label>
+          <select id="indSetLiqHighlightMode" class="ind-set-input">
+            <option value="Nearest" ${(cfg.highlightMode || 'Nearest') === 'Nearest' ? 'selected' : ''}>أقرب أعلى وأسفل الشمعة الحالية (افتراضي)</option>
+            <option value="All" ${cfg.highlightMode === 'All' ? 'selected' : ''}>إظهار جميع المناطق بنفس الوضوح</option>
+          </select>
+        </div>
+        <div class="ind-set-row">
           <label>لون السيولة الشرائية (Bull %):</label>
           <input type="color" id="indSetLiqBullColor" class="ind-set-color" value="${cfg.bullColor || '#10b981'}">
         </div>
@@ -3553,6 +3563,9 @@ const CustomChartEngine = {
 
     const liqSideEl = document.getElementById('indSetLiqSide');
     if (liqSideEl) newSettings.sideMode = liqSideEl.value || 'Both';
+
+    const liqHlModeEl = document.getElementById('indSetLiqHighlightMode');
+    if (liqHlModeEl) newSettings.highlightMode = liqHlModeEl.value === 'All' ? 'All' : 'Nearest';
 
     const liqBullEl = document.getElementById('indSetLiqBullColor');
     if (liqBullEl) {
@@ -7329,6 +7342,45 @@ const CustomChartEngine = {
     return { x1, y1, x2, y2 };
   },
 
+  _getOverlaySafeRects(isMobile, w, h, maxPlotX, fallbackBox) {
+    const rects = [];
+    const maxY2 = Math.min(h, Math.max(46, Math.round(h * 0.40)));
+    try {
+      if (typeof document !== 'undefined') {
+        const host = document.getElementById('lwMainChart');
+        const ov = document.getElementById('tvCanvasOverlay');
+        if (host && ov && typeof host.getBoundingClientRect === 'function' && typeof ov.getBoundingClientRect === 'function') {
+          const hr = host.getBoundingClientRect();
+          if (hr.width > 0 && hr.height > 0) {
+            const pushRect = (el, padX = 4, padY = 2) => {
+              if (!el || typeof el.getBoundingClientRect !== 'function') return;
+              const r = el.getBoundingClientRect();
+              if (!(r.width > 1 && r.height > 1)) return;
+              const rx1 = Math.max(0, r.left - hr.left - padX);
+              const ry1 = Math.max(0, r.top - hr.top - padY);
+              const rx2 = Math.min(maxPlotX, r.right - hr.left + padX);
+              const ry2 = Math.min(maxY2, r.bottom - hr.top + padY);
+              if (rx2 > rx1 && ry2 > ry1) {
+                rects.push({ x1: rx1, y1: ry1, x2: rx2, y2: ry2 });
+              }
+            };
+            const ohlcEl = document.getElementById('lwOhlcBar');
+            if (ohlcEl) pushRect(ohlcEl, 4, 4);
+            const legEl = document.getElementById('chartIndicatorsLegend');
+            if (legEl && legEl.children && legEl.children.length) {
+              for (let i = 0; i < legEl.children.length; i++) {
+                pushRect(legEl.children[i], 4, 2);
+              }
+            } else if (legEl) {
+              pushRect(legEl, 4, 2);
+            }
+          }
+        }
+      }
+    } catch (e) {}
+    return rects.length ? rects : [fallbackBox];
+  },
+
   _buildCandleObstacleMap(candles, timeScale, activeSeries, w, h, maxPlotX) {
     const colW = 6;
     const nBuckets = Math.max(2, Math.ceil(maxPlotX / colW) + 2);
@@ -7651,17 +7703,17 @@ const CustomChartEngine = {
       ctx.globalAlpha = b.isDimmed ? 0.42 : 1;
 
       this._drawPatternRoundedPill(ctx, axisPillX, py, axisPillW, bh, 3.5);
-      ctx.fillStyle = b.kind === 'pattern'
-        ? this._hexToRgba(col, b.isFocused ? 0.30 : 0.20)
+      ctx.fillStyle = (b.kind === 'pattern' || b.kind === 'liq')
+        ? this._hexToRgba(col, b.isFocused ? 0.28 : 0.18)
         : (b.kind === 'alert' ? 'rgba(245, 158, 11, 0.16)' : 'rgba(8, 13, 22, 0.97)');
       ctx.fill();
       if (b.kind !== 'trade') {
         // طبقة عازلة خفيفة لمنع تسرب أرقام المحور الخلفية عبر الشارة
-        ctx.fillStyle = 'rgba(4, 8, 16, 0.58)';
+        ctx.fillStyle = 'rgba(4, 8, 16, 0.62)';
         ctx.fill();
         this._drawPatternRoundedPill(ctx, axisPillX, py, axisPillW, bh, 3.5);
-        ctx.fillStyle = b.kind === 'pattern'
-          ? this._hexToRgba(col, b.isFocused ? 0.30 : 0.20)
+        ctx.fillStyle = (b.kind === 'pattern' || b.kind === 'liq')
+          ? this._hexToRgba(col, b.isFocused ? 0.28 : 0.18)
           : (b.kind === 'alert' ? 'rgba(245, 158, 11, 0.18)' : 'rgba(15, 23, 42, 0.65)');
         ctx.fill();
       }
@@ -7688,7 +7740,7 @@ const CustomChartEngine = {
       if (showTag) {
         ctx.font = tagFont;
         ctx.textAlign = 'left';
-        ctx.fillStyle = b.kind === 'pattern' ? '#e6edf7' : col;
+        ctx.fillStyle = (b.kind === 'pattern' || b.kind === 'liq') ? '#e6edf7' : col;
         ctx.fillText(tagTxt, axisPillX + 5.5, ay + 0.3);
 
         ctx.font = priceFont;
@@ -7722,7 +7774,8 @@ const CustomChartEngine = {
     const maxPlotX = Math.max(40, w - priceScaleW);
     const timeScale = this.mainChart.timeScale();
     const safeOverlayBox = this._getOverlaySafeBox(isMobile, w, h, maxPlotX);
-    occupiedRects.push(safeOverlayBox);
+    const safeOverlayRects = this._getOverlaySafeRects(isMobile, w, h, maxPlotX, safeOverlayBox);
+    for (let i = 0; i < safeOverlayRects.length; i++) occupiedRects.push(safeOverlayRects[i]);
     const candleEnv = this._buildCandleObstacleMap(this.candlesData, timeScale, activeSeries, w, h, maxPlotX);
     const hudPayload = { patterns: [], liqZones: [], paList: [], heatZones: [], smc: null, footprint: null, vp: this._lastVpLevels || null };
     const lastBarForAxis = (this.candlesData && this.candlesData.length) ? this.candlesData[this.candlesData.length - 1] : null;
@@ -8154,11 +8207,11 @@ const CustomChartEngine = {
       ) || [];
     }
 
-    // D2. أولوية 2: VIP Liquidity Zones (مناطق خلف الشموع + شارات دلتا خارج الشموع وخارج كبسولات النماذج)
+    // D2. أولوية 2: VIP Liquidity Zones (مناطق خلف الشموع + إبراز الأقرب أعلى وأسفل الشمعة الحالية + كبسولات ومحور)
     if (this.activeIndicators.vip_liquidity && this.candlesData && this.candlesData.length >= 8) {
       hudPayload.liqZones = this.drawLiquidityZonesOverlay(
         ctx, w, h, maxPlotX, timeScale, activeSeries, zoneCtx,
-        occupiedTradeYs, occupiedRects, candleEnv, safeOverlayBox
+        occupiedTradeYs, occupiedRects, candleEnv, safeOverlayBox, axisBadges
       ) || [];
     }
 
@@ -8451,7 +8504,52 @@ const CustomChartEngine = {
     return `${sign}${Math.round(abs)}`;
   },
 
-  drawLiquidityZonesOverlay(fgCtx, w, h, maxPlotX, timeScale, activeSeries, bgCtx = null, occupiedTradeYs = [], occupiedRects = [], candleEnv = null, safeOverlayBox = null) {
+  _resolveNearestLiquidityZones(zones, refPrice) {
+    if (!Array.isArray(zones) || !zones.length || !Number.isFinite(refPrice) || !(refPrice > 0)) {
+      return { aboveIdx: -1, belowIdx: -1 };
+    }
+    let aboveIdx = -1;
+    let aboveDist = Infinity;
+    let belowIdx = -1;
+    let belowDist = Infinity;
+
+    for (let i = 0; i < zones.length; i++) {
+      const z = zones[i];
+      if (!z) continue;
+      const top = Number(z.top);
+      const bot = Number(z.bottom);
+      if (!(top > bot)) continue;
+      const mid = Number.isFinite(Number(z.mid)) ? Number(z.mid) : (top + bot) * 0.5;
+      if (bot >= refPrice) {
+        const dist = bot - refPrice;
+        if (dist < aboveDist) {
+          aboveDist = dist;
+          aboveIdx = i;
+        }
+      } else if (top <= refPrice) {
+        const dist = refPrice - top;
+        if (dist < belowDist) {
+          belowDist = dist;
+          belowIdx = i;
+        }
+      } else {
+        // المنطقة تحيط بالسعر الحالي: تُصنف حسب نوعها/منتصفها بمسافة صفر دون شغل الخانتين معاً
+        const preferAbove = z.kind === 'HIGH' ? true : (z.kind === 'LOW' ? false : mid >= refPrice);
+        if (preferAbove) {
+          if (0 < aboveDist) {
+            aboveDist = 0;
+            aboveIdx = i;
+          }
+        } else if (0 < belowDist) {
+          belowDist = 0;
+          belowIdx = i;
+        }
+      }
+    }
+    return { aboveIdx, belowIdx };
+  },
+
+  drawLiquidityZonesOverlay(fgCtx, w, h, maxPlotX, timeScale, activeSeries, bgCtx = null, occupiedTradeYs = [], occupiedRects = [], candleEnv = null, safeOverlayBox = null, axisBadges = null) {
     const cfg = this.getIndicatorSettings('vip_liquidity');
     const zones = this.computeLiquidityZones(this.candlesData, cfg);
     if (!zones.length) return [];
@@ -8462,12 +8560,26 @@ const CustomChartEngine = {
     const bearCol = cfg.bearColor || '#ef4444';
     const opPct = Math.max(10, Math.min(90, Number(cfg.opacity ?? 35) || 35));
     const fillAlpha = opPct / 100;
+    const highlightMode = cfg.highlightMode === 'All' ? 'All' : 'Nearest';
+    const isNearestMode = highlightMode === 'Nearest';
+
+    // الشفافية الباهتة المعتادة لباقي المناطق (تبقى كما هي بدون تغيير بصري)
     const effFill = Math.min(0.26, fillAlpha * 0.48);
     const effTint = effFill * 0.24;
     const bullTint = this._hexToRgba(bullCol, effTint);
     const bullFill = this._hexToRgba(bullCol, effFill);
     const bearTint = this._hexToRgba(bearCol, effTint);
     const bearFill = this._hexToRgba(bearCol, effFill);
+
+    // شفافية أوضح ومتزنة لأقرب منطقة أعلى وأقرب منطقة أسفل الشمعة الحالية (أو المنطقة المحددة بالـ hover)
+    const focusFill = Math.min(0.46, Math.max(0.28, fillAlpha * 0.96));
+    const focusTint = Math.min(0.18, Math.max(0.08, focusFill * 0.36));
+    const bullFocusTint = this._hexToRgba(bullCol, focusTint);
+    const bullFocusFill = this._hexToRgba(bullCol, focusFill);
+    const bearFocusTint = this._hexToRgba(bearCol, focusTint);
+    const bearFocusFill = this._hexToRgba(bearCol, focusFill);
+    const extFillAlpha = Math.min(0.13, focusFill * 0.28);
+
     const hl = this._highlightedOverlay;
     const hasLiqHighlight = Boolean(hl && hl.type === 'liq');
 
@@ -8487,34 +8599,47 @@ const CustomChartEngine = {
     };
 
     const lastIdx = this.candlesData.length - 1;
+    const lastBar = this.candlesData[lastIdx];
+    const refPrice = lastBar ? (Number(lastBar.close || 0) > 0 ? Number(lastBar.close) : Number(lastBar.open || 0)) : 0;
+    const nearest = this._resolveNearestLiquidityZones(zones, refPrice);
+
     let lastCandleX = (candleEnv && candleEnv.lastCandleX >= 0) ? candleEnv.lastCandleX : timeScale.logicalToCoordinate(lastIdx);
-    if (lastCandleX == null && this.candlesData[lastIdx]) {
-      lastCandleX = timeScale.timeToCoordinate(this.candlesData[lastIdx].time);
+    if (lastCandleX == null && lastBar) {
+      lastCandleX = timeScale.timeToCoordinate(lastBar.time);
     }
     const hasActiveTrade = Boolean(this.activeTradeSetup && this.showTradeSetupOverlay);
-    const pillW = isMobile ? 62 : 78;
+    const pillW = isMobile ? 64 : 82;
     const pillH = isMobile ? 20 : 22;
     const maxPillRight = maxPlotX - (hasActiveTrade ? (isMobile ? 16 : 18) : 4);
     const safeTopY = 8;
     const safeBotY = Math.max(safeTopY + pillH + 4, h - 20);
     const placedZones = [];
-    const placedPillYs = [];
+    const zoneEntries = [];
 
     for (let zIdx = 0; zIdx < zones.length; zIdx++) {
       const z = zones[zIdx];
-      let yTop = activeSeries.priceToCoordinate(z.top);
-      let yBot = activeSeries.priceToCoordinate(z.bottom);
+      const yTop = activeSeries.priceToCoordinate(z.top);
+      const yBot = activeSeries.priceToCoordinate(z.bottom);
       if (yTop == null || yBot == null) continue;
       let yMin = Math.min(yTop, yBot);
       let yMax = Math.max(yTop, yBot);
       if (yMax < 8 || yMin > h - 18) continue;
 
       const liqCode = `L${zIdx + 1}`;
-      const isDimmed = hasLiqHighlight && hl.index !== zIdx;
-      const isFocused = hasLiqHighlight && hl.index === zIdx;
+      const isNearestAbove = zIdx === nearest.aboveIdx;
+      const isNearestBelow = zIdx === nearest.belowIdx;
+      const isNearest = isNearestAbove || isNearestBelow;
+      const role = isNearestAbove ? 'above' : (isNearestBelow ? 'below' : '');
 
-      // ارتفاع متوازن للمنطقة خلف الشموع
-      const minBandPx = isMobile ? 12 : 16;
+      // عند تمرير الفأرة/التركيز على بطاقة معينة: نُبرزها هي ونُبهّت البقية.
+      // في الوضع الافتراضي (Nearest): نُبرز أقرب أعلى وأقرب أسفل الشمعة الحالية، وتبقى البقية بالشكل الباهت كما هي.
+      const isFocused = hasLiqHighlight ? (hl.index === zIdx) : (isNearestMode ? isNearest : false);
+      const isDimmed = hasLiqHighlight && hl.index !== zIdx;
+      const showProminent = isFocused;
+      const shouldDrawPill = hasLiqHighlight ? (hl.index === zIdx) : (isNearestMode ? isNearest : true);
+      const shouldAddAxisBadge = hasLiqHighlight ? (hl.index === zIdx) : (isNearestMode ? isNearest : false);
+
+      const minBandPx = isMobile ? (showProminent ? 14 : 12) : (showProminent ? 18 : 16);
       if ((yMax - yMin) < minBandPx) {
         const yCenter = (yMin + yMax) / 2;
         yMin = yCenter - minBandPx / 2;
@@ -8541,78 +8666,183 @@ const CustomChartEngine = {
         index: zIdx,
         top: z.top,
         bottom: z.bottom,
+        mid: Number.isFinite(Number(z.mid)) ? Number(z.mid) : (Number(z.top) + Number(z.bottom)) * 0.5,
         netDelta: z.netDelta,
         bullPct: z.bullPct,
         bearPct: z.bearPct,
-        isBullDom: z.netDelta >= 0
+        isBullDom: z.netDelta >= 0,
+        role,
+        isNearest,
+        highlightMode
       });
 
-      // 1. رسم نطاق السيولة بالكامل على الطبقة الخلفية (#chartBgOverlayCanvas) خلف الشموع تماماً مع شفافية هوائية مريحة للعين
+      zoneEntries.push({
+        z,
+        zIdx,
+        liqCode,
+        role,
+        isNearestAbove,
+        isNearestBelow,
+        isNearest,
+        isFocused,
+        isDimmed,
+        showProminent,
+        shouldDrawPill,
+        shouldAddAxisBadge,
+        yMin,
+        yMax,
+        yMid,
+        halfH,
+        bandH,
+        boxLeft,
+        boxRight,
+        boxW,
+        dominantCol
+      });
+    }
+
+    // 1. رسم نطاقات السيولة على الطبقة الخلفية (#chartBgOverlayCanvas) خلف الشموع تماماً:
+    //    الباهتة أولاً حتى لا تغطي أبداً حدود المنطقتين البارزتين (أقرب أعلى وأقرب أسفل) أو المنطقة المميزة بـ hover.
+    const bgOrdered = zoneEntries.slice().sort((a, b) => Number(a.showProminent) - Number(b.showProminent));
+    for (const item of bgOrdered) {
+      const { z, yMin, yMax, yMid, halfH, bandH, boxLeft, boxRight, boxW, dominantCol, isDimmed, showProminent, role } = item;
+      const extRight = Math.max(boxRight, maxPlotX - 2);
+      const hasRightExt = showProminent && (extRight - boxRight) > 6;
+
       zoneCtx.save();
-      zoneCtx.globalAlpha = isDimmed ? 0.35 : (isFocused ? 1 : 0.92);
+      zoneCtx.globalAlpha = isDimmed ? 0.30 : (showProminent ? 1 : 0.92);
       zoneCtx.beginPath();
       zoneCtx.rect(0, 0, maxPlotX, h);
       zoneCtx.clip();
 
-      zoneCtx.fillStyle = bullTint;
+      zoneCtx.fillStyle = showProminent ? bullFocusTint : bullTint;
       zoneCtx.fillRect(boxLeft, yMin, boxW, halfH);
-      zoneCtx.fillStyle = bullFill;
+      zoneCtx.fillStyle = showProminent ? bullFocusFill : bullFill;
       zoneCtx.fillRect(boxLeft, yMin, Math.max(4, boxW * (z.bullPct / 100)), halfH);
 
-      zoneCtx.fillStyle = bearTint;
+      zoneCtx.fillStyle = showProminent ? bearFocusTint : bearTint;
       zoneCtx.fillRect(boxLeft, yMid, boxW, halfH);
-      zoneCtx.fillStyle = bearFill;
+      zoneCtx.fillStyle = showProminent ? bearFocusFill : bearFill;
       zoneCtx.fillRect(boxLeft, yMid, Math.max(4, boxW * (z.bearPct / 100)), halfH);
 
-      // حدود شعريّة نظيفة أعلى وأسفل المنطقة
-      zoneCtx.strokeStyle = this._hexToRgba(bullCol, isFocused ? 0.65 : 0.28);
-      zoneCtx.lineWidth = isFocused ? 1.15 : 0.75;
+      // امتداد بصري خفيف للهامش الأيمن نحو محور الأسعار للمناطق البارزة فقط (بدون أي نص على bgCtx)
+      if (hasRightExt) {
+        zoneCtx.fillStyle = this._hexToRgba(dominantCol, extFillAlpha);
+        zoneCtx.fillRect(boxRight, yMin, extRight - boxRight, bandH);
+      }
+
+      // شريط ارتكاز جانبي يوضح فوراً حدود أقرب منطقة أعلى وأقرب منطقة أسفل
+      if (showProminent) {
+        zoneCtx.fillStyle = this._hexToRgba(dominantCol, 0.92);
+        zoneCtx.fillRect(boxLeft, yMin, 3, bandH);
+      }
+
+      // الحدود العلوية والسفلية: الحد المواجه للسعر الحالي أكثر سطوعاً وحسماً
+      const topLineW = showProminent ? (role === 'below' ? 1.55 : 1.15) : 0.75;
+      const botLineW = showProminent ? (role === 'above' ? 1.55 : 1.15) : 0.75;
+      const topAlpha = showProminent ? (role === 'below' ? 0.95 : 0.76) : 0.28;
+      const botAlpha = showProminent ? (role === 'above' ? 0.95 : 0.76) : 0.28;
+
+      zoneCtx.strokeStyle = this._hexToRgba(bullCol, topAlpha);
+      zoneCtx.lineWidth = topLineW;
       zoneCtx.beginPath();
       zoneCtx.moveTo(boxLeft, Math.round(yMin) + 0.5);
       zoneCtx.lineTo(boxRight, Math.round(yMin) + 0.5);
       zoneCtx.stroke();
 
-      zoneCtx.strokeStyle = this._hexToRgba(bearCol, isFocused ? 0.65 : 0.28);
+      zoneCtx.strokeStyle = this._hexToRgba(bearCol, botAlpha);
+      zoneCtx.lineWidth = botLineW;
       zoneCtx.beginPath();
       zoneCtx.moveTo(boxLeft, Math.round(yMax) + 0.5);
       zoneCtx.lineTo(boxRight, Math.round(yMax) + 0.5);
       zoneCtx.stroke();
 
-      if (cfg.showMidline !== false) {
-        zoneCtx.strokeStyle = this._hexToRgba(dominantCol, isFocused ? 0.80 : 0.42);
-        zoneCtx.lineWidth = isFocused ? 1.2 : 0.9;
-        zoneCtx.setLineDash([4, 4]);
+      if (hasRightExt) {
+        zoneCtx.setLineDash([5, 4]);
+        zoneCtx.lineWidth = 0.95;
+        zoneCtx.strokeStyle = this._hexToRgba(bullCol, 0.52);
         zoneCtx.beginPath();
-        zoneCtx.moveTo(boxLeft, Math.round(yMid) + 0.5);
-        zoneCtx.lineTo(boxRight, Math.round(yMid) + 0.5);
+        zoneCtx.moveTo(boxRight, Math.round(yMin) + 0.5);
+        zoneCtx.lineTo(extRight, Math.round(yMin) + 0.5);
+        zoneCtx.stroke();
+        zoneCtx.strokeStyle = this._hexToRgba(bearCol, 0.52);
+        zoneCtx.beginPath();
+        zoneCtx.moveTo(boxRight, Math.round(yMax) + 0.5);
+        zoneCtx.lineTo(extRight, Math.round(yMax) + 0.5);
         zoneCtx.stroke();
         zoneCtx.setLineDash([]);
       }
 
-      // رمز تعريف خفيف للمنطقة (L1, L2) يُرسم في الشريط السفلي وداخل الكبسولة الأمامية لمنع أي نص في الطبقة الخلفية خلف الشموع
-      zoneCtx.restore();
+      if (cfg.showMidline !== false || showProminent) {
+        zoneCtx.strokeStyle = this._hexToRgba(dominantCol, showProminent ? 0.90 : 0.42);
+        zoneCtx.lineWidth = showProminent ? 1.3 : 0.9;
+        zoneCtx.setLineDash(showProminent ? [4, 3] : [4, 4]);
+        zoneCtx.beginPath();
+        zoneCtx.moveTo(boxLeft, Math.round(yMid) + 0.5);
+        zoneCtx.lineTo(hasRightExt ? extRight : boxRight, Math.round(yMid) + 0.5);
+        zoneCtx.stroke();
+        zoneCtx.setLineDash([]);
+      }
 
-      // 2. كبسولة قياس موحدة تُرسم حصراً في المساحات الفارغة خارج الشموع وخارج كبسولات النماذج — وإلا تظهر كاملةً في الشريط السفلي
-      if (cfg.showDeltaBox !== false) {
+      // رمز تعريف المنطقة يظهر داخل الكبسولة الأمامية والشريط السفلي والمحور لمنع أي نص خلف الشموع
+      zoneCtx.restore();
+    }
+
+    // 2. إدراج شارة منتصف أقرب منطقتين (أو المنطقة المحددة بـ hover) ضمن سلم المحور الرأسي الموحّد والمرتب سعرياً
+    if (Array.isArray(axisBadges)) {
+      for (const item of zoneEntries) {
+        if (!item.shouldAddAxisBadge) continue;
+        const midPrice = Number.isFinite(Number(item.z.mid)) ? Number(item.z.mid) : (Number(item.z.top) + Number(item.z.bottom)) * 0.5;
+        if (!(midPrice > 0)) continue;
+        axisBadges.push({
+          kind: 'liq',
+          tag: item.liqCode,
+          price: midPrice,
+          rawY: item.yMid,
+          priceText: this.formatChartPrice(midPrice),
+          color: item.dominantCol,
+          isDimmed: false,
+          isFocused: true,
+          preferAbove: item.isNearestAbove || (refPrice > 0 ? midPrice >= refPrice : true),
+          priority: 3.5
+        });
+      }
+    }
+
+    // 3. كبسولات القياس الأمامية: أولوية قصوى للمناطق البارزة (أقرب أعلى ثم أقرب أسفل أو المنطقة عليها hover)
+    //    تُرسم حصراً في المساحات الفارغة خارج الشموع وخارج كبسولات النماذج — وإلا تبقى كاملةً في الشريط السفلي
+    if (cfg.showDeltaBox !== false) {
+      const placedPillYs = [];
+      const fgOrdered = zoneEntries
+        .filter(item => item.shouldDrawPill)
+        .sort((a, b) => (Number(b.showProminent) - Number(a.showProminent)) || (Number(b.isNearestAbove) - Number(a.isNearestAbove)) || (a.zIdx - b.zIdx));
+
+      for (const item of fgOrdered) {
+        const { z, liqCode, role, yMid, boxLeft, boxRight, dominantCol, isDimmed, showProminent } = item;
         const deltaTxt = `Δ ${this._formatLiquidityDelta(z.netDelta)}`;
+        const codeTxt = showProminent && role && !isMobile
+          ? `${liqCode} ${role === 'above' ? '↑' : '↓'}`
+          : liqCode;
         fgCtx.font = `700 ${isMobile ? 8 : 9}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
         const dTxtW = Math.ceil(fgCtx.measureText(deltaTxt).width);
         fgCtx.font = `700 ${isMobile ? 6.5 : 7.5}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
-        const cTxtW = Math.ceil(fgCtx.measureText(liqCode).width);
-        const effPillW = Math.max(pillW, Math.min(isMobile ? 88 : 112, dTxtW + cTxtW + 18));
+        const cTxtW = Math.ceil(fgCtx.measureText(codeTxt).width);
+        const effPillW = Math.max(pillW, Math.min(isMobile ? 92 : 124, dTxtW + cTxtW + 20));
         const baseY = Math.round(yMid - pillH * 0.5);
         const cands = [];
         const rightGapX = (lastCandleX != null && Number.isFinite(lastCandleX)) ? (lastCandleX + 8) : -1;
         if (rightGapX > 0 && rightGapX + effPillW <= maxPillRight) {
           cands.push({ x: maxPillRight - effPillW, y: baseY, mode: 'right' });
-          cands.push({ x: maxPillRight - effPillW, y: baseY - pillH - 4, mode: 'right' });
-          cands.push({ x: maxPillRight - effPillW, y: baseY + pillH + 4, mode: 'right' });
+          cands.push({ x: maxPillRight - effPillW, y: baseY - (pillH + 4), mode: 'right' });
+          cands.push({ x: maxPillRight - effPillW, y: baseY + (pillH + 4), mode: 'right' });
           cands.push({ x: rightGapX, y: baseY, mode: 'right' });
+          cands.push({ x: maxPillRight - effPillW, y: baseY - 2 * (pillH + 4), mode: 'right' });
+          cands.push({ x: maxPillRight - effPillW, y: baseY + 2 * (pillH + 4), mode: 'right' });
         }
         if (boxLeft - effPillW - 6 >= 4) {
           cands.push({ x: boxLeft - effPillW - 6, y: baseY, mode: 'left' });
         }
-        const yOffsets = [0, -(pillH + 4), (pillH + 4)];
+        const yOffsets = [0, -(pillH + 4), (pillH + 4), -2 * (pillH + 4), 2 * (pillH + 4)];
         for (const yo of yOffsets) {
           for (let sx = maxPillRight - effPillW; sx >= 6; sx -= 18) {
             cands.push({ x: sx, y: baseY + yo, mode: 'pocket' });
@@ -8642,8 +8872,8 @@ const CustomChartEngine = {
         if (dX > boxRight + 3 || Math.abs(placedMidY - yMid) > 6 || (dX + effPillW) < boxLeft - 3) {
           const anchorX = dX >= boxRight ? boxRight : (dX + effPillW <= boxLeft ? boxLeft : Math.max(boxLeft, Math.min(boxRight, dX + effPillW * 0.5)));
           const targetEdgeX = dX >= anchorX ? dX : (dX + effPillW <= anchorX ? dX + effPillW : dX + effPillW * 0.5);
-          fgCtx.strokeStyle = this._hexToRgba(dominantCol, 0.40);
-          fgCtx.lineWidth = 0.8;
+          fgCtx.strokeStyle = this._hexToRgba(dominantCol, showProminent ? 0.68 : 0.40);
+          fgCtx.lineWidth = showProminent ? 1.0 : 0.8;
           fgCtx.setLineDash([2, 2]);
           fgCtx.beginPath();
           fgCtx.moveTo(anchorX, Math.round(yMid) + 0.5);
@@ -8652,41 +8882,41 @@ const CustomChartEngine = {
           fgCtx.setLineDash([]);
         }
 
-        // الكبسولة الزجاجية الشفافة المرسومة بالمسار
+        // الكبسولة الزجاجية المرسومة بالمسار (أكثر وضوحاً للمنطقتين البارزتين)
         drawLiqRoundedPill(fgCtx, dX, dY, effPillW, pillH, 4);
-        fgCtx.fillStyle = 'rgba(6, 10, 18, 0.78)';
+        fgCtx.fillStyle = showProminent ? 'rgba(6, 10, 18, 0.92)' : 'rgba(6, 10, 18, 0.78)';
         fgCtx.fill();
-        fgCtx.lineWidth = isFocused ? 1.3 : 0.9;
-        fgCtx.strokeStyle = this._hexToRgba(dominantCol, isFocused ? 0.9 : 0.55);
+        fgCtx.lineWidth = showProminent ? 1.3 : 0.9;
+        fgCtx.strokeStyle = this._hexToRgba(dominantCol, showProminent ? 0.92 : 0.55);
         fgCtx.stroke();
 
-        // شريط لوني جانبي رفيع للتمييز اللحظي
-        drawLiqRoundedPill(fgCtx, dX + 1, dY + 2, 2.5, pillH - 4, 1);
+        // شريط لوني جانبي واضح للتمييز اللحظي
+        drawLiqRoundedPill(fgCtx, dX + 1, dY + 2, showProminent ? 3 : 2.5, pillH - 4, 1);
         fgCtx.fillStyle = dominantCol;
         fgCtx.fill();
 
         // شريط نسبة مصغّر في قاع الكبسولة (Bull أخضر / Bear أحمر)
-        const barInnerW = effPillW - 9;
+        const barInnerW = effPillW - 10;
         const bullRatioW = Math.max(2, barInnerW * (z.bullPct / 100));
-        drawLiqRoundedPill(fgCtx, dX + 6, dY + pillH - 3, barInnerW, 1.8, 1);
-        fgCtx.fillStyle = this._hexToRgba(bearCol, 0.72);
+        drawLiqRoundedPill(fgCtx, dX + 6.5, dY + pillH - 3, barInnerW, 1.8, 1);
+        fgCtx.fillStyle = this._hexToRgba(bearCol, 0.76);
         fgCtx.fill();
-        drawLiqRoundedPill(fgCtx, dX + 6, dY + pillH - 3, bullRatioW, 1.8, 1);
-        fgCtx.fillStyle = this._hexToRgba(bullCol, 0.90);
+        drawLiqRoundedPill(fgCtx, dX + 6.5, dY + pillH - 3, bullRatioW, 1.8, 1);
+        fgCtx.fillStyle = this._hexToRgba(bullCol, 0.95);
         fgCtx.fill();
 
-        // الصف العلوي: صافي الدلتا + رمز المنطقة المختصر (L1 / L2) للمطابقة الفورية مع الشريط السفلي
+        // الصف العلوي: صافي الدلتا + رمز المنطقة واتجاهها (L1 ↑ / L2 ↓) باتجاه LTR معزول
         fgCtx.direction = 'ltr';
         fgCtx.textAlign = 'left';
         fgCtx.textBaseline = 'top';
         fgCtx.font = `700 ${isMobile ? 8 : 9}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
         fgCtx.fillStyle = isBullDom ? '#34d399' : '#fb7185';
-        fgCtx.fillText(deltaTxt, dX + 6, dY + 2);
+        fgCtx.fillText(deltaTxt, dX + 6.5, dY + 2);
         if (!isMobile || effPillW >= 62) {
           fgCtx.textAlign = 'right';
           fgCtx.font = `700 ${isMobile ? 6.5 : 7.5}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
-          fgCtx.fillStyle = this._hexToRgba(dominantCol, 0.88);
-          fgCtx.fillText(liqCode, dX + effPillW - 4, dY + 2.5);
+          fgCtx.fillStyle = showProminent ? '#e6edf7' : this._hexToRgba(dominantCol, 0.88);
+          fgCtx.fillText(codeTxt, dX + effPillW - 4, dY + 2.5);
           fgCtx.textAlign = 'left';
         }
 
@@ -8700,11 +8930,11 @@ const CustomChartEngine = {
         const sepW = fgCtx.measureText(sepTxt).width;
         const pctY = dY + (isMobile ? 10.5 : 11.5);
         fgCtx.fillStyle = '#6ee7b7';
-        fgCtx.fillText(bTxt, dX + 6, pctY);
+        fgCtx.fillText(bTxt, dX + 6.5, pctY);
         fgCtx.fillStyle = '#64748b';
-        fgCtx.fillText(sepTxt, dX + 6 + bW, pctY);
+        fgCtx.fillText(sepTxt, dX + 6.5 + bW, pctY);
         fgCtx.fillStyle = '#fda4af';
-        fgCtx.fillText(sTxt, dX + 6 + bW + sepW, pctY);
+        fgCtx.fillText(sTxt, dX + 6.5 + bW + sepW, pctY);
 
         fgCtx.restore();
       }
@@ -9519,7 +9749,7 @@ const CustomChartEngine = {
       tf: this.activeInterval || '',
       col: collapsed,
       pats,
-      liqs: liqs.map(z => [z.code, Math.round(z.netDelta), Math.round(z.bullPct), Math.round(z.bearPct), z.top, z.bottom]),
+      liqs: liqs.map(z => [z.code, Math.round(z.netDelta), Math.round(z.bullPct), Math.round(z.bearPct), z.top, z.bottom, z.role || '', z.highlightMode || 'Nearest']),
       pas: pas.map(p => [p.nameAr, p.dir, p.strength, p.priceStr]),
       hzs: hzs.slice(0, 2).map(h => [h.side, h.price, Math.round((h.avgQty || 0) / 1000)]),
       smc: [smcFvgCount, smcObCount],
@@ -9580,16 +9810,24 @@ const CustomChartEngine = {
       const bPct = Math.max(0, Math.min(100, Math.round(z.bullPct)));
       const sPct = Math.max(0, Math.min(100, Math.round(z.bearPct)));
       const isAct = this._highlightedOverlay && this._highlightedOverlay.type === 'liq' && this._highlightedOverlay.index === z.index;
+      const isNearestMode = z.highlightMode !== 'All';
+      const isNearestLiq = Boolean(isNearestMode && z.isNearest);
+      const isSecondaryLiq = Boolean(isNearestMode && !z.isNearest);
+      const roleTxt = z.role === 'above' ? 'أقرب أعلى' : (z.role === 'below' ? 'أقرب أسفل' : '');
+      const roleHtml = (isNearestLiq && roleTxt) ? `<span class="coh-status">${roleTxt}</span>` : '';
+      const liqStateCls = `${isNearestLiq ? ' is-nearest' : ''}${isSecondaryLiq ? ' is-secondary-liq' : ''}`;
+      const liqTitle = roleTxt ? `${roleTxt} الشمعة الحالية - فتح إعدادات مناطق السيولة` : 'فتح إعدادات مناطق السيولة';
       chips.push(`
-        <button type="button" class="coh-chip ${cls}${isAct ? ' is-active' : ''}" data-ov-type="liq" data-ov-idx="${z.index}"
+        <button type="button" class="coh-chip ${cls}${liqStateCls}${isAct ? ' is-active' : ''}" data-ov-type="liq" data-ov-idx="${z.index}"
           onmouseenter="CustomChartEngine.setHighlightedOverlay('liq', ${z.index})"
           onmouseleave="CustomChartEngine.setHighlightedOverlay(null)"
           onfocus="CustomChartEngine.setHighlightedOverlay('liq', ${z.index})"
           onblur="CustomChartEngine.setHighlightedOverlay(null)"
           onclick="CustomChartEngine.openIndicatorSettings('vip_liquidity')"
-          title="فتح إعدادات مناطق السيولة">
+          title="${liqTitle}">
           <span class="coh-code">${esc(z.code)}</span>
           <span class="coh-body">
+            ${roleHtml}
             <span class="coh-metric ${valCls}">Δ ${esc(this._formatLiquidityDelta(z.netDelta))}</span>
             <span class="coh-ratio-bar" aria-hidden="true"><span class="coh-ratio-bull" style="width:${bPct}%"></span><span class="coh-ratio-bear" style="width:${sPct}%"></span></span>
             <span class="coh-metric is-muted">${bPct}%/${sPct}%</span>
