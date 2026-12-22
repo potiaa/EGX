@@ -349,7 +349,8 @@ function calcKaufmanER(candles = [], period = 20) {
   return pathSum > 0 ? Number((netMove / pathSum).toFixed(4)) : 0.5;
 }
 
-function analyzeOrderBookL2V2(depthData, depthSnapshots = [], trades = []) {
+function analyzeOrderBookL2V2(depthData, depthSnapshots = [], trades = [], nowMs = Date.now()) {
+  const isBboOnly = Boolean(depthData && depthData.isBboOnly);
   const aggBids = (depthData && (depthData.aggBids || depthData.bids)) || [];
   const aggAsks = (depthData && (depthData.aggAsks || depthData.asks)) || [];
   const b0 = aggBids[0];
@@ -357,7 +358,7 @@ function analyzeOrderBookL2V2(depthData, depthSnapshots = [], trades = []) {
   let microprice = 0;
   let microSkewPct = 0;
 
-  if (b0 && a0 && (Number(b0.qty || 0) + Number(a0.qty || 0)) > 0 && Number(a0.price) > Number(b0.price)) {
+  if (!isBboOnly && b0 && a0 && (Number(b0.qty || 0) + Number(a0.qty || 0)) > 0 && Number(a0.price) > Number(b0.price)) {
     const weights = [1, 0.5, 0.25];
     let wBid = 0;
     let wAsk = 0;
@@ -372,7 +373,7 @@ function analyzeOrderBookL2V2(depthData, depthSnapshots = [], trades = []) {
   }
 
   let ofi = 0;
-  if (Array.isArray(depthSnapshots) && depthSnapshots.length >= 2) {
+  if (!isBboOnly && Array.isArray(depthSnapshots) && depthSnapshots.length >= 2) {
     for (let k = 1; k < depthSnapshots.length; k++) {
       const p = depthSnapshots[k - 1];
       const c = depthSnapshots[k];
@@ -383,13 +384,25 @@ function analyzeOrderBookL2V2(depthData, depthSnapshots = [], trades = []) {
   }
 
   let iceberg = 'NONE';
-  if (Array.isArray(depthSnapshots) && depthSnapshots.length >= 2 && Array.isArray(trades) && trades.length >= 4) {
+  if (!isBboOnly && Array.isArray(depthSnapshots) && depthSnapshots.length >= 2 && Array.isArray(trades) && trades.length >= 4) {
     const prevSnap = depthSnapshots[depthSnapshots.length - 2];
+    const prevSnapTs = Number(prevSnap?.t || 0);
+    const isInSnapWindow = (t) => {
+      if (!t) return false;
+      if (!(prevSnapTs > 0)) return true;
+      let tMs = Number(t.time || 0);
+      if (tMs <= 0) return false;
+      if (tMs < 1e11) tMs *= 1000;
+      if (t.source !== 'YOUNIT_LIVE' && !t._timeNormalized && tMs > nowMs + 1800000) {
+        tMs -= getCairoOffsetSec(tMs) * 1000;
+      }
+      return tMs >= prevSnapTs - 5000;
+    };
     const pa = prevSnap?.topAsks?.[0] || prevSnap?.topAsk;
     const pb = prevSnap?.topBids?.[0] || prevSnap?.topBid;
     if (pa && Number(pa.qty) > 0 && a0 && Number(a0.price) <= Number(pa.price)) {
       const buyAtAsk = trades
-        .filter(t => String(t?.type || t?.side || '').toUpperCase() === 'BUY' && Math.abs(Number(t.price) - Number(pa.price)) <= 0.001)
+        .filter(t => isInSnapWindow(t) && String(t?.type || t?.side || '').toUpperCase() === 'BUY' && Math.abs(Number(t.price) - Number(pa.price)) <= 0.001)
         .reduce((s, t) => s + Number(t.qty || t.volume || 0), 0);
       if (buyAtAsk >= Number(pa.qty) * 1.65 && Number(a0.qty || 0) >= Number(pa.qty) * 0.4) {
         iceberg = 'SELL_ICE';
@@ -397,7 +410,7 @@ function analyzeOrderBookL2V2(depthData, depthSnapshots = [], trades = []) {
     }
     if (pb && Number(pb.qty) > 0 && b0 && Number(b0.price) >= Number(pb.price)) {
       const sellAtBid = trades
-        .filter(t => String(t?.type || t?.side || '').toUpperCase() === 'SELL' && Math.abs(Number(t.price) - Number(pb.price)) <= 0.001)
+        .filter(t => isInSnapWindow(t) && String(t?.type || t?.side || '').toUpperCase() === 'SELL' && Math.abs(Number(t.price) - Number(pb.price)) <= 0.001)
         .reduce((s, t) => s + Number(t.qty || t.volume || 0), 0);
       if (sellAtBid >= Number(pb.qty) * 1.65 && Number(b0.qty || 0) >= Number(pb.qty) * 0.4) {
         iceberg = 'BUY_ICE';
@@ -629,36 +642,39 @@ function analyzeTapeMicrostructure(trades = []) {
 }
 
 function analyzeOrderBookMicrostructure(depthData, depthSnapshots = [], recentTrades = [], nowMs = Date.now()) {
+  const isBboOnly = Boolean(depthData && depthData.isBboOnly);
   const aggBids = (depthData && (depthData.aggBids || depthData.bids)) || [];
   const aggAsks = (depthData && (depthData.aggAsks || depthData.asks)) || [];
   const bestBid = Number(depthData?.bestBid || (aggBids[0]?.price || 0));
   const bestAsk = Number(depthData?.bestAsk || (aggAsks[0]?.price || 0));
 
-  // Near-touch (Top 3 levels) vs Deep Book
-  const nearBidQty = aggBids.slice(0, 3).reduce((s, b) => s + Number(b.qty || 0), 0);
-  const nearAskQty = aggAsks.slice(0, 3).reduce((s, a) => s + Number(a.qty || 0), 0);
+  // عند استخدام معاينة Younit L1 فقط (isBboOnly) نحافظ على bestBid/bestAsk/spreadPct دون تشويه نسب العمق أو الجدران
+  const nearBidQty = isBboOnly ? 0 : aggBids.slice(0, 3).reduce((s, b) => s + Number(b.qty || 0), 0);
+  const nearAskQty = isBboOnly ? 0 : aggAsks.slice(0, 3).reduce((s, a) => s + Number(a.qty || 0), 0);
   const nearSum = nearBidQty + nearAskQty;
   const nearBidRatio = nearSum > 0 ? Number(((nearBidQty / nearSum) * 100).toFixed(1)) : 50;
 
-  const totalBidQty = Number(depthData?.totalBidQty || aggBids.reduce((s, b) => s + Number(b.qty || 0), 0));
-  const totalAskQty = Number(depthData?.totalAskQty || aggAsks.reduce((s, a) => s + Number(a.qty || 0), 0));
+  const totalBidQty = isBboOnly ? 0 : Number(depthData?.totalBidQty || aggBids.reduce((s, b) => s + Number(b.qty || 0), 0));
+  const totalAskQty = isBboOnly ? 0 : Number(depthData?.totalAskQty || aggAsks.reduce((s, a) => s + Number(a.qty || 0), 0));
   const totalSum = totalBidQty + totalAskQty;
   const totalBidRatio = totalSum > 0 ? Number(((totalBidQty / totalSum) * 100).toFixed(1)) : 50;
 
   let maxBidWall = { price: 0, qty: 0 };
   let maxAskWall = { price: 0, qty: 0 };
-  for (const b of aggBids) {
-    if (Number(b.qty) > maxBidWall.qty) maxBidWall = { price: Number(b.price), qty: Number(b.qty) };
-  }
-  for (const a of aggAsks) {
-    if (Number(a.qty) > maxAskWall.qty) maxAskWall = { price: Number(a.price), qty: Number(a.qty) };
+  if (!isBboOnly) {
+    for (const b of aggBids) {
+      if (Number(b.qty) > maxBidWall.qty) maxBidWall = { price: Number(b.price), qty: Number(b.qty) };
+    }
+    for (const a of aggAsks) {
+      if (Number(a.qty) > maxAskWall.qty) maxAskWall = { price: Number(a.price), qty: Number(a.qty) };
+    }
   }
 
   // Ask-Side Liquidity Vacuum: cost in EGP to lift asks by +1% and +2%
   let costToLift1Pct = 0;
   let costToLift2Pct = 0;
   const refP = bestAsk || bestBid || 0;
-  if (refP > 0) {
+  if (!isBboOnly && refP > 0) {
     for (const a of aggAsks) {
       const p = Number(a.price);
       const q = Number(a.qty);
@@ -666,7 +682,7 @@ function analyzeOrderBookMicrostructure(depthData, depthSnapshots = [], recentTr
       if (p <= refP * 1.02) costToLift2Pct += p * q;
     }
   }
-  const liquidityVacuum = refP > 0 && aggAsks.length > 0 && costToLift1Pct > 0 && costToLift1Pct < 150000;
+  const liquidityVacuum = !isBboOnly && refP > 0 && aggAsks.length > 0 && costToLift1Pct > 0 && costToLift1Pct < 150000;
 
   // Persistent Liquidity Heat-Zones (from depthSnapshots over >= 10 mins or >= 15 snapshots)
   const levelPersistence = new Map();
@@ -723,9 +739,9 @@ function analyzeOrderBookMicrostructure(depthData, depthSnapshots = [], recentTr
     }
   }
 
-  const l2v2 = analyzeOrderBookL2V2(depthData, depthSnapshots, recentTrades);
-  const avgBidLevelQty = aggBids.length ? Math.round(totalBidQty / aggBids.length) : 0;
-  const avgAskLevelQty = aggAsks.length ? Math.round(totalAskQty / aggAsks.length) : 0;
+  const l2v2 = analyzeOrderBookL2V2(depthData, depthSnapshots, recentTrades, nowMs);
+  const avgBidLevelQty = (!isBboOnly && aggBids.length) ? Math.round(totalBidQty / aggBids.length) : 0;
+  const avgAskLevelQty = (!isBboOnly && aggAsks.length) ? Math.round(totalAskQty / aggAsks.length) : 0;
 
   return {
     bestBid,
@@ -855,8 +871,14 @@ function runQuantAnalysis({
     : 'ndna';
   const ofSig = orderFlowStats ? `${orderFlowStats.fillRatePct}:${orderFlowStats.spoofIndexPct}` : 'nf';
   const depthSnapCount = Array.isArray(depthSnapshots) ? depthSnapshots.length : 0;
-  const memoSig = `${symbol}_${curPrice}_${stockMeta.volume || 0}_${stockMeta.change || 0}_${stockMeta.maxPrice || 0}_${stockMeta.limitPct || 0}_${breakevenPct}_${settlementKey}_${candlesIntraday.length}_${lastI ? lastI.time + ":" + lastI.close : 0}_${candlesDaily.length}_${lastD ? lastD.close : 0}_${trades.length}_${lastT ? lastT.orderNumber + ":" + lastT.qty : 0}_${depthData ? (depthData.bestBid + ":" + depthData.bestAsk + ":" + depthData.totalBidQty + ":" + depthData.totalAskQty) : "nd"}_${depthSnapCount}_${ofSig}_${dnaSig}_${egx30ChangePct}_${sectorChangePct}_${nowMinBucket}`;
-  if (!skipMemo && !isHistoricalSim && !factorWeights) {
+  const weightsMap = resolveFactorWeights(factorWeights);
+  const weightsSig = Object.keys(weightsMap).sort().map(k => {
+    const v = Number(weightsMap[k]);
+    return `${k}:${Number.isFinite(v) ? Math.max(0.5, Math.min(1.5, v)).toFixed(2) : '1.00'}`;
+  }).join(',');
+  const depthSig = depthData ? `${depthData.isBboOnly ? 'b1' : 'l2'}:${depthData.bestBid}:${depthData.bestAsk}:${depthData.totalBidQty || 0}:${depthData.totalAskQty || 0}` : 'nd';
+  const memoSig = `${symbol}_${curPrice}_${stockMeta.volume || 0}_${stockMeta.change || 0}_${stockMeta.maxPrice || 0}_${stockMeta.limitPct || 0}_${breakevenPct}_${settlementKey}_${candlesIntraday.length}_${lastI ? lastI.time + ":" + lastI.close : 0}_${candlesDaily.length}_${lastD ? lastD.close : 0}_${trades.length}_${lastT ? lastT.orderNumber + ":" + lastT.qty : 0}_${depthSig}_${depthSnapCount}_${ofSig}_${dnaSig}_${egx30ChangePct}_${sectorChangePct}_${weightsSig}_${nowMinBucket}`;
+  if (!skipMemo && !isHistoricalSim) {
     const cachedQuant = QUANT_MEMO_CACHE.get(symbol);
     if (cachedQuant && cachedQuant.sig === memoSig && (Date.now() - cachedQuant.at < 15000)) {
       return { ...cloneQuantResult(cachedQuant.result), computedAt: Date.now(), fromIncrementalCache: true };
@@ -926,8 +948,7 @@ function runQuantAnalysis({
     || (dailyLimitPct <= 10.5 ? stockChgPct >= 9.2 : stockChgPct >= 18.5);
   const limitTrapRisk = nearLimitUp && orderFlowStats && orderFlowStats.spoofIndexPct >= 40;
 
-  // Learned Weights (safe bounds [0.5, 1.5])
-  const weightsMap = resolveFactorWeights(factorWeights);
+  // Learned Weights (safe bounds [0.5, 1.5]) — resolved earlier for memo cache isolation
   const w = (k) => {
     const v = Number(weightsMap[k]);
     return Number.isFinite(v) ? Math.max(0.5, Math.min(1.5, v)) : 1.0;
@@ -1303,7 +1324,7 @@ function runQuantAnalysis({
     tradeSetup,
     computedAt: Date.now()
   };
-  if (symbol && !skipMemo && !isHistoricalSim && !factorWeights) {
+  if (symbol && !skipMemo && !isHistoricalSim) {
     while (QUANT_MEMO_CACHE.size >= 60) {
       const firstKey = QUANT_MEMO_CACHE.keys().next().value;
       if (!firstKey) break;

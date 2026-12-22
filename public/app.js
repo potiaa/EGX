@@ -5217,7 +5217,7 @@ async function refreshAlphaScanner(forceRefresh = false) {
     const url = forceRefresh ? '/api/ai/alpha-scanner?force=1' : '/api/ai/alpha-scanner';
     let abortAuthOrRate = false;
     const runScanFetch = async () => {
-      const r = await fetchWithTimeout(url, { headers: getAuthHeaders() }, 22000);
+      const r = await fetchWithTimeout(url, { headers: getAuthHeaders() }, 18000);
       if (r && (r.status === 401 || r.status === 429)) {
         abortAuthOrRate = true;
         handleProtectedFetchStatus(r);
@@ -5232,8 +5232,11 @@ async function refreshAlphaScanner(forceRefresh = false) {
     try {
       res = await runScanFetch();
     } catch (firstErr) {
-      if (!abortAuthOrRate) {
+      const isTimeoutErr = firstErr && (firstErr.name === 'AbortError' || /timeout|abort/i.test(String(firstErr.message || '')));
+      if (!abortAuthOrRate && !isTimeoutErr) {
         res = await runScanFetch();
+      } else {
+        throw firstErr;
       }
     }
     if (res && res._blockedStatus) {
@@ -5248,21 +5251,38 @@ async function refreshAlphaScanner(forceRefresh = false) {
       return;
     }
     body.innerHTML = ops.map(o => {
-      const clr = o.score >= 75 ? 'var(--green)' : (o.score <= 38 ? 'var(--red)' : 'var(--gold)');
       const gateRejected = Boolean(o.gate1 && o.gate1.passed === false && !o.activeSignal);
+      const clr = gateRejected
+        ? 'var(--gold)'
+        : (o.score >= 75 ? 'var(--green)' : (o.score <= 38 ? 'var(--red)' : 'var(--gold)'));
       const ts = !gateRejected ? o.tradeSetup : null;
-      const hText = ts ? (ts.horizonShort || (ts.isT0 ? 'T+0 + قصير الأجل' : `قصير الأجل ${ts.settlement || 'T+2'}`)) : '';
-      const hTag = ts ? `<span class="ai-horizon-badge ${ts.isT0 ? 'is-t0' : 'is-swing'}" dir="ltr">${escapeHtml(hText)}</span>` : '';
+      const isT0Trade = Boolean(ts && (ts.isT0 || String(ts.settlement || '').toUpperCase() === 'T0'));
+      const cleanSettle = ts ? String(ts.settlement || (isT0Trade ? 'T0' : 'T2')).toUpperCase() : '';
+      const settleLabel = cleanSettle === 'T0' ? 'T+0' : (cleanSettle === 'T1' ? 'T+1' : 'T+2');
+      const hText = ts
+        ? (isT0Trade ? 'لحظي T+0 + قصير الأجل' : `قصير الأجل (${settleLabel})`)
+        : '';
+      const hTag = ts ? `<span class="ai-horizon-badge ${isT0Trade ? 'is-t0' : 'is-swing'}" dir="rtl">${escapeHtml(hText)}</span>` : '';
+      const activeBadge = o.activeSignal ? `<span class="ai-horizon-badge is-t0">صفقة مفتوحة</span>` : '';
       const rejectBadge = gateRejected ? `<span class="ai-horizon-badge alpha-reject-badge">مرفوض من بوابة المخاطر</span>` : '';
       const rejectReason = gateRejected && o.gate1 && Array.isArray(o.gate1.blockers) && o.gate1.blockers[0] ? o.gate1.blockers[0] : o.verdict;
+      const tp1Lbl = ts ? (isT0Trade ? 'هدف أول (T+0)' : `هدف أول (${settleLabel})`) : 'هدف أول';
+      const tp2Lbl = ts ? (isT0Trade ? 'هدف ممتد' : 'هدف ثانٍ') : 'هدف ثانٍ';
+      const netTp1Num = ts ? Number(ts.netTp1Pct || 0) : 0;
+      const netTp1Str = `${netTp1Num >= 0 ? '+' : ''}${netTp1Num.toFixed(2)}%`;
       const setupTxt = ts
-        ? `دخول <b dir="ltr">${escapeHtml(ts.entry)}</b> | هدف <span dir="ltr">T+0</span>: <b dir="ltr">${escapeHtml(ts.tp1)}</b> <span dir="ltr">(+${escapeHtml(ts.netTp1Pct)}%)</span> | هدف قصير: <b dir="ltr">${escapeHtml(ts.tp2)}</b>`
+        ? `دخول <b dir="ltr">${escapeHtml(ts.entry)}</b> | ${escapeHtml(tp1Lbl)}: <b dir="ltr">${escapeHtml(ts.tp1)}</b> <span dir="ltr">(${escapeHtml(netTp1Str)})</span> | ${escapeHtml(tp2Lbl)}: <b dir="ltr">${escapeHtml(ts.tp2)}</b>`
         : escapeHtml(rejectReason || '');
       const cleanAlphaSym = cleanSymbol(o.symbol);
       const isAlphaSel = cleanAlphaSym === normalizeHighlightSym(currentChartSymbol);
       const safeName = o.nameAr && o.nameAr !== o.symbol ? `<span class="alpha-sym-name">${escapeHtml(o.nameAr)}</span>` : '';
-      const dnaNote = o.dnaSummary && o.dnaSummary.lastSessionDate
-        ? `<span class="alpha-dna-chip" dir="ltr">ATR ${Number(o.dnaSummary.dailyAtrPct || 0).toFixed(1)}% · VWAP ${Number(o.dnaSummary.vwapRespectPct || 0)}%</span>`
+      const vwapPct = Number(o.dnaSummary?.vwapRespectPct || 0);
+      const atrPct = Number(o.dnaSummary?.dailyAtrPct || 0);
+      const dnaParts = [];
+      if (atrPct > 0) dnaParts.push(`ATR ${atrPct.toFixed(1)}%`);
+      if (vwapPct > 0) dnaParts.push(`VWAP ${vwapPct}%`);
+      const dnaNote = (o.dnaSummary && o.dnaSummary.lastSessionDate && dnaParts.length)
+        ? `<span class="alpha-dna-chip" dir="ltr">${escapeHtml(dnaParts.join(' · '))}</span>`
         : '';
       return `
         <div class="alpha-row ${isAlphaSel ? 'is-active-stock' : ''}" data-stock-symbol="${escapeJsAttr(cleanAlphaSym)}" onclick="closeAlphaScannerModal(); selectStockForChart('${escapeJsAttr(o.symbol)}')">
@@ -5270,7 +5290,7 @@ async function refreshAlphaScanner(forceRefresh = false) {
             <div class="alpha-row-head">
               <strong class="alpha-sym-code" dir="ltr">${escapeHtml(o.symbol)}</strong>
               ${safeName}
-              ${rejectBadge}${hTag}${dnaNote}
+              ${activeBadge}${rejectBadge}${hTag}${dnaNote}
             </div>
             <div class="alpha-row-sub">${setupTxt}</div>
           </div>

@@ -280,6 +280,35 @@ async function run() {
     });
     assert.strictEqual(second.score, origScore, 'QUANT_MEMO_CACHE must not be poisoned by in-place caller mutation');
 
+    // Alpha audit regression: QUANT_MEMO_CACHE must HIT with factorWeights passed & isolate distinct weights
+    const wA = { trend: 1.0, vwap: 1.0, nearBid: 1.0 };
+    const wB = { trend: 1.5, vwap: 1.5, nearBid: 1.5 };
+    const kw1 = runQuantAnalysis({ symbol: 'KWTEST', stockMeta: { price: 26, volume: 200000, change: 2.5, maxPrice: 28.5 }, candlesIntraday: cIntraday, candlesDaily: cDaily, factorWeights: wA });
+    const kw2 = runQuantAnalysis({ symbol: 'KWTEST', stockMeta: { price: 26, volume: 200000, change: 2.5, maxPrice: 28.5 }, candlesIntraday: cIntraday, candlesDaily: cDaily, factorWeights: wA });
+    const kw3 = runQuantAnalysis({ symbol: 'KWTEST', stockMeta: { price: 26, volume: 200000, change: 2.5, maxPrice: 28.5 }, candlesIntraday: cIntraday, candlesDaily: cDaily, factorWeights: wB });
+    assert.strictEqual(kw2.fromIncrementalCache, true, 'QUANT_MEMO_CACHE must activate even when LearnerStore factorWeights object is passed');
+    assert.notStrictEqual(kw3.fromIncrementalCache, true, 'QUANT_MEMO_CACHE must invalidate when factorWeights change');
+
+    // Alpha audit regression: isBboOnly L1 depth preserves spreadPct without polluting walls/nearBidRatio/iceberg
+    const { analyzeOrderBookMicrostructure, analyzeOrderBookL2V2 } = require('../engine/quant');
+    const bboDepth = { isBboOnly: true, bestBid: 20.0, bestAsk: 20.3, spread: 0.3, spreadPct: 1.5, aggBids: [{ price: 20.0, qty: 100 }], aggAsks: [{ price: 20.3, qty: 90000 }] };
+    const bboBook = analyzeOrderBookMicrostructure(bboDepth, [], []);
+    assert.strictEqual(bboBook.nearBidRatio, 50, 'isBboOnly preview must NOT bias nearBidRatio from L1 alone');
+    assert.strictEqual(bboBook.maxAskWall.qty, 0, 'isBboOnly preview must NOT fabricate mega ask wall');
+    assert.strictEqual(bboBook.liquidityVacuum, false, 'isBboOnly preview must NOT fabricate liquidity vacuum');
+    assert.strictEqual(bboBook.l2v2.microSkewPct, 0, 'isBboOnly preview must neutralize L2 microSkewPct');
+    assert.strictEqual(bboBook.l2v2.iceberg, 'NONE', 'isBboOnly preview must neutralize iceberg');
+
+    // Alpha audit regression: Iceberg detection with prevSnap.t must ignore stale trades from hours earlier
+    const nowSnapMs = Date.now();
+    const staleIceSnaps = [
+      { t: nowSnapMs - 20000, bestBid: 24.98, bestAsk: 25.10, totalBidQty: 60000, totalAskQty: 40000, topBids: [{ price: 25.00, qty: 20000 }], topAsks: [{ price: 25.10, qty: 25000 }] },
+      { t: nowSnapMs - 2000, bestBid: 25.00, bestAsk: 25.10, totalBidQty: 90000, totalAskQty: 30000, topBids: [{ price: 25.00, qty: 50000 }], topAsks: [{ price: 25.10, qty: 10000 }] }
+    ];
+    const staleTrades = Array.from({ length: 6 }, (_, i) => ({ time: nowSnapMs - 2 * 3600000 - i * 1000, price: 25.00, qty: 8000, type: 'SELL' }));
+    const staleIceRes = analyzeOrderBookL2V2({ bestBid: 25.00, bestAsk: 25.10, aggBids: [{ price: 25.00, qty: 50000 }], aggAsks: [{ price: 25.10, qty: 10000 }] }, staleIceSnaps, staleTrades, nowSnapMs);
+    assert.strictEqual(staleIceRes.iceberg, 'NONE', 'Iceberg check must ignore stale trades older than prevSnap.t');
+
     const negKelly = calculatePositionSize(20, 19, 100000, 1, 20, { closedCount: 20, winRate: 0.2, avgWin: 1, avgLoss: 2 }, { maxSectorPct: NaN, currentSectorExposurePct: 10 });
     assert.strictEqual(negKelly.shares, 0, 'Negative/zero Half-Kelly expectancy must cap shares at 0, not Infinity');
 
@@ -1471,6 +1500,12 @@ async function run() {
           assert.strictEqual(op.tradeSetup, null, `Rejected alpha item ${op.symbol} must strip tradeSetup`);
         }
       }
+      assert.strictEqual(typeof alphaRes.body.scanDurationMs, 'number', 'Alpha scanner must expose scanDurationMs telemetry');
+      assert.ok(!alphaRes.body.opportunities.some(o => /^EGX(30|70|100)/i.test(o.symbol)), 'Alpha scanner must never include market indices');
+
+      // Verify Alpha Scanner UI fix: T+2 stock must NOT display hardcoded "T+0" TP1 label
+      const appSrcCheck = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+      assert.ok(!appSrcCheck.includes('هدف <span dir="ltr">T+0</span>:'), 'Alpha Scanner UI must not hardcode T+0 label for T+1/T+2 stocks');
     } finally {
       try {
         if (process.platform === 'win32' && srv.pid) execSync(`taskkill /F /T /PID ${srv.pid}`, { stdio: 'ignore' });
