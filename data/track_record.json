@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-22T08:00:15.260Z",
+  "updatedAt": "2026-12-23T09:28:01.577Z",
   "resetClosedBeforeMs": 1796860319613,
   "signals": [
     {
@@ -44,7 +44,7 @@
         "microSkewPct": 0,
         "ofi": 0,
         "iceberg": "NONE",
-        "vpin": 0
+        "vpin": 0.385
       },
       "signalTime": 1797766557,
       "entry": 321.96,
@@ -74,21 +74,21 @@
       "profitSaveLocked": false,
       "earlyExitLocked": false,
       "earlyExitWarning": true,
-      "earlyExitWarnedAt": 1797922801685,
+      "earlyExitWarnedAt": 1798018081576,
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "pnlPct": 0,
-      "lastPrice": 318.4,
+      "lastPrice": 319,
       "createdAt": 1797766557480,
       "tp1HitAt": null,
       "tp2HitAt": null,
       "closedAt": null,
       "closeReason": null,
       "notifiedEvents": {
-        "FLOW_WARNING": 1797845205880
+        "FLOW_WARNING": 1798018081984
       },
       "_isNew": true,
-      "earlyExitReason": "رصد سمّية تدفق بيعي (VPIN)"
+      "earlyExitReason": "انحراف سلبي تراكمي (CVD)"
     },
     {
       "id": "SIG_TYCN_20261220_1265",
@@ -304,14 +304,14 @@
       },
       "dailyAtrPct": 2.97,
       "suggestedLimitEntry": null,
-      "maxPriceSeen": 146.82,
+      "maxPriceSeen": 147.44,
       "v2Managed": true,
       "l2Snapshot": {
         "microprice": 0,
         "microSkewPct": 0,
         "ofi": 0,
         "iceberg": "NONE",
-        "vpin": 0.845
+        "vpin": 0.272
       },
       "signalTime": 1797766124,
       "entry": 144.15,
@@ -345,7 +345,7 @@
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "pnlPct": 0,
-      "lastPrice": 145.8,
+      "lastPrice": 146.75,
       "createdAt": 1797766124328,
       "tp1HitAt": null,
       "tp2HitAt": null,
