@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-24T09:44:13.824Z",
+  "updatedAt": "2026-12-24T11:44:37.064Z",
   "resetClosedBeforeMs": 1796860319613,
   "signals": [
     {
@@ -44,7 +44,7 @@
         "microSkewPct": -17.7,
         "ofi": 0,
         "iceberg": "NONE",
-        "vpin": 0.465
+        "vpin": 0.558
       },
       "signalTime": 1797766557,
       "entry": 321.96,
@@ -78,7 +78,7 @@
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "pnlPct": 0,
-      "lastPrice": 319.19,
+      "lastPrice": 318.98,
       "createdAt": 1797766557480,
       "tp1HitAt": null,
       "tp2HitAt": null,
@@ -311,7 +311,7 @@
         "microSkewPct": 9,
         "ofi": 0,
         "iceberg": "NONE",
-        "vpin": 0.277
+        "vpin": 0.301
       },
       "signalTime": 1797766124,
       "entry": 144.15,
@@ -341,11 +341,11 @@
       "profitSaveLocked": false,
       "earlyExitLocked": false,
       "earlyExitWarning": true,
-      "earlyExitWarnedAt": 1798105453824,
+      "earlyExitWarnedAt": 1798112677064,
       "nearTp1Notified": false,
       "nearTp2Notified": false,
       "pnlPct": 0,
-      "lastPrice": 146,
+      "lastPrice": 144.5,
       "createdAt": 1797766124328,
       "tp1HitAt": null,
       "tp2HitAt": null,
